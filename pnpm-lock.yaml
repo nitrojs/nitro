@@ -42,6 +42,9 @@ importers:
       '@azure/static-web-apps-cli':
         specifier: ^2.1.0
         version: 2.1.0(debug@4.4.3)(supports-color@10.2.2)
+      '@cloudflare/config':
+        specifier: ^0.28.0
+        version: 0.28.1
       '@cloudflare/workers-types':
         specifier: ^5.20261208.1
         version: 5.20261208.1
@@ -83,7 +86,7 @@ importers:
         version: 2.3.7(@swc/helpers@0.5.24)
       '@scalar/api-reference':
         specifier: ^1.87.1
-        version: 1.87.1(@oxc-project/types@0.162.0)(@rsbuild/core@2.3.10)(@rspack/core@2.3.7)(esbuild@0.28.2)(lightningcss@1.33.0)(rolldown@1.5.0)(rollup@4.70.2)(supports-color@10.2.2)(tailwindcss@4.3.5)(typescript@7.0.2)(vite@8.4.2)(zod@4.6.7)
+        version: 1.87.1(@oxc-project/types@0.162.0)(@rsbuild/core@2.3.10)(@rspack/core@2.3.7)(esbuild@0.28.2)(lightningcss@1.33.0)(oxc-parser@shims+oxc-parser)(rolldown@1.5.0)(rollup@4.70.2)(supports-color@10.2.2)(tailwindcss@4.3.5)(typescript@7.0.2)(vite@8.4.2)(zod@4.6.7)
       '@scalar/openapi-types':
         specifier: ^0.9.10
         version: 0.9.10
@@ -278,7 +281,7 @@ importers:
         version: 1.7.0
       unctx:
         specifier: ^3.0.1
-        version: 3.0.1(magic-string@1.4.5)(rolldown@1.5.0)(unplugin@3.7.0)
+        version: 3.0.1(magic-string@1.4.5)(oxc-parser@shims+oxc-parser)(rolldown@1.5.0)(unplugin@3.7.0)
       unenv:
         specifier: ^2.0.0-rc.25
         version: 2.0.0-rc.25
@@ -1213,6 +1216,9 @@ packages:
   '@bybrave/proper-lockfile2@5.0.0':
     resolution: {integrity: sha512-oeebmWF78nnEw/v3B93dOsuqpGFseDoab9YdSDXSNGfksh5n9KIabFo9lzleEdiPygbpm6btCj6O58k0z1xaEw==}
     engines: {node: '>=18'}
+
+  '@cloudflare/config@0.28.1':
+    resolution: {integrity: sha512-pQS0jJmk2grEK2XdkvJxyk8y8W607D4daOrEdv+iyqSslSLTvH7lChF/3fpCQIy//3rBLUnzanZ8rgyekbh0/g==}
 
   '@cloudflare/kv-asset-handler@0.5.1':
     resolution: {integrity: sha512-48OysfSW3MkQY1XjkhkpPkgrEkOvgfoyHzA2eyX5wpzFpijC02uWigv3hkNdJdT3C7ybW/U17yYHXeR68pLeww==}
@@ -7686,6 +7692,7 @@ packages:
   yuku-core@0.19.0:
     resolution: {integrity: sha512-kYK9e1XdfirNhkipzW0wmMcSWcVF/CWnuugodfVYRCUwvoBefweL9HzB96OiKEhsx78V5WbUxbJqlizMX869Qg==}
     engines: {node: '>=14.18.0'}
+    deprecated: 'Yuku is now one package with one core. Use "yuku" instead: https://yuku.fyi/javascript/. Existing installs keep working but get no more fixes.'
 
   yuku-parser@0.19.0:
     resolution: {integrity: sha512-XrBh9ZiQK5mJVRxZBAvD6LwRyAYrK3MFtH3+onyuxFL5hFD44EC3QOmIC1FjTj6H2MMwq46/NAI+NZxLZPZgxg==}
@@ -8099,6 +8106,10 @@ snapshots:
       graceful-fs: 4.2.12
       retry: 0.13.1
       signal-exit: 3.0.7
+
+  '@cloudflare/config@0.28.1':
+    dependencies:
+      zod: 4.6.6
 
   '@cloudflare/kv-asset-handler@0.5.1': {}
 
@@ -9474,7 +9485,7 @@ snapshots:
       - tailwindcss
       - typescript
 
-  '@scalar/api-reference@1.87.1(@oxc-project/types@0.162.0)(@rsbuild/core@2.3.10)(@rspack/core@2.3.7)(esbuild@0.28.2)(lightningcss@1.33.0)(rolldown@1.5.0)(rollup@4.70.2)(supports-color@10.2.2)(tailwindcss@4.3.5)(typescript@7.0.2)(vite@8.4.2)(zod@4.6.7)':
+  '@scalar/api-reference@1.87.1(@oxc-project/types@0.162.0)(@rsbuild/core@2.3.10)(@rspack/core@2.3.7)(esbuild@0.28.2)(lightningcss@1.33.0)(oxc-parser@shims+oxc-parser)(rolldown@1.5.0)(rollup@4.70.2)(supports-color@10.2.2)(tailwindcss@4.3.5)(typescript@7.0.2)(vite@8.4.2)(zod@4.6.7)':
     dependencies:
       '@headlessui/vue': 1.7.23(vue@3.5.47)
       '@scalar/agent-chat': 0.12.65(supports-color@10.2.2)(tailwindcss@4.3.5)(typescript@7.0.2)(zod@4.6.7)
@@ -9496,7 +9507,7 @@ snapshots:
       '@scalar/use-toasts': 0.11.0(typescript@7.0.2)
       '@scalar/validation': 0.6.9
       '@scalar/workspace-store': 0.79.4(typescript@7.0.2)
-      '@unhead/vue': 3.5.5(@oxc-project/types@0.162.0)(@rsbuild/core@2.3.10)(@rspack/core@2.3.7)(esbuild@0.28.2)(lightningcss@1.33.0)(rolldown@1.5.0)(rollup@4.70.2)(vite@8.4.2)(vue@3.5.47)
+      '@unhead/vue': 3.5.5(@oxc-project/types@0.162.0)(@rsbuild/core@2.3.10)(@rspack/core@2.3.7)(esbuild@0.28.2)(lightningcss@1.33.0)(oxc-parser@shims+oxc-parser)(rolldown@1.5.0)(rollup@4.70.2)(vite@8.4.2)(vue@3.5.47)
       '@vueuse/core': 15.1.0(vue@3.5.47)
       fuse.js: 7.5.0
       microdiff: 1.6.0
@@ -9518,6 +9529,7 @@ snapshots:
       - esbuild
       - lightningcss
       - nuxt
+      - oxc-parser
       - rolldown
       - rollup
       - supports-color
@@ -10549,16 +10561,16 @@ snapshots:
 
   '@ungap/structured-clone@1.4.0': {}
 
-  '@unhead/bundler@3.5.5(@oxc-project/types@0.162.0)(@rsbuild/core@2.3.10)(@rspack/core@2.3.7)(esbuild@0.28.2)(lightningcss@1.33.0)(rolldown@1.5.0)(rollup@4.70.2)(unhead@3.5.5)(vite@8.4.2)':
+  '@unhead/bundler@3.5.5(@oxc-project/types@0.162.0)(@rsbuild/core@2.3.10)(@rspack/core@2.3.7)(esbuild@0.28.2)(lightningcss@1.33.0)(oxc-parser@shims+oxc-parser)(rolldown@1.5.0)(rollup@4.70.2)(unhead@3.5.5)(vite@8.4.2)':
     dependencies:
       magic-string: 1.4.5
-      oxc-parser: link:shims/oxc-parser
-      oxc-walker: 1.1.1(@oxc-project/types@0.162.0)(rolldown@1.5.0)
+      oxc-walker: 1.1.1(@oxc-project/types@0.162.0)(oxc-parser@shims+oxc-parser)(rolldown@1.5.0)
       unhead: 3.5.5(@rsbuild/core@2.3.10)(@rspack/core@2.3.7)(esbuild@0.28.2)(rolldown@1.5.0)(rollup@4.70.2)(vite@8.4.2)
       unplugin: 3.7.0(@rsbuild/core@2.3.10)(@rspack/core@2.3.7)(esbuild@0.28.2)(rolldown@1.5.0)(rollup@4.70.2)(vite@8.4.2)
     optionalDependencies:
       esbuild: 0.28.2
       lightningcss: 1.33.0
+      oxc-parser: link:shims/oxc-parser
       rolldown: 1.5.0
       vite: 8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)
     transitivePeerDependencies:
@@ -10570,9 +10582,9 @@ snapshots:
       - rollup
       - unloader
 
-  '@unhead/vue@3.5.5(@oxc-project/types@0.162.0)(@rsbuild/core@2.3.10)(@rspack/core@2.3.7)(esbuild@0.28.2)(lightningcss@1.33.0)(rolldown@1.5.0)(rollup@4.70.2)(vite@8.4.2)(vue@3.5.47)':
+  '@unhead/vue@3.5.5(@oxc-project/types@0.162.0)(@rsbuild/core@2.3.10)(@rspack/core@2.3.7)(esbuild@0.28.2)(lightningcss@1.33.0)(oxc-parser@shims+oxc-parser)(rolldown@1.5.0)(rollup@4.70.2)(vite@8.4.2)(vue@3.5.47)':
     dependencies:
-      '@unhead/bundler': 3.5.5(@oxc-project/types@0.162.0)(@rsbuild/core@2.3.10)(@rspack/core@2.3.7)(esbuild@0.28.2)(lightningcss@1.33.0)(rolldown@1.5.0)(rollup@4.70.2)(unhead@3.5.5)(vite@8.4.2)
+      '@unhead/bundler': 3.5.5(@oxc-project/types@0.162.0)(@rsbuild/core@2.3.10)(@rspack/core@2.3.7)(esbuild@0.28.2)(lightningcss@1.33.0)(oxc-parser@shims+oxc-parser)(rolldown@1.5.0)(rollup@4.70.2)(unhead@3.5.5)(vite@8.4.2)
       unhead: 3.5.5(@rsbuild/core@2.3.10)(@rspack/core@2.3.7)(esbuild@0.28.2)(rolldown@1.5.0)(rollup@4.70.2)(vite@8.4.2)
       unplugin: 3.7.0(@rsbuild/core@2.3.10)(@rspack/core@2.3.7)(esbuild@0.28.2)(rolldown@1.5.0)(rollup@4.70.2)(vite@8.4.2)
       vue: 3.5.47(typescript@7.0.2)
@@ -10588,6 +10600,7 @@ snapshots:
       - bun-types-no-globals
       - esbuild
       - lightningcss
+      - oxc-parser
       - rolldown
       - rollup
       - unloader
@@ -13147,11 +13160,10 @@ snapshots:
 
   oxbox@0.1.0: {}
 
-  oxc-walker@1.1.1(@oxc-project/types@0.162.0)(rolldown@1.5.0):
-    dependencies:
-      oxc-parser: link:shims/oxc-parser
+  oxc-walker@1.1.1(@oxc-project/types@0.162.0)(oxc-parser@shims+oxc-parser)(rolldown@1.5.0):
     optionalDependencies:
       '@oxc-project/types': 0.162.0
+      oxc-parser: link:shims/oxc-parser
       rolldown: 1.5.0
 
   oxfmt@0.82.0:
@@ -14226,11 +14238,10 @@ snapshots:
 
   ultrahtml@1.7.0: {}
 
-  unctx@3.0.1(magic-string@1.4.5)(rolldown@1.5.0)(unplugin@3.7.0):
-    dependencies:
-      oxc-parser: link:shims/oxc-parser
+  unctx@3.0.1(magic-string@1.4.5)(oxc-parser@shims+oxc-parser)(rolldown@1.5.0)(unplugin@3.7.0):
     optionalDependencies:
       magic-string: 1.4.5
+      oxc-parser: link:shims/oxc-parser
       rolldown: 1.5.0
       unplugin: 3.7.0(@rsbuild/core@2.3.10)(@rspack/core@2.3.7)(esbuild@0.28.2)(rolldown@1.5.0)(rollup@4.70.2)(vite@8.4.2)
 
