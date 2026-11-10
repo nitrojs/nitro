@@ -11,6 +11,7 @@ import { join } from "pathe";
 import { routeToRegExp } from "rou3";
 import { joinURL, withLeadingSlash } from "ufo";
 import { escapeRegExp } from "../../utils/regex.ts";
+import { isPrefixedPublicAssetDir } from "../../config/resolvers/assets.ts";
 import { getPublicAssetCorsHeaders } from "../_utils/cors.ts";
 import { type OptOut, excludePaths, getOptOutPaths, getOptOuts } from "../_utils/redirects.ts";
 import { hasHeaders, parseRouteKey, resolveCatchAllTarget, sortRoutes } from "../_utils/routes.ts";
@@ -231,7 +232,7 @@ export type PublicAssetRoute = { src: string; cacheControl?: string };
  * filesystem instead of falling through to the server function.
  *
  * The root base is excluded to mirror the runtime, which never treats `/` as a
- * public asset base (see `publicAssetBases`): a `/(.*)` source would otherwise
+ * public asset base (see `isPublicAssetBaseURL`): a `/(.*)` source would otherwise
  * cache-control every response and, worse, 404 every dynamic route.
  *
  * Sources are joined with a slash (`/build/(.*)`, not `/build(.*)`) so a
@@ -253,10 +254,10 @@ export function getPublicAssetRoutes(
 ): PublicAssetRoute[] {
   const routes: PublicAssetRoute[] = [];
   for (const asset of publicAssets) {
-    const assetBase = asset.baseURL || "/";
-    if (asset.fallthrough || assetBase === "/") {
+    if (!isPrefixedPublicAssetDir(asset)) {
       continue;
     }
+    const assetBase = asset.baseURL;
     const maxAge = asset.maxAge ?? DEFAULT_PUBLIC_ASSET_MAX_AGE;
     routes.push({
       src: joinURL(escapeRegExp(joinURL(opts.baseURL, assetBase)), "(.*)"),
