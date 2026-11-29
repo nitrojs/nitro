@@ -51,6 +51,16 @@ describe("externals in dev (non-Node-compatible ESM dependencies, #5191)", () =>
       }),
       "node_modules/extensionless-esm/index.js": `export { x } from "./helper";`,
       "node_modules/extensionless-esm/helper.js": `export const x = 42;`,
+      "node_modules/untyped-valid-esm/package.json": JSON.stringify({
+        name: "untyped-valid-esm",
+      }),
+      "node_modules/untyped-valid-esm/index.js": `import { state } from "./sub.js"; export { state };`,
+      "node_modules/untyped-valid-esm/sub.js": `export const state = {};`,
+      "node_modules/cjs-type-esm/package.json": JSON.stringify({
+        name: "cjs-type-esm",
+        type: "commonjs",
+      }),
+      "node_modules/cjs-type-esm/index.js": `export const v = 1;`,
     });
 
     const plugin = externals({
@@ -89,7 +99,7 @@ describe("externals in dev (non-Node-compatible ESM dependencies, #5191)", () =>
       id: pathToFileURL(validEsmPath).href,
     });
 
-    // Untyped .js ESM (dayjs/esm) must NOT be externalized
+    // Extensionless untyped `.js` ESM (dayjs/esm) must NOT be externalized
     const dayjsPath = join(dir, "node_modules/dayjs/esm/index.js");
     const dayjsRes = await handler.call(
       resolveTo("node_modules/dayjs/esm/index.js"),
@@ -110,6 +120,31 @@ describe("externals in dev (non-Node-compatible ESM dependencies, #5191)", () =>
     );
     expect(extlessRes.external).not.toBe(true);
     expect(extlessRes.id).toBe(extlessPath);
+
+    // Valid untyped `.js` ESM (Node default module syntax detection) stays external
+    const untypedPath = join(dir, "node_modules/untyped-valid-esm/index.js");
+    expect(
+      await handler.call(
+        resolveTo("node_modules/untyped-valid-esm/index.js"),
+        "untyped-valid-esm",
+        undefined,
+        {}
+      )
+    ).toMatchObject({
+      external: true,
+      id: pathToFileURL(untypedPath).href,
+    });
+
+    // Explicit `"type": "commonjs"` `.js` containing ESM must NOT be externalized
+    const cjsTypeEsmPath = join(dir, "node_modules/cjs-type-esm/index.js");
+    const cjsTypeEsmRes = await handler.call(
+      resolveTo("node_modules/cjs-type-esm/index.js"),
+      "cjs-type-esm",
+      undefined,
+      {}
+    );
+    expect(cjsTypeEsmRes.external).not.toBe(true);
+    expect(cjsTypeEsmRes.id).toBe(cjsTypeEsmPath);
 
     // CommonJS plugin proxy (`meta.commonjs.resolved`) preserves rawResolved when inlined
     const cjsProxy = {
@@ -133,9 +168,18 @@ describe("externals in dev (non-Node-compatible ESM dependencies, #5191)", () =>
           `import utc from "dayjs/esm/plugin/utc";`,
           `import validCjs from "valid-cjs";`,
           `import validEsm from "valid-esm";`,
+          `import { state as counterState } from "counter";`,
+          `import { same as isSameCounter } from "bridge";`,
           `export default defineHandler(async () => {`,
           `  const dyn = (await import("dayjs/esm")).default;`,
-          `  return { dayjs: dayjs("2025-01-01"), dyn: dyn("2025-01-02"), utc: utc(), validCjs, validEsm };`,
+          `  return {`,
+          `    dayjs: dayjs("2025-01-01"),`,
+          `    dyn: dyn("2025-01-02"),`,
+          `    utc: utc(),`,
+          `    validCjs,`,
+          `    validEsm,`,
+          `    sharedIdentity: isSameCounter(counterState),`,
+          `  };`,
           `});`,
         ].join("\n"),
         "node_modules/dayjs/package.json": JSON.stringify({
@@ -167,6 +211,17 @@ describe("externals in dev (non-Node-compatible ESM dependencies, #5191)", () =>
         }),
         "node_modules/valid-esm/index.js": `import { tag } from "./tag.js"; export default tag;`,
         "node_modules/valid-esm/tag.js": `export const tag = "esm-ok";`,
+        "node_modules/counter/package.json": JSON.stringify({
+          name: "counter",
+          version: "1.0.0",
+        }),
+        "node_modules/counter/index.js": `export const state = {};`,
+        "node_modules/bridge/package.json": JSON.stringify({
+          name: "bridge",
+          version: "1.0.0",
+          type: "module",
+        }),
+        "node_modules/bridge/index.js": `import { state } from "counter"; export function same(other) { return state === other; }`,
       });
 
       const nitro = await createNitro({
@@ -195,6 +250,7 @@ describe("externals in dev (non-Node-compatible ESM dependencies, #5191)", () =>
           utc: "utc:YYYY-MM-DD",
           validCjs: "cjs-ok",
           validEsm: "esm-ok",
+          sharedIdentity: true,
         });
 
         const built = readFileSync(join(nitro.options.output.serverDir, "index.mjs"), "utf8");

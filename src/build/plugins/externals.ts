@@ -202,8 +202,8 @@ export function externals(opts: ExternalsOptions): Plugin {
           };
         }
 
-        // Inline files that Node cannot import natively (e.g. `.js` ESM in an
-        // untyped package or ESM with extensionless relative imports like `dayjs/esm`)
+        // Inline files that Node cannot import natively (e.g. `.js` ESM in a
+        // `"type": "commonjs"` package or ESM with extensionless relative imports like `dayjs/esm`)
         if (isAbsolute(resolvedPath) && !(await checkValidNodeExternal(resolvedPath))) {
           return rawResolved;
         }
@@ -571,7 +571,7 @@ async function isValidNodeExternal(
     return true;
   }
 
-  if (ext === ".js" && getNearestPackageType(resolvedPath, packageTypeCache) !== "module") {
+  if (ext === ".js" && getNearestPackageType(resolvedPath, packageTypeCache) === "commonjs") {
     return false;
   }
 
