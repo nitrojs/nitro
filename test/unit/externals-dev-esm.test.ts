@@ -61,6 +61,11 @@ describe("externals in dev (non-Node-compatible ESM dependencies, #5191)", () =>
         type: "commonjs",
       }),
       "node_modules/cjs-type-esm/index.js": `export const v = 1;`,
+      "node_modules/percent-esm/package.json": JSON.stringify({
+        name: "percent-esm",
+      }),
+      "node_modules/percent-esm/index.js": `import { v } from "./sub%23part.js"; export { v };`,
+      "node_modules/percent-esm/sub#part.js": `export const v = "ok";`,
     });
 
     const plugin = externals({
@@ -145,6 +150,20 @@ describe("externals in dev (non-Node-compatible ESM dependencies, #5191)", () =>
     );
     expect(cjsTypeEsmRes.external).not.toBe(true);
     expect(cjsTypeEsmRes.id).toBe(cjsTypeEsmPath);
+
+    // Percent-encoded relative ESM specifiers resolve as URLs before checking files
+    const percentEsmPath = join(dir, "node_modules/percent-esm/index.js");
+    expect(
+      await handler.call(
+        resolveTo("node_modules/percent-esm/index.js"),
+        "percent-esm",
+        undefined,
+        {}
+      )
+    ).toMatchObject({
+      external: true,
+      id: pathToFileURL(percentEsmPath).href,
+    });
 
     // CommonJS plugin proxy (`meta.commonjs.resolved`) preserves rawResolved when inlined
     const cjsProxy = {

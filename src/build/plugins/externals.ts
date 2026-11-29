@@ -4,9 +4,9 @@ import type { ExternalsTraceOptions, TracedLayout } from "nf3";
 
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { createRequire } from "node:module";
-import { basename, dirname, extname, isAbsolute, join, normalize, relative, resolve } from "pathe";
+import { basename, dirname, extname, isAbsolute, join, normalize, relative } from "pathe";
 import MagicString from "magic-string";
 import { resolveModulePath } from "exsolve";
 import consola from "consola";
@@ -575,7 +575,7 @@ async function isValidNodeExternal(
     return false;
   }
 
-  const dir = dirname(resolvedPath);
+  const baseUrl = pathToFileURL(resolvedPath);
   const specifiers = [
     ...module.staticImports.map((entry) => entry.moduleRequest.value),
     ...module.staticExports.flatMap((entry) =>
@@ -586,7 +586,12 @@ async function isValidNodeExternal(
     if (!specifier || (!specifier.startsWith("./") && !specifier.startsWith("../"))) {
       continue;
     }
-    const target = resolve(dir, specifier.split(/[?#]/, 1)[0]!);
+    let target: string;
+    try {
+      target = fileURLToPath(new URL(specifier, baseUrl));
+    } catch {
+      return false;
+    }
     if (!statSync(target, { throwIfNoEntry: false })?.isFile()) {
       return false;
     }
