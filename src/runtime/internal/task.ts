@@ -114,6 +114,9 @@ export function startScheduleRunner({
           // Plugin initialization failed and was already reported
           return;
         }
+        if (globalStore[kScheduleRunner] !== cleanup) {
+          return;
+        }
         const payload: TaskPayload = {
           scheduledTime: Date.now(),
         };

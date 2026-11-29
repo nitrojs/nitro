@@ -16,10 +16,11 @@ const virtualState = {
 };
 
 let hooks: HookableCore;
+let readyPromise: Promise<void> = Promise.resolve();
 const runSpies: string[] = [];
 
 vi.mock("../../src/runtime/internal/app.ts", () => ({
-  useNitroApp: () => ({ ready: Promise.resolve() }),
+  useNitroApp: () => ({ ready: readyPromise }),
   useNitroHooks: () => hooks,
 }));
 
@@ -38,6 +39,7 @@ vi.mock("#nitro/virtual/tasks", () => ({
 describe("startScheduleRunner reloads", () => {
   beforeEach(() => {
     hooks = new HookableCore();
+    readyPromise = Promise.resolve();
     runSpies.length = 0;
     virtualState.scheduleRunner = true;
     virtualState.scheduledTasks = [{ cron: "* * * * *", tasks: ["tick"] }];
@@ -165,5 +167,55 @@ describe("startScheduleRunner reloads", () => {
 
     expect(registerCalls).toBeGreaterThan(initialActive);
     expect(activeUnhooks.size).toBe(initialActive);
+  });
+
+  it("does not dispatch tasks if superseded by reload or closed while awaiting app readiness", async () => {
+    let resolveReady1!: () => void;
+    readyPromise = new Promise<void>((resolve) => {
+      resolveReady1 = resolve;
+    });
+
+    const mod1 = await import("../../src/runtime/internal/task.ts");
+    mod1.startScheduleRunner({});
+
+    // Trigger mod1 cron callback so it waits on useNitroApp().ready
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(runSpies).toEqual([]);
+
+    // Reload with a new runner before old readiness finishes
+    vi.resetModules();
+    readyPromise = Promise.resolve();
+    virtualState.tasks = {
+      tick: {
+        meta: { description: "tick task v2" },
+        resolve: async () => ({
+          run: () => {
+            runSpies.push("v2");
+            return { result: "v2" };
+          },
+        }),
+      },
+    };
+    const mod2 = await import("../../src/runtime/internal/task.ts");
+    mod2.startScheduleRunner({});
+
+    resolveReady1();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(runSpies).toEqual([]);
+
+    // Also verify close while awaiting readiness drops in-flight cron dispatch
+    let resolveReady2!: () => void;
+    readyPromise = new Promise<void>((resolve) => {
+      resolveReady2 = resolve;
+    });
+    vi.resetModules();
+    const mod3 = await import("../../src/runtime/internal/task.ts");
+    mod3.startScheduleRunner({});
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    await hooks.callHook("close");
+    resolveReady2();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(runSpies).toEqual([]);
   });
 });
