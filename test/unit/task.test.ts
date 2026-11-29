@@ -53,6 +53,7 @@ describe("startScheduleRunner", () => {
   });
 
   afterEach(() => {
+    getHook("close")?.();
     vi.unstubAllEnvs();
     vi.restoreAllMocks();
   });
@@ -146,6 +147,7 @@ describe("shutdown hook", () => {
   });
 
   afterEach(() => {
+    getHook("close")?.();
     vi.unstubAllEnvs();
     vi.restoreAllMocks();
   });
