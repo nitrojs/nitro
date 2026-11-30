@@ -547,7 +547,8 @@ export interface NitroOptions extends PresetOptions {
    *
    * Generates gzip and brotli (and zstd when available)
    * variants of compressible assets larger than 1024 bytes. Pass an
-   * object to selectively enable/disable each encoding.
+   * object to selectively enable/disable each encoding and to set the
+   * brotli quality.
    *
    * @see https://nitro.build/config/assets#compresspublicassets
    */
@@ -1316,6 +1317,12 @@ export interface CompressOptions {
   brotli?: boolean;
   /** Enable zstd pre-compression. */
   zstd?: boolean;
+  /**
+   * Brotli quality, from `0` to `11`. Higher values produce smaller files and take longer to build.
+   *
+   * @default 10
+   */
+  brotliQuality?: number;
 }
 
 /**
