@@ -171,6 +171,119 @@ export { a, b, c };
       expect(output).toBe(input);
     });
 
+    it("does not rewrite bare URL shadowed by local declarations", async () => {
+      const input = `class URL { constructor(path, base) { this.base = base; } }
+export const base = new URL("./x", import.meta.url).base;
+export const globalUrl = new globalThis.URL("./y", import.meta.url).href;
+`;
+      const { output } = await renderChunk(input);
+      expect(output).toContain('export const base = new URL("./x", import.meta.url).base;');
+      expect(output).toContain(
+        'export const globalUrl = new globalThis.URL("./y", import.meta.url || "file:///").href;'
+      );
+    });
+
+    it("does not rewrite bare URL when node:url namespace is named URL", async () => {
+      const input = `import * as URL from "node:url";
+export const a = new URL("./a", import.meta.url);
+export const b = new URL.URL("./b", import.meta.url);
+`;
+      const { output } = await renderChunk(input);
+      expect(output).toContain('export const a = new URL("./a", import.meta.url);');
+      expect(output).toContain(
+        'export const b = new URL.URL("./b", import.meta.url || "file:///");'
+      );
+    });
+
+    it("does not rewrite bare URL shadowed by hoisted or non-node:url imports", async () => {
+      const cases = [
+        `export const make = () => new URL("./a", import.meta.url);\nclass URL {}\n`,
+        `if (globalThis.flag) { var URL = class {}; }\nexport const a = new URL("./a", import.meta.url);\n`,
+        `import { URL } from "./custom-url.mjs";\nexport const a = new URL("./a", import.meta.url);\n`,
+        `import URL from "./custom-url.mjs";\nexport const a = new URL("./a", import.meta.url);\n`,
+        `import * as URL from "./custom-url.mjs";\nexport const a = new URL("./a", import.meta.url);\n`,
+        `import { parse as URL } from "node:url";\nexport const a = new URL("./a", import.meta.url);\n`,
+        `export default class URL {}\nexport const a = new URL("./a", import.meta.url);\n`,
+      ];
+      for (const input of cases) {
+        const { output } = await renderChunk(input);
+        expect(output).toBe(input);
+      }
+    });
+
+    it("respects nested scope shadowing for URL, node:url bindings, and globalThis", async () => {
+      const input = `import { URL as NodeURL } from "node:url";
+import * as nodeUrl from "node:url";
+export function withParam(URL) {
+  return new URL("./param", import.meta.url);
+}
+export const withDestructuredParam = ({ URL }) => new URL("./destr", import.meta.url);
+export const withRenamedKey = ({ URL: local }) => [local, new URL("./key", import.meta.url)];
+export function withBlock() {
+  {
+    const URL = class {};
+    new URL("./block", import.meta.url);
+  }
+  return new URL("./after-block", import.meta.url);
+}
+export function withCatch() {
+  try {
+    return new URL("./try", import.meta.url);
+  } catch (URL) {
+    return new URL("./catch", import.meta.url);
+  }
+}
+export function withForOf(list) {
+  for (const URL of list) {
+    new URL("./for-of", import.meta.url);
+  }
+  return new URL("./after-for-of", import.meta.url);
+}
+export const withNamedFn = function URL() {
+  return new URL("./named-fn", import.meta.url);
+};
+export const withNamedClass = class URL {
+  make() {
+    return new URL("./named-class", import.meta.url);
+  }
+};
+export function shadowImported(NodeURL, nodeUrl, globalThis) {
+  return [
+    new NodeURL("./s1", import.meta.url),
+    new nodeUrl.URL("./s2", import.meta.url),
+    new globalThis.URL("./s3", import.meta.url),
+  ];
+}
+export const unshadowed = [
+  new URL("./g1", import.meta.url),
+  new NodeURL("./g2", import.meta.url),
+  new nodeUrl.URL("./g3", import.meta.url),
+  new globalThis.URL("./g4", import.meta.url),
+];
+`;
+      const { output } = await renderChunk(input);
+      // Shadowed call sites stay untouched
+      expect(output).toContain('new URL("./param", import.meta.url)');
+      expect(output).toContain('new URL("./destr", import.meta.url)');
+      expect(output).toContain('new URL("./block", import.meta.url)');
+      expect(output).toContain('new URL("./catch", import.meta.url)');
+      expect(output).toContain('new URL("./for-of", import.meta.url)');
+      expect(output).toContain('new URL("./named-fn", import.meta.url)');
+      expect(output).toContain('new URL("./named-class", import.meta.url)');
+      expect(output).toContain('new NodeURL("./s1", import.meta.url)');
+      expect(output).toContain('new nodeUrl.URL("./s2", import.meta.url)');
+      expect(output).toContain('new globalThis.URL("./s3", import.meta.url)');
+      // Unshadowed call sites are still rewritten
+      expect(output).toContain('new URL("./key", import.meta.url || "file:///")');
+      expect(output).toContain('new URL("./after-block", import.meta.url || "file:///")');
+      expect(output).toContain('new URL("./try", import.meta.url || "file:///")');
+      expect(output).toContain('new URL("./after-for-of", import.meta.url || "file:///")');
+      expect(output).toContain('new URL("./g1", import.meta.url || "file:///")');
+      expect(output).toContain('new NodeURL("./g2", import.meta.url || "file:///")');
+      expect(output).toContain('new nodeUrl.URL("./g3", import.meta.url || "file:///")');
+      expect(output).toContain('new globalThis.URL("./g4", import.meta.url || "file:///")');
+    });
+
     it("does not rewrite string data, template text, or comments, even after a regex literal", async () => {
       const input = `${REGEX_LITERALS}const kit = { "font.mjs": 'new URL("./font.woff2", import.meta.url)' };
 const source = \`new URL("./font.woff2", import.meta.url)\`;
