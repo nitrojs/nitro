@@ -102,6 +102,35 @@ export { _require, kit, enc, esc, has };
       const { output } = await renderChunk(input);
       expect(output).toBe(input);
     });
+
+    it("does not rewrite shadowed or non-node:module createRequire bindings", async () => {
+      const input = `import { createRequire as req } from "node:module";
+import * as mod from "node:module";
+import modDefault from "node:module";
+import { createRequire as otherReq } from "./other-module.mjs";
+export function shadowedParam(createRequire) {
+  return createRequire(import.meta /* base */ .url);
+}
+export function shadowedImported(req, mod) {
+  return [req(import.meta.url), mod.createRequire(import.meta.url)];
+}
+export const fromOther = otherReq(import.meta.url);
+export const real = [
+  req(import.meta.url),
+  mod["createRequire"](import.meta.url),
+  modDefault.createRequire(import.meta.url),
+];
+`;
+      const { output } = await renderChunk(input);
+      expect(output).toContain("return createRequire(import.meta /* base */ .url);");
+      expect(output).toContain(
+        "return [req(import.meta.url), mod.createRequire(import.meta.url)];"
+      );
+      expect(output).toContain("export const fromOther = otherReq(import.meta.url);");
+      expect(output).toContain('req(import.meta.url || "file:///")');
+      expect(output).toContain('mod["createRequire"](import.meta.url || "file:///")');
+      expect(output).toContain('modDefault.createRequire(import.meta.url || "file:///")');
+    });
   });
 
   describe("new URL", () => {

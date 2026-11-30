@@ -87,13 +87,10 @@ type Edit = { start: number; end: number; content?: string };
 function collectEdits(program: ESTree.Program): Edit[] {
   const edits: Edit[] = [];
 
-  // Minifiers rename imported bindings, so call sites are matched against them
-  // rather than against the unminified names alone.
-  const createRequireNames = new Set<string>(["createRequire"]);
-  // Namespace imports of `node:module` (e.g. Rspack externals): `ns.createRequire(...)`
-  const moduleNamespaces = new Set<string>();
-  const moduleBindings = new Map<string, UrlBinding>();
-  const tracked = new Set<string>(["URL", "globalThis"]);
+  // Minifiers rename imported bindings, so call sites are matched against
+  // resolved scope bindings rather than against unminified names alone.
+  const moduleBindings = new Map<string, Binding>();
+  const tracked = new Set<string>(["createRequire", "URL", "globalThis"]);
 
   for (const node of program.body) {
     if (node.type !== "ImportDeclaration") {
@@ -109,10 +106,13 @@ function collectEdits(program: ESTree.Program): Edit[] {
       const local = specifier.local.name;
       if (specifier.type === "ImportSpecifier") {
         const name = importedName(specifier);
-        if (name === "createRequire") {
-          createRequireNames.add(local);
-        }
-        if (isUrlModule && name === "URL") {
+        if (isModulePkg && name === "createRequire") {
+          moduleBindings.set(local, "createRequire");
+          tracked.add(local);
+        } else if (isModulePkg && name === "default") {
+          moduleBindings.set(local, "module-ns");
+          tracked.add(local);
+        } else if (isUrlModule && name === "URL") {
           moduleBindings.set(local, "url");
           tracked.add(local);
         } else if (isUrlModule && name === "default") {
@@ -121,18 +121,14 @@ function collectEdits(program: ESTree.Program): Edit[] {
         } else if (tracked.has(local)) {
           moduleBindings.set(local, "other");
         }
-      } else if (specifier.type === "ImportNamespaceSpecifier") {
+      } else if (
+        specifier.type === "ImportNamespaceSpecifier" ||
+        specifier.type === "ImportDefaultSpecifier"
+      ) {
         if (isModulePkg) {
-          moduleNamespaces.add(local);
-        }
-        if (isUrlModule) {
-          moduleBindings.set(local, "url-ns");
+          moduleBindings.set(local, "module-ns");
           tracked.add(local);
-        } else if (tracked.has(local)) {
-          moduleBindings.set(local, "other");
-        }
-      } else if (specifier.type === "ImportDefaultSpecifier") {
-        if (isUrlModule) {
+        } else if (isUrlModule) {
           moduleBindings.set(local, "url-ns");
           tracked.add(local);
         } else if (tracked.has(local)) {
@@ -150,7 +146,7 @@ function collectEdits(program: ESTree.Program): Edit[] {
     if (node.type === "CallExpression") {
       const arg = node.arguments[0];
       if (
-        isCreateRequire(node.callee, createRequireNames, moduleNamespaces) &&
+        isCallee(node.callee, scope, "createRequire", "module-ns", "createRequire") &&
         node.arguments.length === 1 &&
         arg &&
         isImportMetaURL(arg)
@@ -160,7 +156,7 @@ function collectEdits(program: ESTree.Program): Edit[] {
     } else if (node.type === "NewExpression") {
       const arg = node.arguments[1];
       if (
-        isUrlConstructor(node.callee, scope) &&
+        isCallee(node.callee, scope, "url", "url-ns", "URL") &&
         node.arguments.length === 2 &&
         node.arguments[0]?.type !== "SpreadElement" &&
         arg &&
@@ -174,8 +170,8 @@ function collectEdits(program: ESTree.Program): Edit[] {
   return edits;
 }
 
-type UrlBinding = "url" | "url-ns" | "other";
-type BindingMap = Map<string, UrlBinding>;
+type Binding = "createRequire" | "module-ns" | "url" | "url-ns" | "other";
+type BindingMap = Map<string, Binding>;
 
 interface Scope {
   parent?: Scope;
@@ -192,12 +188,15 @@ function bindOther(bindings: BindingMap, name: string, tracked: Set<string>): vo
   }
 }
 
-function resolveUrlBinding(scope: Scope, name: string): UrlBinding | undefined {
+function resolveBinding(scope: Scope, name: string): Binding | undefined {
   for (let current: Scope | undefined = scope; current; current = current.parent) {
     const binding = current.bindings.get(name);
     if (binding !== undefined) {
       return binding;
     }
+  }
+  if (name === "createRequire") {
+    return "createRequire";
   }
   if (name === "URL") {
     return "url";
@@ -216,35 +215,22 @@ function unwrapCallee(callee: ESTree.Node): ESTree.Node {
   return callee;
 }
 
-function isCreateRequire(
+function isCallee(
   callee: ESTree.Node,
-  names: Set<string>,
-  namespaces: Set<string>
+  scope: Scope,
+  binding: Binding,
+  nsBinding: Binding,
+  property: string
 ): boolean {
   const target = unwrapCallee(callee);
   if (target.type === "Identifier") {
-    return names.has(target.name);
-  }
-  return (
-    target.type === "MemberExpression" &&
-    !target.computed &&
-    target.object.type === "Identifier" &&
-    namespaces.has(target.object.name) &&
-    target.property.type === "Identifier" &&
-    target.property.name === "createRequire"
-  );
-}
-
-function isUrlConstructor(callee: ESTree.Node, scope: Scope): boolean {
-  const target = unwrapCallee(callee);
-  if (target.type === "Identifier") {
-    return resolveUrlBinding(scope, target.name) === "url";
+    return resolveBinding(scope, target.name) === binding;
   }
   return (
     target.type === "MemberExpression" &&
     target.object.type === "Identifier" &&
-    resolveUrlBinding(scope, target.object.name) === "url-ns" &&
-    isStaticProperty(target, "URL")
+    resolveBinding(scope, target.object.name) === nsBinding &&
+    isStaticProperty(target, property)
   );
 }
 
@@ -416,7 +402,7 @@ function walkWithScope(
     parent: Scope,
     hoistVars: boolean
   ) => {
-    const bindings = new Map<string, UrlBinding>();
+    const bindings = new Map<string, Binding>();
     collectLexicalBindings(statements, bindings, tracked, false);
     if (hoistVars) {
       collectHoistedVarBindings(statements, bindings, tracked);
@@ -428,7 +414,7 @@ function walkWithScope(
     case "FunctionDeclaration":
     case "FunctionExpression":
     case "ArrowFunctionExpression": {
-      const paramBindings = new Map<string, UrlBinding>();
+      const paramBindings = new Map<string, Binding>();
       if (astNode.type === "FunctionExpression" && astNode.id) {
         bindOther(paramBindings, astNode.id.name, tracked);
       }
@@ -466,7 +452,7 @@ function walkWithScope(
       return;
     case "SwitchStatement": {
       walkWithScope(astNode.discriminant, scope, tracked, visit);
-      const switchBindings = new Map<string, UrlBinding>();
+      const switchBindings = new Map<string, Binding>();
       for (const item of astNode.cases) {
         collectLexicalBindings(item.consequent, switchBindings, tracked, false);
       }
@@ -478,7 +464,7 @@ function walkWithScope(
     case "ForOfStatement": {
       const head = astNode.type === "ForStatement" ? astNode.init : astNode.left;
       if (head?.type === "VariableDeclaration" && head.kind !== "var") {
-        const forBindings = new Map<string, UrlBinding>();
+        const forBindings = new Map<string, Binding>();
         for (const item of head.declarations) {
           collectPatternNames(item.id, forBindings, tracked);
         }
@@ -494,7 +480,7 @@ function walkWithScope(
     }
     case "CatchClause":
       if (astNode.param) {
-        const catchBindings = new Map<string, UrlBinding>();
+        const catchBindings = new Map<string, Binding>();
         collectPatternNames(astNode.param, catchBindings, tracked);
         const catchScope = enterScope(scope, catchBindings);
         walkWithScope(astNode.param, catchScope, tracked, visit);
