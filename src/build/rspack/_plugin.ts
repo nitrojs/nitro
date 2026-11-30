@@ -36,6 +36,7 @@ export class RollupPluginsHost implements RspackPluginInstance {
   readonly host: PluginHost;
   readonly virtual: VirtualPlaceholders;
   readonly resolver: ModuleResolver;
+  readonly schemeAliases: Map<string, string>;
   readonly toId = (resource: string): string => this.virtual.toId(resource);
   compiler?: Compiler;
   compilation?: Compilation;
@@ -49,8 +50,11 @@ export class RollupPluginsHost implements RspackPluginInstance {
   constructor(
     nitro: Nitro,
     plugins: Plugin[],
-    opts: Pick<ModuleResolverOptions, "externals" | "runtimeBuiltins" | "isExternal"> = {}
+    opts: Pick<ModuleResolverOptions, "externals" | "runtimeBuiltins" | "isExternal"> & {
+      schemeAliases?: Map<string, string>;
+    } = {}
   ) {
+    this.schemeAliases = opts.schemeAliases || new Map();
     this.virtual = new VirtualPlaceholders(join(nitro.options.buildDir, "rspack/virtual"));
     this.host = new PluginHost(nitro, plugins, {
       resolve: (source, importer, kind) => this.resolver.resolveWithRspack(source, importer, kind),
@@ -118,6 +122,10 @@ export class RollupPluginsHost implements RspackPluginInstance {
         // Static externals are not resolved (like Rolldown, they are external before the plugins)
         if (data.request.includes("!") || this.resolver.staticExternals.has(data.request)) {
           return;
+        }
+        const schemeAlias = this.schemeAliases.get(data.request);
+        if (schemeAlias) {
+          data.request = schemeAlias;
         }
         const issuer = data.contextInfo.issuer;
         const resolved = await this.resolver.resolve(data.request, issuer);

@@ -18,6 +18,8 @@ import { moduleFilenameTemplate } from "./_sourcemap.ts";
 import { rollupOptions } from "./_rollup.ts";
 import { ChunkNames } from "./_chunks.ts";
 
+const SCHEME_RE = /^[a-z][\w+.-]*:/i;
+
 export async function getRspackConfig(
   nitro: Nitro,
   rspack: typeof import("@rspack/core")
@@ -53,11 +55,21 @@ export async function getRspackConfig(
     }
   }
 
+  // Rspack treats URI-scheme requests (e.g. `cloudflare:*`) as URI resources and
+  // skips `resolve.alias`, so scheme aliases are rewritten in `beforeResolve`.
+  const schemeAliases = new Map<string, string>();
+  for (const [id, to] of Object.entries(base.aliases)) {
+    if (SCHEME_RE.test(id) && !externals.has(id)) {
+      schemeAliases.set(id, to);
+    }
+  }
+
   const pluginsHost = new RollupPluginsHost(
     nitro,
     [...rollupConfigPlugins, ...(await withBuildPlugins(nitro, plugins))] as Plugin[],
     {
       externals,
+      schemeAliases,
       runtimeBuiltins: base.env.external.filter((id) => id.startsWith("node:")),
       isExternal: rollup.isExternal,
     }
