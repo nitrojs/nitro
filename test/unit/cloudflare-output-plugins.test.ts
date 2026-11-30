@@ -137,6 +137,71 @@ export { _require, kit, enc, esc, has };
       );
     });
 
+    it("rewrites default node:url imports as URL receivers without rewriting other default imports", async () => {
+      const input = `import url from "node:url";
+import { default as url2 } from "node:url";
+import other from "./other-url.mjs";
+export const a = new url.URL("./a", import.meta.url);
+export const b = new url2.URL("./b", import.meta.url);
+export const c = new other.URL("./c", import.meta.url);
+export function shadowed(url) {
+  return new url.URL("./d", import.meta.url);
+}
+`;
+      const { output } = await renderChunk(input);
+      expect(output).toContain(
+        'export const a = new url.URL("./a", import.meta.url || "file:///");'
+      );
+      expect(output).toContain(
+        'export const b = new url2.URL("./b", import.meta.url || "file:///");'
+      );
+      expect(output).toContain('export const c = new other.URL("./c", import.meta.url);');
+      expect(output).toContain('return new url.URL("./d", import.meta.url);');
+    });
+
+    it("rewrites literal computed URL members on recognized receivers only", async () => {
+      const input = `import * as m from "node:url";
+const key = "URL";
+export const a = new globalThis["URL"]("./a", import.meta.url);
+export const b = new globalThis[\`URL\`]("./b", import.meta.url);
+export const c = new m["URL"]("./c", import.meta.url);
+export const d = new globalThis[key]("./d", import.meta.url);
+export const e = new m[key]("./e", import.meta.url);
+export function shadowed(globalThis, m) {
+  return [
+    new globalThis["URL"]("./s1", import.meta.url),
+    new m["URL"]("./s2", import.meta.url),
+  ];
+}
+`;
+      const { output } = await renderChunk(input);
+      expect(output).toContain(
+        'export const a = new globalThis["URL"]("./a", import.meta.url || "file:///");'
+      );
+      expect(output).toContain(
+        'export const b = new globalThis[`URL`]("./b", import.meta.url || "file:///");'
+      );
+      expect(output).toContain(
+        'export const c = new m["URL"]("./c", import.meta.url || "file:///");'
+      );
+      expect(output).toContain('export const d = new globalThis[key]("./d", import.meta.url);');
+      expect(output).toContain('export const e = new m[key]("./e", import.meta.url);');
+      expect(output).toContain('new globalThis["URL"]("./s1", import.meta.url)');
+      expect(output).toContain('new m["URL"]("./s2", import.meta.url)');
+    });
+
+    it("rewrites import.meta.url containing whitespace or comments", async () => {
+      const cases = [
+        `export const a = new URL("./a", import.meta /* base */ .url);\n`,
+        `export const b = new URL("./b", import.meta\n  .url);\n`,
+        `export const c = new URL("./c", import /* m */ .meta // u\n .url);\n`,
+      ];
+      for (const input of cases) {
+        const { output } = await renderChunk(input);
+        expect(output).toContain('import.meta.url || "file:///"');
+      }
+    });
+
     it("rewrites parenthesized import.meta.url and trailing commas", async () => {
       const input = `const a = new URL("./a", (import.meta.url));
 const b = new URL(
@@ -201,7 +266,9 @@ export const b = new URL.URL("./b", import.meta.url);
         `if (globalThis.flag) { var URL = class {}; }\nexport const a = new URL("./a", import.meta.url);\n`,
         `import { URL } from "./custom-url.mjs";\nexport const a = new URL("./a", import.meta.url);\n`,
         `import URL from "./custom-url.mjs";\nexport const a = new URL("./a", import.meta.url);\n`,
+        `import { default as URL } from "./custom-url.mjs";\nexport const a = new URL("./a", import.meta.url);\n`,
         `import * as URL from "./custom-url.mjs";\nexport const a = new URL("./a", import.meta.url);\n`,
+        `import URL from "node:url";\nexport const a = new URL("./a", import.meta.url);\n`,
         `import { parse as URL } from "node:url";\nexport const a = new URL("./a", import.meta.url);\n`,
         `export default class URL {}\nexport const a = new URL("./a", import.meta.url);\n`,
       ];

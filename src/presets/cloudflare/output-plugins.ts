@@ -69,10 +69,13 @@ export function cloudflareOutputRewrites(): Plugin {
 // Only a chunk that can hold a match is worth parsing: parsing is the whole cost
 // of these rewrites, and a typical worker build has a handful of such chunks.
 const BARE_NODE_IMPORT_HINT_RE = /import\s*["']node:/;
+const IMPORT_META_URL_HINT_RE =
+  /\bimport(?:\s|\/\*[\s\S]*?\*\/|\/\/[^\n]*)*\.(?:\s|\/\*[\s\S]*?\*\/|\/\/[^\n]*)*meta(?:\s|\/\*[\s\S]*?\*\/|\/\/[^\n]*)*\.(?:\s|\/\*[\s\S]*?\*\/|\/\/[^\n]*)*url\b/;
 function mayNeedRewrites(code: string): boolean {
   return (
     BARE_NODE_IMPORT_HINT_RE.test(code) ||
-    (code.includes("import.meta.url") && (code.includes("createRequire") || code.includes("URL")))
+    ((code.includes("createRequire") || code.includes("URL")) &&
+      (code.includes("import.meta.url") || IMPORT_META_URL_HINT_RE.test(code)))
   );
 }
 
@@ -112,6 +115,9 @@ function collectEdits(program: ESTree.Program): Edit[] {
         if (isUrlModule && name === "URL") {
           moduleBindings.set(local, "url");
           tracked.add(local);
+        } else if (isUrlModule && name === "default") {
+          moduleBindings.set(local, "url-ns");
+          tracked.add(local);
         } else if (tracked.has(local)) {
           moduleBindings.set(local, "other");
         }
@@ -125,8 +131,13 @@ function collectEdits(program: ESTree.Program): Edit[] {
         } else if (tracked.has(local)) {
           moduleBindings.set(local, "other");
         }
-      } else if (specifier.type === "ImportDefaultSpecifier" && tracked.has(local)) {
-        moduleBindings.set(local, "other");
+      } else if (specifier.type === "ImportDefaultSpecifier") {
+        if (isUrlModule) {
+          moduleBindings.set(local, "url-ns");
+          tracked.add(local);
+        } else if (tracked.has(local)) {
+          moduleBindings.set(local, "other");
+        }
       }
     }
   }
@@ -231,11 +242,27 @@ function isUrlConstructor(callee: ESTree.Node, scope: Scope): boolean {
   }
   return (
     target.type === "MemberExpression" &&
-    !target.computed &&
     target.object.type === "Identifier" &&
     resolveUrlBinding(scope, target.object.name) === "url-ns" &&
-    target.property.type === "Identifier" &&
-    target.property.name === "URL"
+    isStaticProperty(target, "URL")
+  );
+}
+
+function isStaticProperty(member: ESTree.MemberExpression, name: string): boolean {
+  if (!member.computed) {
+    return member.property.type === "Identifier" && member.property.name === name;
+  }
+  let prop: ESTree.Node = member.property;
+  while (prop.type === "ParenthesizedExpression") {
+    prop = prop.expression;
+  }
+  if (prop.type === "Literal") {
+    return prop.value === name;
+  }
+  return (
+    prop.type === "TemplateLiteral" &&
+    prop.expressions.length === 0 &&
+    prop.quasis[0]?.value.cooked === name
   );
 }
 
