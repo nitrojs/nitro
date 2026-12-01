@@ -248,6 +248,7 @@ describe("dev error page recovery", () => {
     // `script-src` overrides `default-src` even without a nonce of its own
     expect(getScriptNonce("default-src 'nonce-d'; script-src 'self'")).toBeUndefined();
     expect(getScriptNonce("SCRIPT-SRC 'nonce-s'")).toBe("s");
+    expect(getScriptNonce("script-src 'NoNcE-AbC'")).toBe("AbC");
     expect(getScriptNonce("img-src 'self', script-src 'nonce-s'")).toBe("s");
   });
 

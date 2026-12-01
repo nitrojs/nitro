@@ -80,7 +80,7 @@ export function getScriptNonce(csp: string | null): string | undefined {
       directives.get("script-src-elem") ??
       directives.get("script-src") ??
       directives.get("default-src");
-    const nonce = sources?.match(/'nonce-([\w+/=-]+)'/)?.[1];
+    const nonce = sources?.match(/'nonce-([\w+/=-]+)'/i)?.[1];
     if (nonce) {
       return nonce;
     }
