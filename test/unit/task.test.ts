@@ -15,7 +15,7 @@ const { closeHookMock, cronMock, cronStopMock, virtualTasks, runTaskMock } = vi.
         },
       } as Record<string, any>,
     },
-    closeHookMock: vi.fn(),
+    closeHookMock: vi.fn((..._args: any[]) => () => {}),
     cronMock: vi.fn(function () {
       return { stop: cronStopMock };
     }),
@@ -53,7 +53,7 @@ describe("startScheduleRunner", () => {
   });
 
   afterEach(() => {
-    getHook("close")?.();
+    (globalThis as any)[Symbol.for("nitro.scheduleRunner")]?.();
     vi.unstubAllEnvs();
     vi.restoreAllMocks();
   });
@@ -109,6 +109,16 @@ describe("startScheduleRunner", () => {
     expect(consoleErrorMock).toHaveBeenCalledWith("Error while stopping scheduled task", error);
   });
 
+  it("stops the Cron jobs of a previous instance when restarted (#5193)", async () => {
+    startScheduleRunner();
+    vi.resetModules();
+    const reloaded = await import("../../src/runtime/internal/task.ts");
+    reloaded.startScheduleRunner();
+
+    expect(cronMock).toHaveBeenCalledTimes(4);
+    expect(cronStopMock).toHaveBeenCalledTimes(2);
+  });
+
   it("generates a fresh payload with its own scheduledTime on each run", async () => {
     let now = 1_000_000;
     vi.spyOn(Date, "now").mockImplementation(() => now);
@@ -147,7 +157,7 @@ describe("shutdown hook", () => {
   });
 
   afterEach(() => {
-    getHook("close")?.();
+    (globalThis as any)[Symbol.for("nitro.scheduleRunner")]?.();
     vi.unstubAllEnvs();
     vi.restoreAllMocks();
   });

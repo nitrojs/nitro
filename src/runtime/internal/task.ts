@@ -59,7 +59,7 @@ export async function runTask<RT = unknown>(
   }
 }
 
-const kScheduleRunner: unique symbol = /* @__PURE__ */ Symbol.for("nitro.scheduleRunner");
+const kScheduleRunner = /* @__PURE__ */ Symbol.for("nitro.scheduleRunner");
 
 /** @experimental */
 export function startScheduleRunner({
@@ -67,43 +67,30 @@ export function startScheduleRunner({
 }: {
   waitUntil?: ((promise: Promise<unknown>) => void) | undefined;
 } = {}): void {
-  const globalStore = globalThis as Record<symbol, (() => void) | undefined>;
-  // Dev worker hot reloads can re-evaluate this module or re-invoke startScheduleRunner
-  // in the same runtime without running close hooks first, leaving old timers active.
-  globalStore[kScheduleRunner]?.();
-
-  const cronJobs: Cron[] = [];
-  const unhooks: Array<() => void> = [];
-  const cleanup = () => {
-    stopCronJobs(cronJobs);
-    for (const unhook of unhooks.splice(0)) {
-      unhook();
-    }
-    if (globalStore[kScheduleRunner] === cleanup) {
-      globalStore[kScheduleRunner] = undefined;
-    }
-  };
-  globalStore[kScheduleRunner] = cleanup;
+  // Dev reloads can call this again in the same runtime without running the `close` hook
+  const g = globalThis as { [kScheduleRunner]?: () => void };
+  g[kScheduleRunner]?.();
 
   const hooks = useNitroHooks();
-  const onShutdown = hooks.hook("shutdown", ({ waitUntil, signal }) => {
+  const cronJobs: Cron[] = [];
+  const unhooks = [
+    hooks.hook("shutdown", ({ waitUntil, signal }) => {
+      stopCronJobs(cronJobs);
+      __shutdownWaitUntil__ = waitUntil;
+      waitUntil(Promise.allSettled(Object.values(__runningTasks__)));
+      signal.addEventListener("abort", warnRunningTasks, { once: true });
+    }),
+  ];
+  g[kScheduleRunner] = () => {
     stopCronJobs(cronJobs);
-    __shutdownWaitUntil__ = waitUntil;
-    waitUntil(Promise.allSettled(Object.values(__runningTasks__)));
-    signal.addEventListener("abort", warnRunningTasks, { once: true });
-  });
-  if (typeof onShutdown === "function") {
-    unhooks.push(onShutdown);
-  }
+    for (const unhook of unhooks) unhook();
+  };
 
   if (!scheduleRunner || !scheduledTasks || scheduledTasks.length === 0 || process.env.TEST) {
     return;
   }
 
-  const onClose = hooks.hook("close", cleanup);
-  if (typeof onClose === "function") {
-    unhooks.push(onClose);
-  }
+  unhooks.push(hooks.hook("close", () => stopCronJobs(cronJobs)));
 
   for (const schedule of scheduledTasks) {
     cronJobs.push(
@@ -112,9 +99,6 @@ export function startScheduleRunner({
           await useNitroApp().ready;
         } catch {
           // Plugin initialization failed and was already reported
-          return;
-        }
-        if (globalStore[kScheduleRunner] !== cleanup) {
           return;
         }
         const payload: TaskPayload = {
