@@ -59,18 +59,16 @@ export async function runTask<RT = unknown>(
   }
 }
 
-const kScheduleRunner = /* @__PURE__ */ Symbol.for("nitro.scheduleRunner");
-
-/** @experimental */
+/**
+ * Starts the Cron jobs of the scheduled tasks and returns a function that stops them.
+ *
+ * @experimental
+ */
 export function startScheduleRunner({
   waitUntil,
 }: {
   waitUntil?: ((promise: Promise<unknown>) => void) | undefined;
-} = {}): void {
-  // Dev reloads can call this again in the same runtime without running the `close` hook
-  const g = globalThis as { [kScheduleRunner]?: () => void };
-  g[kScheduleRunner]?.();
-
+} = {}): () => void {
   const hooks = useNitroHooks();
   const cronJobs: Cron[] = [];
   const unhooks = [
@@ -81,13 +79,15 @@ export function startScheduleRunner({
       signal.addEventListener("abort", warnRunningTasks, { once: true });
     }),
   ];
-  g[kScheduleRunner] = () => {
+  const stop = () => {
     stopCronJobs(cronJobs);
-    for (const unhook of unhooks) unhook();
+    for (const unhook of unhooks.splice(0)) {
+      unhook();
+    }
   };
 
   if (!scheduleRunner || !scheduledTasks || scheduledTasks.length === 0 || process.env.TEST) {
-    return;
+    return stop;
   }
 
   unhooks.push(hooks.hook("close", () => stopCronJobs(cronJobs)));
@@ -117,6 +117,8 @@ export function startScheduleRunner({
       })
     );
   }
+
+  return stop;
 }
 
 /** @experimental */
