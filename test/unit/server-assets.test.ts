@@ -17,7 +17,7 @@ describe("server assets", () => {
     await rm(dir, { recursive: true, force: true });
   });
 
-  async function meta(assetsMtime: boolean) {
+  async function meta(assetsMtime: boolean | Date) {
     const nitro = {
       options: {
         dev: false,
@@ -36,5 +36,9 @@ describe("server assets", () => {
       type: "text/plain; charset=utf-8",
       etag: expect.any(String),
     });
+  });
+
+  it("uses the `assetsMtime` date for all assets", async () => {
+    expect((await meta(new Date(0))).mtime).toBe("1970-01-01T00:00:00.000Z");
   });
 });

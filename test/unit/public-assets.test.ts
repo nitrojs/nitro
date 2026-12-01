@@ -308,7 +308,7 @@ describe("public assets manifest", () => {
     const publicDir = join(outDir, "public");
     await mkdir(publicDir, { recursive: true });
     await writeFile(join(publicDir, "a.txt"), "a");
-    const asset = async (assetsMtime: boolean) => {
+    const asset = async (assetsMtime: boolean | Date) => {
       const nitro = {
         options: {
           dev: false,
@@ -327,5 +327,6 @@ describe("public assets manifest", () => {
 
     expect(Date.parse((await asset(true)).mtime)).not.toBeNaN();
     expect((await asset(false)).mtime).toBe("");
+    expect((await asset(new Date(0))).mtime).toBe("1970-01-01T00:00:00.000Z");
   });
 });
