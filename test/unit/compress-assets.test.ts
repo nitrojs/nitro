@@ -1,11 +1,12 @@
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import zlib from "node:zlib";
 import { join } from "pathe";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { build, createNitro, prepare, prerender } from "../../src/builder.ts";
+import { compressPublicAssets } from "../../src/utils/compress.ts";
 import type { Nitro, NitroConfig } from "nitro/types";
 
 // The vite builder loads `nitro/vite` from `dist/`, so it would not use the sources here
@@ -103,5 +104,44 @@ describe("compressPublicAssets", () => {
     }
     expect(compressedDuringPrerender).toBe(false);
     expect(existsSync(join(nitro.options.output.publicDir, "early.txt.gz"))).toBe(true);
+  });
+
+  describe("brotli quality", () => {
+    const contents = Buffer.from(
+      Array.from({ length: 800 }, (_, index) => {
+        const a = (index * 2654435761) % 4294967296;
+        const b = (index * 40503 + 12345) % 65536;
+        return `export const ${a.toString(36)} = "${b.toString(36)}-${(a ^ b).toString(36)}";`;
+      }).join("\n")
+    );
+
+    const expectedBrotli = (quality: number) =>
+      zlib.brotliCompressSync(contents, {
+        params: {
+          [zlib.constants.BROTLI_PARAM_MODE]: zlib.constants.BROTLI_MODE_TEXT,
+          [zlib.constants.BROTLI_PARAM_QUALITY]: quality,
+          [zlib.constants.BROTLI_PARAM_SIZE_HINT]: contents.length,
+        },
+      });
+
+    async function compressWith(option: NitroConfig["compressPublicAssets"]) {
+      const publicDir = join(rootDir, "public");
+      await mkdir(publicDir, { recursive: true });
+      await writeFile(join(publicDir, "chunk.js"), contents);
+      await compressPublicAssets({
+        options: { output: { publicDir }, compressPublicAssets: option },
+      } as Nitro);
+      return readFile(join(publicDir, "chunk.js.br"));
+    }
+
+    it("uses the configured brotli quality", async () => {
+      const brotli = await compressWith({ brotli: { quality: 4 } });
+      expect(brotli.equals(expectedBrotli(4))).toBe(true);
+    });
+
+    it("defaults to brotli quality 10", async () => {
+      const brotli = await compressWith(true);
+      expect(brotli.equals(expectedBrotli(10))).toBe(true);
+    });
   });
 });
