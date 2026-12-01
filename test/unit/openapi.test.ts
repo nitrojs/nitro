@@ -28,7 +28,7 @@ describe("openapi route", () => {
         "x-forwarded-host": "example.com",
       },
     });
-    const spec = await res.json();
+    const spec = (await res.json()) as { servers: Record<string, unknown>[] };
 
     expect(spec.servers).toEqual([
       {
@@ -43,7 +43,7 @@ describe("openapi route", () => {
     const app = createApp();
 
     const res = await app.request("http://127.0.0.1:3917/_openapi.json");
-    const spec = await res.json();
+    const spec = (await res.json()) as { servers: Record<string, unknown>[] };
 
     expect(spec.servers).toEqual([
       {
@@ -54,19 +54,18 @@ describe("openapi route", () => {
     expect(spec.servers[0].description).toBeUndefined();
   });
 
-  it("uses configured openAPI.servers when provided", async () => {
-    mockRuntimeConfig = {
-      nitro: {
-        openAPI: {
-          servers: [{ url: "https://api.example.com", description: "Production" }],
-        },
-      },
-    };
+  it("uses only the first value of comma-separated forwarded headers", async () => {
+    mockRuntimeConfig = { app: { baseURL: "/" } };
     const app = createApp();
 
-    const res = await app.request("http://127.0.0.1:3917/_openapi.json");
-    const spec = await res.json();
+    const res = await app.request("http://127.0.0.1:3917/_openapi.json", {
+      headers: {
+        "x-forwarded-proto": "https, http",
+        "x-forwarded-host": "example.com, internal.local",
+      },
+    });
+    const spec = (await res.json()) as { servers: Record<string, unknown>[] };
 
-    expect(spec.servers).toEqual([{ url: "https://api.example.com", description: "Production" }]);
+    expect(spec.servers).toEqual([{ url: "https://example.com", variables: {} }]);
   });
 });

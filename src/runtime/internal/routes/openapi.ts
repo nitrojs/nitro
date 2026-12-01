@@ -28,14 +28,6 @@ export default defineHandler((event) => {
     ...runtimeConfig.nitro?.openAPI?.meta,
   };
 
-  const servers = runtimeConfig.nitro?.openAPI?.servers ?? [
-    {
-      url,
-      ...(import.meta.dev ? { description: "Local Development Server" } : {}),
-      variables: {},
-    },
-  ];
-
   const {
     paths,
     globals: { components, ...globalsRest },
@@ -52,7 +44,13 @@ export default defineHandler((event) => {
       version: meta?.version || "1.0.0",
       description: meta?.description,
     },
-    servers,
+    servers: [
+      {
+        url,
+        ...(import.meta.dev ? { description: "Local Development Server" } : {}),
+        variables: {},
+      },
+    ],
     paths,
     components,
     ...extensible,
