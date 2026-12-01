@@ -1,4 +1,4 @@
-import { defineHandler, getRequestURL } from "h3";
+import { defineHandler } from "h3";
 import type { EventHandler, HTTPMethod } from "h3";
 import type {
   Extensible,
@@ -18,10 +18,7 @@ export default defineHandler((event) => {
   const runtimeConfig = useRuntimeConfig();
 
   const base = runtimeConfig.app?.baseURL;
-  const url = joinURL(
-    getRequestURL(event, { xForwardedHost: true, xForwardedProto: true }).origin,
-    base
-  );
+  const url = joinURL(new URL(event.req.url).origin, base);
 
   const meta = {
     title: "Nitro Server Routes",
