@@ -1313,16 +1313,22 @@ export interface PublicAssetDir {
 export interface CompressOptions {
   /** Enable gzip pre-compression. */
   gzip?: boolean;
-  /** Enable brotli pre-compression. */
-  brotli?: boolean;
+  /** Enable brotli pre-compression. Pass an object to configure it. */
+  brotli?: boolean | BrotliCompressOptions;
   /** Enable zstd pre-compression. */
   zstd?: boolean;
+}
+
+/**
+ * Brotli pre-compression options.
+ */
+export interface BrotliCompressOptions {
   /**
    * Brotli quality, from `0` to `11`. Higher values produce smaller files and take longer to build.
    *
    * @default 10
    */
-  brotliQuality?: number;
+  quality?: number;
 }
 
 /**

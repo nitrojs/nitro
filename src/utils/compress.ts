@@ -20,10 +20,11 @@ export async function compressPublicAssets(nitro: Nitro) {
     gzip = false,
     brotli = false,
     zstd = false,
-    brotliQuality = DEFAULT_BROTLI_QUALITY,
   } = compressPublicAssets === true
     ? { gzip: true, brotli: true, zstd: true }
     : compressPublicAssets;
+  const brotliQuality =
+    (typeof brotli === "object" ? brotli.quality : undefined) ?? DEFAULT_BROTLI_QUALITY;
   const zstdSupported = zlib.zstdCompress !== undefined;
 
   const publicFiles = await glob("**", {

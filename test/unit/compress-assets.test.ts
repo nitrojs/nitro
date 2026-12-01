@@ -135,7 +135,7 @@ describe("compressPublicAssets", () => {
     }
 
     it("uses the configured brotli quality", async () => {
-      const brotli = await compressWith({ brotli: true, brotliQuality: 4 });
+      const brotli = await compressWith({ brotli: { quality: 4 } });
       expect(brotli.equals(expectedBrotli(4))).toBe(true);
     });
 
