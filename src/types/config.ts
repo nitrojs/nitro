@@ -790,6 +790,15 @@ export interface NitroOptions extends PresetOptions {
     ignoreUnprefixedPublicAssets?: boolean;
     /** Explicit list of routes to prerender. */
     routes?: string[];
+    /**
+     * Number of worker threads that render routes, each running its own copy of the server.
+     *
+     * `concurrency` requests in flight are spread across them, so routes render on several CPU
+     * cores. Each worker loads the server separately, which costs memory and startup time.
+     *
+     * @default 1
+     */
+    workers?: number;
   };
 
   // Build
