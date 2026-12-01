@@ -47,4 +47,10 @@ describe("prerender workers", () => {
       prerenderFixture("workers-fixture", undefined, { prerender: { routes, workers } })
     ).rejects.toThrow("`prerender.workers` must be a positive integer");
   });
+
+  it("rejects an invalid `prerender.workers` when there is no route to prerender", async () => {
+    await expect(
+      prerenderFixture("workers-fixture", undefined, { prerender: { routes: [], workers: 0 } })
+    ).rejects.toThrow("`prerender.workers` must be a positive integer");
+  });
 });

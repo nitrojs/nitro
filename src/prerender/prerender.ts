@@ -25,6 +25,13 @@ const JsonSigRx = /^\s*["[{]|^\s*-?\d{1,16}(\.\d{1,17})?([Ee][+-]?\d+)?\s*$/; //
 // const linkParents = new Map<string, Set<string>>();
 
 export async function prerender(nitro: Nitro) {
+  const workers = nitro.options.prerender.workers ?? 1;
+  if (!Number.isInteger(workers) || workers < 1) {
+    throw new TypeError(
+      `\`prerender.workers\` must be a positive integer, but received \`${String(workers)}\`. Set it to \`1\` to render every route in one worker.`
+    );
+  }
+
   if (nitro.options.noPublicDir) {
     nitro.logger.warn("Skipping prerender since `noPublicDir` option is enabled.");
     return;
@@ -52,13 +59,6 @@ export async function prerender(nitro: Nitro) {
     } else {
       return;
     }
-  }
-
-  const workers = nitro.options.prerender.workers ?? 1;
-  if (!Number.isInteger(workers) || workers < 1) {
-    throw new TypeError(
-      `\`prerender.workers\` must be a positive integer, but received \`${String(workers)}\`. Set it to \`1\` to render every route in one worker.`
-    );
   }
 
   // Build with prerender preset
