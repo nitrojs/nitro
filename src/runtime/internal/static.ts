@@ -42,6 +42,9 @@ export default defineHandler((event) => {
   }
 
   const encodings = getEncodings(event.req.headers.get("accept-encoding") || "");
+  if (encodings.length === 0 && hasAsset(id)) {
+    throw new HTTPError({ status: 406, headers: noCacheHeaders });
+  }
   const assetId = resolveAsset(id, encodings);
   const asset = assetId ? getAsset(assetId) : undefined;
 
@@ -207,28 +210,54 @@ function getEncodings(header: string): readonly string[] {
 }
 
 function parseAcceptEncoding(header: string): string[] {
-  return [
-    ...header
-      .split(",")
-      .map((entry) => {
-        const [name, ...parameters] = entry.split(";");
-        const quality = parameters
-          .map((parameter) => parameter.trim().split("="))
-          .find(([key]) => key.toLowerCase() === "q")?.[1];
-        const weight = quality === undefined ? 1 : Number.parseFloat(quality);
-        return {
-          ext: EncodingMap[name.trim().toLowerCase() as keyof typeof EncodingMap],
-          // An unparsable weight is an invalid parameter, not a rejection
-          weight: Number.isNaN(weight) ? 1 : weight,
-        };
-      })
-      // `q=0` means "not acceptable" (RFC 9110 12.4.2)
-      .filter((entry) => entry.ext && entry.weight > 0)
-      // Highest client weight wins, then our own (alphabetical) preference
-      .sort((a, b) => b.weight - a.weight || (a.ext < b.ext ? -1 : a.ext > b.ext ? 1 : 0))
-      .map((entry) => entry.ext),
-    "",
-  ];
+  const codings = Object.values(EncodingMap).sort();
+  if (!header.trim()) {
+    return [""];
+  }
+  const weights = new Map<string, number>();
+  let wildcard: number | undefined;
+
+  for (const entry of header.split(",")) {
+    const [name, ...parameters] = entry.split(";");
+    const quality = parameters
+      .map((parameter) => parameter.trim().split("="))
+      .find(([key]) => key.toLowerCase() === "q")?.[1];
+    const parsed = quality === undefined ? 1 : Number.parseFloat(quality);
+    // An unparsable weight is an invalid parameter, not a rejection
+    const weight = Number.isNaN(parsed) ? 1 : parsed;
+    const token = name.trim().toLowerCase();
+    if (token === "*") {
+      wildcard = weight;
+      continue;
+    }
+    const ext =
+      token === "identity"
+        ? ""
+        : EncodingMap[token as keyof typeof EncodingMap];
+    if (ext !== undefined) {
+      weights.set(ext, weight);
+    }
+  }
+
+  // Identity is always available unless explicitly excluded or covered by `*`
+  // (RFC 9110 12.5.3). Keep it last among equally preferred representations.
+  return [...codings, ""]
+    .map((ext) => ({
+      ext,
+      // Unlisted codings are unacceptable unless `*` covers them; identity is
+      // acceptable by default (RFC 9110 12.5.3)
+      weight: weights.get(ext) ?? wildcard ?? (ext === "" ? 1 : 0),
+    }))
+    // `q=0` means "not acceptable" (RFC 9110 12.4.2)
+    .filter((entry) => entry.weight > 0)
+    // Highest client weight wins, then our own (alphabetical) preference
+    .sort(
+      (a, b) =>
+        b.weight - a.weight ||
+        Number(a.ext === "") - Number(b.ext === "") ||
+        (a.ext < b.ext ? -1 : a.ext > b.ext ? 1 : 0),
+    )
+    .map((entry) => entry.ext);
 }
 
 type ByteRange = { start: number; end: number };
