@@ -16,6 +16,8 @@ export interface DevErrorRecoveryOptions {
   v: number;
   /** Check that the page renders again before reloading, for servers that reload lazily (Vite). */
   poll?: boolean;
+  /** Nonce from the page's CSP, so the script is not blocked by a nonce-based policy. */
+  nonce?: string;
 }
 
 /**
@@ -37,7 +39,14 @@ export function withDevErrorRecovery(
     id: opts.signal.id,
     v: opts.signal.generation,
     poll: opts.poll,
+    nonce: cspNonce(res.headers),
   });
+}
+
+function cspNonce(headers: Headers): string | undefined {
+  return headers
+    .get("content-security-policy")
+    ?.match(/'nonce-([^']+)'/)?.[1];
 }
 
 /** Reloads the error page once the server reloads, since it loads no client modules. */
@@ -85,7 +94,7 @@ export function devErrorRecoveryScript(opts: DevErrorRecoveryOptions): string {
     /[<\u007f-\uffff]/g,
     (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`
   );
-  return /* js */ `<script type="module">
+  return /* js */ `<script type="module"${opts.nonce ? ` nonce="${opts.nonce.replace(/"/g, "&quot;")}"` : ""}>
 // Pages that load client modules of their own (hydrated framework error pages) recover through them.
 if (!document.querySelector("script[type=module][src]")) {
   const state = ${state};
