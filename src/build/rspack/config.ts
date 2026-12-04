@@ -152,6 +152,13 @@ export async function getRspackConfig(
       nitro.options.wasm !== false && unwasmRspack(nitro.options.wasm || {}),
       Object.keys(base.env.inject).length > 0 &&
         new rspack.ProvidePlugin(base.env.inject as Record<string, string | string[]>),
+      // Rspack skips `resolve.alias` for URI schemes (`cloudflare:*` stubs of the prerenderer)
+      Object.keys(base.aliases).some((id) => id.startsWith("cloudflare:")) &&
+        new rspack.NormalModuleReplacementPlugin(/^cloudflare:/, (data) => {
+          if (base.aliases[data.request] && !externals.has(data.request)) {
+            data.request = base.aliases[data.request];
+          }
+        }),
       ...rollup.plugins,
     ],
     optimization: {
