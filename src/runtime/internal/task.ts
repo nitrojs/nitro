@@ -59,25 +59,38 @@ export async function runTask<RT = unknown>(
   }
 }
 
-/** @experimental */
+/**
+ * Starts the Cron jobs of the scheduled tasks and returns a function that stops them.
+ *
+ * @experimental
+ */
 export function startScheduleRunner({
   waitUntil,
 }: {
   waitUntil?: ((promise: Promise<unknown>) => void) | undefined;
-} = {}): void {
+} = {}): () => void {
+  const hooks = useNitroHooks();
   const cronJobs: Cron[] = [];
-  useNitroHooks().hook("shutdown", ({ waitUntil, signal }) => {
+  const unhooks = [
+    hooks.hook("shutdown", ({ waitUntil, signal }) => {
+      stopCronJobs(cronJobs);
+      __shutdownWaitUntil__ = waitUntil;
+      waitUntil(Promise.allSettled(Object.values(__runningTasks__)));
+      signal.addEventListener("abort", warnRunningTasks, { once: true });
+    }),
+  ];
+  const stop = () => {
     stopCronJobs(cronJobs);
-    __shutdownWaitUntil__ = waitUntil;
-    waitUntil(Promise.allSettled(Object.values(__runningTasks__)));
-    signal.addEventListener("abort", warnRunningTasks, { once: true });
-  });
+    for (const unhook of unhooks.splice(0)) {
+      unhook();
+    }
+  };
 
   if (!scheduleRunner || !scheduledTasks || scheduledTasks.length === 0 || process.env.TEST) {
-    return;
+    return stop;
   }
 
-  useNitroHooks().hook("close", () => stopCronJobs(cronJobs));
+  unhooks.push(hooks.hook("close", () => stopCronJobs(cronJobs)));
 
   for (const schedule of scheduledTasks) {
     cronJobs.push(
@@ -104,6 +117,8 @@ export function startScheduleRunner({
       })
     );
   }
+
+  return stop;
 }
 
 /** @experimental */

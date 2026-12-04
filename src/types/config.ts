@@ -547,11 +547,24 @@ export interface NitroOptions extends PresetOptions {
    *
    * Generates gzip and brotli (and zstd when available)
    * variants of compressible assets larger than 1024 bytes. Pass an
-   * object to selectively enable/disable each encoding.
+   * object to selectively enable/disable each encoding and to set the
+   * brotli quality.
    *
    * @see https://nitro.build/config/assets#compresspublicassets
    */
   compressPublicAssets: boolean | CompressOptions;
+
+  /**
+   * Keep file modification times in the bundled public and server asset metadata.
+   *
+   * Set to `false` to leave them out, so the asset metadata stays the same between builds of the same source.
+   * The `serveStatic` handler then sends public assets without `Last-Modified` and revalidates them by `ETag`.
+   *
+   * Set to a `Date` to use it as the modification time of all assets instead.
+   *
+   * @see https://nitro.build/config/assets#assetsmtime
+   */
+  assetsMtime: boolean | Date;
 
   /**
    * Glob patterns to ignore when scanning directories.
@@ -1312,10 +1325,22 @@ export interface PublicAssetDir {
 export interface CompressOptions {
   /** Enable gzip pre-compression. */
   gzip?: boolean;
-  /** Enable brotli pre-compression. */
-  brotli?: boolean;
+  /** Enable brotli pre-compression. Pass an object to configure it. */
+  brotli?: boolean | BrotliCompressOptions;
   /** Enable zstd pre-compression. */
   zstd?: boolean;
+}
+
+/**
+ * Brotli pre-compression options.
+ */
+export interface BrotliCompressOptions {
+  /**
+   * Brotli quality, from `0` to `11`. Higher values produce smaller files and take longer to build.
+   *
+   * @default 10
+   */
+  quality?: number;
 }
 
 /**
