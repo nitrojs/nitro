@@ -154,7 +154,7 @@ export function getAsset (id) {
   return assets[id]
 }
 
-// Encoding extensions by flag bit (\`EncodingMap\` of the static middleware must not add others)
+// Encoding extensions by flag bit (\`Encodings\` of the static middleware must not add others)
 const _exts = ['', '.br', '.gz', '.zst']
 // Bit offset of the \`id/index.html + ext\` flags, after the \`id + ext\` ones
 const _INDEX = _exts.length
