@@ -16,7 +16,13 @@ describe.skipIf(skip)("nitro:preset:cloudflare-module", async () => {
   const ctx = await setupTest("cloudflare-module", {
     config: {
       features: { websocket: true },
-      handlers: [{ route: "/_ws", handler: resolve(presetFixturesDir, "websocket-pubsub.ts") }],
+      handlers: [
+        { route: "/_ws", handler: resolve(presetFixturesDir, "websocket-pubsub.ts") },
+        {
+          route: "/_import-meta-url",
+          handler: resolve(presetFixturesDir, "import-meta-url.ts"),
+        },
+      ],
     },
   });
 
@@ -70,6 +76,13 @@ describe.skipIf(skip)("nitro:preset:cloudflare-module", async () => {
         // not throw on `import.meta.url` being undefined
         // (https://github.com/nitrojs/nitro/issues/4132)
         expect(data.require).toBe("function");
+      });
+
+      it("guards module-level `new URL(x, import.meta.url)` on Workers", async () => {
+        const { data, status } = await callHandler({ url: "/_import-meta-url" });
+        expect(status).toBe(200);
+        expect(data.staticUrl).toMatch(/^file:\/\/\/.*test.*\.txt$/);
+        expect(data.dynamicUrl).toBe("file:///font.woff2");
       });
     }
   );
