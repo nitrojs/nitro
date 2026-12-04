@@ -119,7 +119,7 @@ function normalizeRoute(_route: string) {
   }
 
   return {
-    route: route.replace(/\\(.)/g, "$1"),
+    route: route.replace(/\\(.)/g, (_, c) => (c === "{" ? "%7B" : c === "}" ? "%7D" : c)),
     parameters,
   };
 }

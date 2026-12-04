@@ -24,6 +24,7 @@ describeIf(supported, "nitro:preset:nitro-dev", async () => {
     config: {
       routes: {
         "/literal\\:action\\*/:id": "./server/routes/literal(v1)+.ts",
+        "/\\{literal\\}": "./server/routes/literal(v1)+.ts",
       },
     },
   });
@@ -164,6 +165,13 @@ describeIf(supported, "nitro:preset:nitro-dev", async () => {
           expect(data.paths["/literal:action*/{id}"]?.get?.parameters).toEqual([
             { name: "id", in: "path", required: true, schema: { type: "string" } },
           ]);
+        });
+
+        it("percent-encodes escaped braces of literal route URLs", async () => {
+          const url = "/%7Bliteral%7D";
+          expect(await callHandler({ url })).toMatchObject({ status: 200, data: "literal" });
+          const { data } = await callHandler({ url: "/_openapi.json" });
+          expect(data.paths[url]?.get?.parameters).toEqual([]);
         });
 
         it("defineRouteMeta works", () => {
