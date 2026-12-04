@@ -12,49 +12,6 @@ import { hash } from "./utils/hash.ts";
 
 const isGlobalMiddleware = (h: NitroEventHandler) => !h.method && (!h.route || h.route === "/**");
 
-type RouteSource = "routes" | "handlers" | "scan";
-
-/**
- * Drop route handlers whose pattern and method are already registered.
- *
- * rou3 serves the first registration of a pattern, so later ones would still be
- * imported into the routing module without ever matching. Catch-all handlers are
- * kept: `mergeCatchAll` combines them into one multi-handler. HTTP and WebSocket
- * handlers may share a path, so they are deduplicated separately.
- */
-function dedupeRoutes(
-  nitro: Nitro,
-  entries: { handler: NitroEventHandler; source: RouteSource }[]
-): NitroEventHandler[] {
-  const routes: NitroEventHandler[] = [];
-  const registered = new Map<string, NitroEventHandler>();
-  for (const { handler, source } of entries) {
-    if (!handler.route || handler.route === "/**") {
-      routes.push(handler);
-      continue;
-    }
-    const key = handler.ws
-      ? `ws ${handler.route}`
-      : `http ${handler.method?.toUpperCase() || ""} ${handler.route}`;
-    const previous = registered.get(key);
-    if (previous) {
-      if (nitro.options.dev) {
-        nitro.logger.warn(
-          `Route \`${key.split(" ").slice(1).join(" ").trim()}\` from ${sourceLabel(source)} (\`${handler.handler}\`) is shadowed by \`${previous.handler}\` and will not be registered.`
-        );
-      }
-      continue;
-    }
-    registered.set(key, handler);
-    routes.push(handler);
-  }
-  return routes;
-}
-
-function sourceLabel(source: RouteSource) {
-  return source === "scan" ? "filesystem routing" : `\`${source}\` config`;
-}
-
 export function initNitroRouting(nitro: Nitro) {
   const envConditions = new Set(
     [
@@ -207,6 +164,49 @@ function handlerWithImportHash(h: NitroEventHandler) {
   const handler = h.handler.replace(/\\/g, "/");
   const id = (h.lazy ? "_lazy_" : "_") + hash(handler);
   return { ...h, handler, _importHash: id };
+}
+
+type RouteSource = "routes" | "handlers" | "scan";
+
+/**
+ * Drop route handlers whose pattern and method are already registered.
+ *
+ * rou3 serves the first registration of a pattern, so later ones would still be
+ * imported into the routing module without ever matching. Catch-all handlers are
+ * kept: `mergeCatchAll` combines them into one multi-handler. HTTP and WebSocket
+ * handlers may share a path, so they are deduplicated separately.
+ */
+function dedupeRoutes(
+  nitro: Nitro,
+  entries: { handler: NitroEventHandler; source: RouteSource }[]
+): NitroEventHandler[] {
+  const routes: NitroEventHandler[] = [];
+  const registered = new Map<string, NitroEventHandler>();
+  for (const { handler, source } of entries) {
+    if (!handler.route || handler.route === "/**") {
+      routes.push(handler);
+      continue;
+    }
+    const key = handler.ws
+      ? `ws ${handler.route}`
+      : `http ${handler.method?.toUpperCase() || ""} ${handler.route}`;
+    const previous = registered.get(key);
+    if (previous) {
+      if (nitro.options.dev) {
+        nitro.logger.warn(
+          `Route \`${key.split(" ").slice(1).join(" ").trim()}\` from ${sourceLabel(source)} (\`${handler.handler}\`) is shadowed by \`${previous.handler}\` and will not be registered.`
+        );
+      }
+      continue;
+    }
+    registered.set(key, handler);
+    routes.push(handler);
+  }
+  return routes;
+}
+
+function sourceLabel(source: RouteSource) {
+  return source === "scan" ? "filesystem routing" : `\`${source}\` config`;
 }
 
 // --- Router ---
