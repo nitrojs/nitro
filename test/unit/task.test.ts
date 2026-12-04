@@ -15,7 +15,7 @@ const { closeHookMock, cronMock, cronStopMock, virtualTasks, runTaskMock } = vi.
         },
       } as Record<string, any>,
     },
-    closeHookMock: vi.fn(),
+    closeHookMock: vi.fn((..._args: any[]) => vi.fn()),
     cronMock: vi.fn(function () {
       return { stop: cronStopMock };
     }),
@@ -106,6 +106,17 @@ describe("startScheduleRunner", () => {
     expect(firstStopMock).toHaveBeenCalledOnce();
     expect(secondStopMock).toHaveBeenCalledOnce();
     expect(consoleErrorMock).toHaveBeenCalledWith("Error while stopping scheduled task", error);
+  });
+
+  it("returns a function that stops the Cron jobs and removes the hooks", () => {
+    const stop = startScheduleRunner();
+    stop();
+
+    expect(cronStopMock).toHaveBeenCalledTimes(2);
+    expect(closeHookMock).toHaveBeenCalledTimes(2);
+    for (const { value: unhook } of closeHookMock.mock.results) {
+      expect(unhook).toHaveBeenCalledOnce();
+    }
   });
 
   it("generates a fresh payload with its own scheduledTime on each run", async () => {

@@ -5,6 +5,10 @@ import { resolve } from "pathe";
 import { withLeadingSlash, withoutTrailingSlash } from "ufo";
 
 export async function resolveAssetsOptions(options: NitroOptions) {
+  if (options.assetsMtime instanceof Date && Number.isNaN(options.assetsMtime.getTime())) {
+    throw new TypeError("Invalid `assetsMtime` date. Use a valid `Date` or a boolean.");
+  }
+
   // Public Assets
   // 1. Normalize user paths
   for (const publicAsset of options.publicAssets) {
