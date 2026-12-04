@@ -2,11 +2,15 @@ import { mkdir, rm } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { join } from "pathe";
 import { build, copyPublicAssets, createNitro, prepare, prerender } from "nitro/builder";
-import type { LoadConfigOptions } from "nitro/types";
+import type { LoadConfigOptions, NitroConfig } from "nitro/types";
 
 const tmpDir = fileURLToPath(new URL("./.tmp", import.meta.url));
 
-export async function prerenderFixture(name: string, opts?: LoadConfigOptions) {
+export async function prerenderFixture(
+  name: string,
+  opts?: LoadConfigOptions,
+  config: NitroConfig = {}
+) {
   const outDir = join(tmpDir, name);
   await rm(outDir, { recursive: true, force: true });
   await mkdir(outDir, { recursive: true });
@@ -16,7 +20,8 @@ export async function prerenderFixture(name: string, opts?: LoadConfigOptions) {
       rootDir: fileURLToPath(new URL(`./${name}`, import.meta.url)),
       preset: "static",
       output: { dir: outDir },
-      prerender: { crawlLinks: false, routes: ["/"] },
+      ...config,
+      prerender: { crawlLinks: false, routes: ["/"], ...config.prerender },
     },
     opts
   );

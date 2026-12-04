@@ -4,13 +4,15 @@ import { join } from "pathe";
 import { build, copyPublicAssets, createNitro, prepare, prerender } from "nitro/builder";
 import { afterAll, describe, expect, it } from "vitest";
 import { isCaseInsensitiveFS } from "../../src/utils/fs.ts";
+import { cleanupFixtures } from "./_utils.ts";
 
 const fixtureDir = fileURLToPath(new URL("./fixture", import.meta.url));
 const tmpDir = fileURLToPath(new URL("./.tmp", import.meta.url));
 
 describe("prerender output collision", () => {
   afterAll(async () => {
-    await rm(tmpDir, { recursive: true, force: true });
+    // Other test files prerender into `.tmp` at the same time
+    await cleanupFixtures(["output", "output-case"]);
   });
 
   it("keeps the first route's output and warns instead of overwriting it", async () => {
