@@ -10,8 +10,17 @@ const fixtureDir = fileURLToPath(new URL("./status-fixture", import.meta.url));
 
 describe("prerender failOnError", () => {
   it("fails the build when a route errors", async () => {
-    const { error } = await prerenderRoutes(["/", "/status/404"], { failOnError: true });
+    const { error, failedRoutes } = await prerenderRoutes(["/", "/status/404"], {
+      failOnError: true,
+    });
     expect(error).toMatchObject({ message: "Exiting due to prerender errors." });
+    const cause = (error as Error).cause as string;
+    expect(cause).toContain("/status/404 (404)");
+    expect(cause).toContain("prerender.ignore");
+    expect(cause).toContain("prerender.ignoreStatusCodes");
+    expect(cause).toContain("prerender.failOnError");
+    expect(failedRoutes.map((route) => route.route)).toEqual(["/status/404"]);
+    expect(failedRoutes.map((route) => route.error?.status)).toEqual([404]);
   }, 120_000);
 
   it("does not fail the build for errors with an ignored status code", async () => {
@@ -31,6 +40,9 @@ describe("prerender failOnError", () => {
       ignoreStatusCodes: [404],
     });
     expect(error).toMatchObject({ message: "Exiting due to prerender errors." });
+    const cause = (error as Error).cause as string;
+    expect(cause).toContain("/status/500 (500)");
+    expect(cause).not.toContain("/status/404");
     // only the routes failing the build are listed
     const summary = logs
       .slice(logs.findIndex((l) => l.includes("Errors prerendering:")))
