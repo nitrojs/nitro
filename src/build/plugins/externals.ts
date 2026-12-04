@@ -2,11 +2,10 @@ import type { Plugin, RenderedChunk } from "rollup";
 import type { PackageJson } from "pkg-types";
 import type { ExternalsTraceOptions, TracedLayout } from "nf3";
 
-import { existsSync, readFileSync, statSync } from "node:fs";
-import { readFile } from "node:fs/promises";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { statSync } from "node:fs";
+import { pathToFileURL } from "node:url";
 import { createRequire } from "node:module";
-import { basename, dirname, extname, isAbsolute, join, normalize, relative } from "pathe";
+import { dirname, isAbsolute, join, normalize, relative } from "pathe";
 import MagicString from "magic-string";
 import { resolveModulePath } from "exsolve";
 import consola from "consola";
@@ -14,6 +13,7 @@ import consola from "consola";
 import { importOXC, type OXC } from "../../utils/oxc.ts";
 import { escapeRegExp, toPathRegExp } from "../../utils/regex.ts";
 import { isNodeBuiltin } from "./builtins.ts";
+import { isValidNodeExternal } from "./_externals-esm.ts";
 import { NodeNativePackages, NonBundleablePackages, FullTracePackages } from "nf3/db";
 
 export type ExternalsOptions = {
@@ -22,6 +22,7 @@ export type ExternalsOptions = {
   exclude: (string | RegExp)[];
   include: (string | RegExp)[];
   trace: false | Omit<ExternalsTraceOptions, "rootDir" | "exportConditions" | "traceOptions">;
+  paths?: Record<string, string>;
 };
 
 const PLUGIN_NAME = "nitro:externals";
@@ -78,19 +79,21 @@ export function externals(opts: ExternalsOptions): Plugin {
   // during resolution, never wholesale (see `resolveTraceDeps`).
   const forcedTraceIncludes = new Set<string>(resolved?.traceInclude);
 
-  // Per-build caches for native Node externalizability checks in non-traced (dev/prerender) mode
-  const validNodeExternalCache = new Map<string, boolean>();
+  // Caches for native Node externalizability checks in non-traced (dev/prerender) mode
+  const validNodeExternalCache = new Map<string, { mtimeMs?: number; isValid: boolean }>();
   const packageTypeCache = new Map<string, string | undefined>();
   let oxcPromise: Promise<OXC> | undefined;
 
   const checkValidNodeExternal = async (resolvedPath: string): Promise<boolean> => {
     const cleanPath = resolvedPath.split(/[?#]/, 1)[0]!;
-    if (validNodeExternalCache.has(cleanPath)) {
-      return validNodeExternalCache.get(cleanPath)!;
+    const mtimeMs = statSync(cleanPath, { throwIfNoEntry: false })?.mtimeMs;
+    const cached = validNodeExternalCache.get(cleanPath);
+    if (cached && cached.mtimeMs === mtimeMs) {
+      return cached.isValid;
     }
-    oxcPromise ??= importOXC({ dir: opts.rootDir });
+    oxcPromise ??= importOXC({ dir: opts.rootDir, paths: opts.paths });
     const isValid = await isValidNodeExternal(cleanPath, await oxcPromise, packageTypeCache);
-    validNodeExternalCache.set(cleanPath, isValid);
+    validNodeExternalCache.set(cleanPath, { mtimeMs, isValid });
     return isValid;
   };
 
@@ -103,7 +106,6 @@ export function externals(opts: ExternalsOptions): Plugin {
   return {
     name: PLUGIN_NAME,
     buildStart() {
-      validNodeExternalCache.clear();
       packageTypeCache.clear();
     },
     resolveId: {
@@ -135,7 +137,7 @@ export function externals(opts: ExternalsOptions): Plugin {
         const cjsResolved = resolved?.meta?.commonjs?.resolved;
         if (cjsResolved) {
           if (!filter(cjsResolved.id)) {
-            return rawResolved; // Bundled and wrapped by CJS plugin
+            return resolved; // Bundled and wrapped by CJS plugin
           }
           resolved = cjsResolved; /* non-wrapped */
         }
@@ -159,12 +161,12 @@ export function externals(opts: ExternalsOptions): Plugin {
               id: importId,
             };
           }
-          return rawResolved;
+          return resolved;
         }
 
         // Check if explicitly marked as excluded
         if (!filter(resolved.id)) {
-          return rawResolved;
+          return resolved;
         }
 
         // Normalize to absolute path
@@ -177,12 +179,12 @@ export function externals(opts: ExternalsOptions): Plugin {
         if (opts.trace) {
           let importId = toImport(id) || toImport(resolvedPath);
           if (!importId) {
-            return rawResolved;
+            return resolved;
           }
           if (!tryResolve(importId, importer)) {
             const guessed = await guessSubpath(resolvedPath, resolveConditions);
             if (!guessed) {
-              return rawResolved;
+              return resolved;
             }
             importId = guessed;
           }
@@ -547,98 +549,4 @@ function flattenExports(
     }
     return typeof value === "object" ? flattenExports(value, _subPath) : [];
   });
-}
-
-async function isValidNodeExternal(
-  resolvedPath: string,
-  oxc: OXC,
-  packageTypeCache: Map<string, string | undefined>
-): Promise<boolean> {
-  const ext = extname(resolvedPath);
-  if (ext !== ".js" && ext !== ".mjs") {
-    return true;
-  }
-
-  let code: string;
-  try {
-    code = await readFile(resolvedPath, "utf8");
-  } catch {
-    return true;
-  }
-
-  const { module, errors } = oxc.parseSync(resolvedPath, code, { lang: "js" });
-  if (errors.length > 0 || !module.hasModuleSyntax) {
-    return true;
-  }
-
-  if (ext === ".js" && getNearestPackageType(resolvedPath, packageTypeCache) === "commonjs") {
-    return false;
-  }
-
-  const baseUrl = pathToFileURL(resolvedPath);
-  const specifiers = [
-    ...module.staticImports.map((entry) => entry.moduleRequest.value),
-    ...module.staticExports.flatMap((entry) =>
-      entry.entries.map((item) => item.moduleRequest?.value)
-    ),
-  ];
-  for (const specifier of specifiers) {
-    if (!specifier || (!specifier.startsWith("./") && !specifier.startsWith("../"))) {
-      continue;
-    }
-    let target: string;
-    try {
-      target = fileURLToPath(new URL(specifier, baseUrl));
-    } catch {
-      return false;
-    }
-    if (!statSync(target, { throwIfNoEntry: false })?.isFile()) {
-      return false;
-    }
-  }
-
-  return true;
-}
-
-function getNearestPackageType(
-  filePath: string,
-  cache: Map<string, string | undefined>
-): string | undefined {
-  let dir = dirname(filePath);
-  const visited: string[] = [];
-  while (true) {
-    if (cache.has(dir)) {
-      const cached = cache.get(dir);
-      for (const visitedDir of visited) {
-        cache.set(visitedDir, cached);
-      }
-      return cached;
-    }
-    visited.push(dir);
-    if (basename(dir) === "node_modules") {
-      break;
-    }
-    const pkgPath = join(dir, "package.json");
-    if (existsSync(pkgPath)) {
-      let pkgType: string | undefined;
-      try {
-        pkgType = JSON.parse(readFileSync(pkgPath, "utf8")).type;
-      } catch {
-        /* ignore */
-      }
-      for (const visitedDir of visited) {
-        cache.set(visitedDir, pkgType);
-      }
-      return pkgType;
-    }
-    const parent = dirname(dir);
-    if (parent === dir) {
-      break;
-    }
-    dir = parent;
-  }
-  for (const visitedDir of visited) {
-    cache.set(visitedDir, undefined);
-  }
-  return undefined;
 }

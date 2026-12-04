@@ -65,6 +65,7 @@ export async function baseBuildPlugins(nitro: Nitro, base: BaseBuildConfig) {
         conditions: nitro.options.exportConditions!,
         include: nitro.options.traceDeps || [],
         exclude: [...base.noExternal],
+        paths: nitro.options.deps?.paths,
         trace: isDevOrPrerender
           ? false
           : {
