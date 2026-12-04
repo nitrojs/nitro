@@ -26,7 +26,7 @@ export default defineConfig({});
     "dev": "nitro dev"
   },
   "devDependencies": {
-    "hono": "^4.13.17",
+    "hono": "^4.13.23",
     "nitro": "latest",
     "rolldown": "latest"
   }
