@@ -19,7 +19,7 @@ describe("shutdownRunner", () => {
 
     const pending = shutdownRunner(manager as any);
     try {
-      expect(messages).toEqual([{ event: "shutdown", timeout: SHUTDOWN_TIMEOUT }]);
+      expect(messages).toStrictEqual([{ event: "shutdown", timeout: SHUTDOWN_TIMEOUT }]);
     } finally {
       for (const listener of listeners) {
         listener({ event: "exit" });
