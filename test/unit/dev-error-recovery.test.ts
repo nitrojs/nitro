@@ -219,6 +219,26 @@ describe("dev error page recovery", () => {
     expect(await page({ "sec-fetch-dest": "document" }, "POST")).toBe("<p>error</p>");
   });
 
+  it("adds the page's CSP nonce to the recovery script", async () => {
+    const signal = new DevReloadSignal();
+    signal.bump();
+    const res = new Response("<p>error</p>", {
+      status: 500,
+      headers: {
+        "content-type": "text/html",
+        "content-security-policy": "default-src 'self'; script-src 'self' 'nonce-abc123'",
+      },
+    });
+
+    const html = await withDevErrorRecovery(
+      new Request("http://localhost/", { headers: { "sec-fetch-dest": "document" } }),
+      res,
+      { signal, base: "/app/" },
+    ).text();
+
+    expect(html).toContain('<script type="module" nonce="abc123">');
+  });
+
   it("escapes the embedded state to ASCII", () => {
     const script = devErrorRecoveryScript({ url: "/</script>/ä€😀/", id: "a", v: 0 });
     expect(script.match(/<\/script>/g)).toHaveLength(1);
