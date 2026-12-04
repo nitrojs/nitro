@@ -458,6 +458,34 @@ describe("runtime static middleware", () => {
     expect(event.res.headers.get("Content-Encoding")).toBeNull();
   });
 
+  it("respects explicit identity and wildcard weights", () => {
+    setAssets({
+      "/foo.css": { etag: '"plain"', mtime: MTIME, size: 1, type: "text/css" },
+      "/foo.css.br": { etag: '"br"', mtime: MTIME, size: 1, type: "text/css", encoding: "br" },
+      "/foo.css.gz": { etag: '"gz"', mtime: MTIME, size: 1, type: "text/css", encoding: "gzip" },
+    });
+    readAsset.mockReturnValue("body");
+    const servedFor = (acceptEncoding: string) => {
+      handler(createEvent("/foo.css", acceptEncoding));
+      return readAsset.mock.lastCall?.[0];
+    };
+
+    expect(servedFor("identity;q=1, gzip;q=0.5")).toBe("/foo.css");
+    expect(servedFor("gzip;q=0, *;q=1, identity;q=0")).toBe("/foo.css.br");
+    expect(servedFor("br;q=0.8, gzip;q=0.5, identity;q=0")).toBe("/foo.css.br");
+  });
+
+  it("responds with 406 when all representations are rejected", () => {
+    setAssets({
+      "/foo.css": { etag: '"plain"', mtime: MTIME, size: 1, type: "text/css" },
+      "/foo.css.br": { etag: '"br"', mtime: MTIME, size: 1, type: "text/css", encoding: "br" },
+    });
+    readAsset.mockReturnValue("body");
+
+    expectNoStore(catchError(() => handler(createEvent("/foo.css", "*;q=0"))), 406);
+    expect(readAsset).not.toHaveBeenCalled();
+  });
+
   // Parsed `Accept-Encoding` values are cached with a bounded size
   it("negotiates each Accept-Encoding value on its own", async () => {
     setAssets({
