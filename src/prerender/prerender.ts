@@ -70,11 +70,6 @@ export async function prerender(nitro: Nitro) {
     virtual: { ...nitro.options.virtual },
     logLevel: 0,
     preset: "nitro-prerender",
-    ...(process.versions.bun && nitro.options.node !== false
-      ? {
-          exportConditions: ["bun", ...(nitro.options._config.exportConditions || [])],
-        }
-      : {}),
     builder: prerenderBuilder(nitro),
     deps: { ...nitro.options.deps, paths: { ...viteDepPaths(nitro) } },
   };
