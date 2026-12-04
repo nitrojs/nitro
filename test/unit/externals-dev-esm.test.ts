@@ -175,7 +175,7 @@ describe("externals in dev (non-Node-compatible ESM dependencies, #5191)", () =>
     );
   });
 
-  it.each(["rolldown", "rollup"] as const)(
+  it.each([(process.env.NITRO_BUILDER as "rollup" | "rolldown" | "rspack") || "rolldown"])(
     "inlines dayjs/esm-style packages while keeping valid externals in nitro-dev (%s)",
     async (builder) => {
       const rootDir = createTmpProject({
