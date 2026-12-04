@@ -548,30 +548,40 @@ describe("runtime static middleware", () => {
       expect(event.res.headers.get("Content-Encoding")).toBeNull();
     });
 
-    it.each(["*;q=0", "identity;q=0"])(
-      "responds with 406 when all available representations are rejected (%j)",
+    it.each(["*;q=0", "identity;q=0", "gzip;q=0, identity;q=0"])(
+      "serves the identity as a last resort when every representation is rejected (%j)",
       async (acceptEncoding) => {
         setAssets({
           "/asset.txt": plain,
           "/asset.txt.gz": { ...plain, etag: '"gz"', encoding: "gzip" },
         });
         const event = createEvent("/asset.txt", acceptEncoding);
-        const error = catchError(() => handler(event));
 
-        expectNoStore(error, 406);
-        const res = await toResponse(error as HTTPError, event);
-        expect(res.headers.get("Vary")).toBe("Accept-Encoding");
+        await handler(event);
+
+        expect(readAsset).toHaveBeenCalledWith("/asset.txt");
+        expect(event.res.headers.get("Content-Encoding")).toBeNull();
+        expect(event.res.headers.get("Vary")).toContain("Accept-Encoding");
       }
     );
 
-    it("responds with 406 when identity is rejected and no accepted compressed variant exists", () => {
+    it("serves the identity when it is rejected and no accepted compressed variant exists", async () => {
       setAssets({ "/asset.txt": plain });
-      const event = createEvent("/asset.txt", "gzip;q=1, identity;q=0");
+      const event = createEvent("/asset.txt", "br;q=1, identity;q=0");
 
-      expectNoStore(
-        catchError(() => handler(event)),
-        406
-      );
+      await handler(event);
+
+      expect(readAsset).toHaveBeenCalledWith("/asset.txt");
+      expect(event.res.headers.get("Content-Encoding")).toBeNull();
+    });
+
+    it("serves a compressed file requested by its own name when the identity is rejected", async () => {
+      setAssets({ "/d.tar.gz": { ...plain, etag: '"tgz"', type: "application/gzip" } });
+      const event = createEvent("/d.tar.gz", "gzip, identity;q=0");
+
+      await handler(event);
+
+      expect(readAsset).toHaveBeenCalledWith("/d.tar.gz");
     });
 
     it("still responds with 404 for a missing asset when Accept-Encoding is *;q=0", () => {

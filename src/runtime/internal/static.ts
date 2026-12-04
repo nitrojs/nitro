@@ -42,8 +42,7 @@ export default defineHandler((event) => {
   let id = path.includes("%") ? decodePath(path) : path;
 
   // Most requests are not for public assets: skip the encoding negotiation for them
-  const exists = hasAsset(id);
-  if (!exists && !isPublicAssetBaseURL(id)) {
+  if (!hasAsset(id) && !isPublicAssetBaseURL(id)) {
     return;
   }
 
@@ -59,9 +58,6 @@ export default defineHandler((event) => {
   }
 
   if (!asset) {
-    if (exists && !encodings.includes("")) {
-      throw new HTTPError({ status: 406, headers: noCacheHeaders });
-    }
     if (isPublicAssetURL(id)) {
       throw new HTTPError({ status: 404, headers: noCacheHeaders });
     }
@@ -199,7 +195,7 @@ function isModifiedSince(mtime: string, header: string | null): boolean | undefi
   return Math.floor(modified / 1000) * 1000 > since;
 }
 
-// Accepted encoding extensions, most preferred first (RFC 9110 12.5.3)
+// Accepted encoding extensions, most preferred first, always including the identity (RFC 9110 12.5.3)
 function getEncodings(header: string): readonly string[] {
   let encodings = encodingsCache.get(header);
   if (!encodings) {
@@ -259,8 +255,8 @@ function parseAcceptEncoding(header: string): string[] {
   candidates.sort((a, b) => b.weight - a.weight || a.order - b.order);
   const result = candidates.map((entry) => entry.ext);
 
-  // Identity is acceptable by default unless explicitly weighted or matched by `*` (RFC 9110 12.5.3)
-  if (identityWeight === undefined) {
+  // A rejected identity stays the last resort: the asset is served rather than a 406 (RFC 9110 12.5.3)
+  if (!result.includes("")) {
     result.push("");
   }
 
