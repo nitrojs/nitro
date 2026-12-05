@@ -2,6 +2,7 @@ import type { Plugin, RenderedChunk } from "rollup";
 import type { PackageJson } from "pkg-types";
 import type { ExternalsTraceOptions, TracedLayout } from "nf3";
 
+import { statSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { createRequire } from "node:module";
 import { dirname, isAbsolute, join, normalize, relative } from "pathe";
@@ -9,8 +10,10 @@ import MagicString from "magic-string";
 import { resolveModulePath } from "exsolve";
 import consola from "consola";
 
+import { importOXC, type OXC } from "../../utils/oxc.ts";
 import { escapeRegExp, toPathRegExp } from "../../utils/regex.ts";
 import { isNodeBuiltin } from "./builtins.ts";
+import { isValidNodeExternal } from "./_externals-esm.ts";
 import { NodeNativePackages, NonBundleablePackages, FullTracePackages } from "nf3/db";
 
 export type ExternalsOptions = {
@@ -19,6 +22,7 @@ export type ExternalsOptions = {
   exclude: (string | RegExp)[];
   include: (string | RegExp)[];
   trace: false | Omit<ExternalsTraceOptions, "rootDir" | "exportConditions" | "traceOptions">;
+  paths?: Record<string, string>;
 };
 
 const PLUGIN_NAME = "nitro:externals";
@@ -75,6 +79,24 @@ export function externals(opts: ExternalsOptions): Plugin {
   // during resolution, never wholesale (see `resolveTraceDeps`).
   const forcedTraceIncludes = new Set<string>(resolved?.traceInclude);
 
+  // Caches for native Node externalizability checks in non-traced (dev/prerender) mode
+  const validNodeExternalCache = new Map<string, { mtimeMs?: number; isValid: boolean }>();
+  const packageTypeCache = new Map<string, string | undefined>();
+  let oxcPromise: Promise<OXC> | undefined;
+
+  const checkValidNodeExternal = async (resolvedPath: string): Promise<boolean> => {
+    const cleanPath = resolvedPath.split(/[?#]/, 1)[0]!;
+    const mtimeMs = statSync(cleanPath, { throwIfNoEntry: false })?.mtimeMs;
+    const cached = validNodeExternalCache.get(cleanPath);
+    if (cached && cached.mtimeMs === mtimeMs) {
+      return cached.isValid;
+    }
+    oxcPromise ??= importOXC({ dir: opts.rootDir, paths: opts.paths });
+    const isValid = await isValidNodeExternal(cleanPath, await oxcPromise, packageTypeCache);
+    validNodeExternalCache.set(cleanPath, { mtimeMs, isValid });
+    return isValid;
+  };
+
   if (opts.trace && !resolved?.includePattern) {
     return {
       name: PLUGIN_NAME,
@@ -83,6 +105,9 @@ export function externals(opts: ExternalsOptions): Plugin {
 
   return {
     name: PLUGIN_NAME,
+    buildStart() {
+      packageTypeCache.clear();
+    },
     resolveId: {
       order: "pre",
       filter: { id: { exclude, include } },
@@ -105,7 +130,8 @@ export function externals(opts: ExternalsOptions): Plugin {
         }
 
         // Resolve by other resolvers
-        let resolved = await this.resolve(id, importer, rOpts);
+        const rawResolved = await this.resolve(id, importer, rOpts);
+        let resolved = rawResolved;
 
         // Skip rolldown-plugin-commonjs resolver for externals
         const cjsResolved = resolved?.meta?.commonjs?.resolved;
@@ -176,6 +202,12 @@ export function externals(opts: ExternalsOptions): Plugin {
             external: true,
             id: placeholder,
           };
+        }
+
+        // Inline files that Node cannot import natively (e.g. `.js` ESM in a
+        // `"type": "commonjs"` package or ESM with extensionless relative imports like `dayjs/esm`)
+        if (isAbsolute(resolvedPath) && !(await checkValidNodeExternal(resolvedPath))) {
+          return rawResolved;
         }
 
         // Resolve as absolute path external
