@@ -15,6 +15,7 @@ import {
 } from "./utils.ts";
 import { setupDevEntryExports, setupEntryExports } from "./entry-exports.ts";
 import { cloudflareOutputRewrites } from "./output-plugins.ts";
+import { warnModuleCount } from "./_module-count.ts";
 
 export type { CloudflareOptions as PresetOptions } from "./types.ts";
 
@@ -60,6 +61,7 @@ const cloudflarePages = defineNitroPreset(
         extendEnv(prerenderer, unenvCfPrerender);
       },
       async compiled(nitro: Nitro) {
+        await warnModuleCount(nitro);
         await writeWranglerConfig(nitro, "pages");
         await writeCFRoutes(nitro);
         await writeCFHeaders(nitro, "output");
@@ -156,6 +158,7 @@ const cloudflareModule = defineNitroPreset(
         extendEnv(prerenderer, unenvCfPrerender);
       },
       async compiled(nitro: Nitro) {
+        await warnModuleCount(nitro);
         await writeWranglerConfig(nitro, "module");
         await writeCFHeaders(nitro, "assets");
         await moveCFRedirects(nitro);
