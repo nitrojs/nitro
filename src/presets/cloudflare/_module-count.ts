@@ -3,6 +3,10 @@ import { glob } from "tinyglobby";
 import { dirname } from "pathe";
 
 export async function warnModuleCount(nitro: Nitro) {
+  if (nitro.options.static) {
+    return;
+  }
+
   const files = await glob("**/*.{js,mjs}", {
     cwd: nitro.options.output.serverDir,
     onlyFiles: true,
