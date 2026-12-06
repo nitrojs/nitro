@@ -84,7 +84,13 @@ function createNodeHandler(nitro: Nitro, devServer: NitroDevServer) {
       ) {
         await res.body?.cancel();
         nodeReq.url = originalURL;
-        return next();
+        // Rsbuild's `htmlFallback` would answer with the client `index.html` (`/favicon.ico` gets a 204)
+        if (originalURL === "/favicon.ico") {
+          return next();
+        }
+        nodeRes.statusCode = 404;
+        nodeRes.end();
+        return;
       }
       await sendNodeResponse(nodeRes, res);
     } catch (error) {
