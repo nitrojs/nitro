@@ -2,6 +2,7 @@ export const ISR_URL_PARAM = "__isr_route";
 
 const CONTROL_CHARS_RE = /[\u0000-\u001f\u007f]/;
 const ENCODED_LEADING_SLASH_RE = /^\/%(?:2f|5c)/i;
+const DOT_SEGMENT_RE = /^(?:\.|%2e){1,2}$/i;
 const DUMMY_ORIGIN = "http://nitro.invalid";
 
 function isInternalPath(path: string): boolean {
@@ -9,14 +10,18 @@ function isInternalPath(path: string): boolean {
     !path.startsWith("/") ||
     path.startsWith("//") ||
     path.includes("\\") ||
+    path.includes("?") ||
+    path.includes("#") ||
     CONTROL_CHARS_RE.test(path) ||
-    ENCODED_LEADING_SLASH_RE.test(path)
+    ENCODED_LEADING_SLASH_RE.test(path) ||
+    path.split("/").some((segment) => DOT_SEGMENT_RE.test(segment))
   ) {
     return false;
   }
 
   try {
-    return new URL(path, DUMMY_ORIGIN).origin === DUMMY_ORIGIN;
+    const url = new URL(path, DUMMY_ORIGIN);
+    return url.origin === DUMMY_ORIGIN && !url.search && !url.hash;
   } catch {
     return false;
   }

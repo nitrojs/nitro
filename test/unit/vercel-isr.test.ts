@@ -146,6 +146,46 @@ describe("isrRouteRewrite", () => {
       ["relative path without leading slash", "admin"],
       ["dot-dot relative path", "../admin"],
       ["leading whitespace", " /admin"],
+      ["dot-dot mid-path", "/rules/x/../y"],
+      ["single-dot mid-path", "/./y"],
+      ["trailing dot-dot", "/x/.."],
+      ["trailing single-dot", "/x/."],
+      ["percent-encoded dot-dot", "/%2e%2e/y"],
+      ["uppercase percent-encoded dot-dot", "/%2E%2E/y"],
+      ["percent-encoded single-dot", "/%2e/y"],
+      ["trailing percent-encoded single-dot", "/x/%2e"],
+      ["mixed dot and %2e", "/.%2e/y"],
+      ["mixed %2e and dot", "/%2e./y"],
+      ["query split", "/y?q"],
+      ["hash split", "/y#x"],
+      ["trailing question mark", "/y?"],
+      ["trailing hash", "/y#"],
+    ];
+
+    const rawInvalidParams: Array<[label: string, encodedParam: string]> = [
+      ["double-encoded dot-dot (%2F%252e%252e%2Fy)", "%2F%252e%252e%2Fy"],
+      ["double-encoded dot-dot (/%252e%252e/y)", "/%252e%252e/y"],
+      ["encoded query split (/y%3Fq)", "/y%3Fq"],
+      ["encoded hash split (/y%23x)", "/y%23x"],
+      ["encoded trailing question mark (/y%3F)", "/y%3F"],
+      ["encoded trailing hash (/y%23)", "/y%23"],
+      ["raw query split (/y?q)", "/y?q"],
+      ["raw hash split (/y#x)", "/y#x"],
+    ];
+
+    const validRoutes: Array<[label: string, encodedParam: string, expected: string]> = [
+      ["space (%20 decoded by URLSearchParams)", "/posts/hello%20world", "/posts/hello world"],
+      ["double-encoded space", "%2Fposts%2Fx%2520y", "/posts/x%20y"],
+      ["UTF-8 (%C3%A9 decoded by URLSearchParams)", "/posts/caf%C3%A9", "/posts/café"],
+      ["double-encoded UTF-8", "%2Fposts%2Fcaf%25C3%25A9", "/posts/caf%C3%A9"],
+      ["lowercase hex escape", "%2Fposts%2F%253a", "/posts/%3a"],
+      ["trailing slash", "%2Fposts%2F", "/posts/"],
+      ["dots inside segment", "/posts/v1.2.3", "/posts/v1.2.3"],
+      ["leading double-dot prefix in segment", "/posts/..slug", "/posts/..slug"],
+      ["mid-path percent-encoded slash (a%2Fb)", "%2Fposts%2Fa%252Fb", "/posts/a%2Fb"],
+      ["mid-path percent-encoded slash", "%2Fposts%2Ffoo%252Fbar", "/posts/foo%2Fbar"],
+      ["literal percent", "%2Fposts%2F100%25off", "/posts/100%off"],
+      ["percent-encoded sequence", "%2Fposts%2Fa%252520b", "/posts/a%2520b"],
     ];
 
     it.each(invalidRoutes)("rejects %s via query param", (_label, raw) => {
@@ -158,6 +198,32 @@ describe("isrRouteRewrite", () => {
       expect(
         isrRouteRewrite("/index-isr?lang=es", `__isr_route=${encoded}&lang=es`)
       ).toBeUndefined();
+    });
+
+    it.each(rawInvalidParams)("rejects raw %s via query param", (_label, encodedParam) => {
+      expect(
+        isrRouteRewrite(`/index-isr?__isr_route=${encodedParam}&lang=es`, null)
+      ).toBeUndefined();
+    });
+
+    it.each(rawInvalidParams)("rejects raw %s via x-now-route-matches", (_label, encodedParam) => {
+      expect(
+        isrRouteRewrite("/index-isr?lang=es", `__isr_route=${encodedParam}&lang=es`)
+      ).toBeUndefined();
+    });
+
+    it.each(validRoutes)("allows %s via query param", (_label, encodedParam, expected) => {
+      expect(isrRouteRewrite(`/index-isr?__isr_route=${encodedParam}&lang=es`, null)).toEqual([
+        expected,
+        "lang=es",
+      ]);
+    });
+
+    it.each(validRoutes)("allows %s via x-now-route-matches", (_label, encodedParam, expected) => {
+      expect(isrRouteRewrite("/index-isr?lang=es", `__isr_route=${encodedParam}&lang=es`)).toEqual([
+        expected,
+        "lang=es",
+      ]);
     });
 
     it("does not fall back to a valid query param when the header has an invalid route", () => {
