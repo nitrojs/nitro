@@ -112,5 +112,58 @@ describe("isrRouteRewrite", () => {
         "",
       ]);
     });
+
+    it("allows mid-path percent-encoded slashes", () => {
+      expect(isrRouteRewrite("/x?__isr_route=%2Fposts%2Ffoo%252Fbar", null)).toEqual([
+        "/posts/foo%2Fbar",
+        "",
+      ]);
+      expect(isrRouteRewrite("/x", "__isr_route=%2Fposts%2Ffoo%252Fbar")).toEqual([
+        "/posts/foo%2Fbar",
+        "",
+      ]);
+    });
+  });
+
+  describe("internal path validation", () => {
+    const invalidRoutes: Array<[label: string, raw: string]> = [
+      ["protocol-relative double slash", "//evil.example/x"],
+      ["protocol-relative triple slash", "///evil.example/x"],
+      ["leading encoded slashes", "/%2F%2Fevil.example/x"],
+      ["leading lowercase encoded slash", "/%2fevil.example/x"],
+      ["leading encoded backslash", "/%5Cevil.example/x"],
+      ["leading lowercase encoded backslash", "/%5cevil.example/x"],
+      ["slash-backslash", "/\\evil.example/x"],
+      ["double backslash", "\\\\evil.example/x"],
+      ["mid-path backslash", "/posts\\evil.example/x"],
+      ["tab control char", "/\t/evil.example/x"],
+      ["newline control char", "/\n/evil.example/x"],
+      ["carriage return control char", "/\r/evil.example/x"],
+      ["null byte control char", "/\0/evil.example/x"],
+      ["DEL control char", "/evil\u007f/x"],
+      ["full https URL", "https://evil.example/x"],
+      ["full http URL", "http://evil.example/x"],
+      ["relative path without leading slash", "admin"],
+      ["dot-dot relative path", "../admin"],
+      ["leading whitespace", " /admin"],
+    ];
+
+    it.each(invalidRoutes)("rejects %s via query param", (_label, raw) => {
+      const encoded = encodeURIComponent(raw);
+      expect(isrRouteRewrite(`/index-isr?__isr_route=${encoded}&lang=es`, null)).toBeUndefined();
+    });
+
+    it.each(invalidRoutes)("rejects %s via x-now-route-matches", (_label, raw) => {
+      const encoded = encodeURIComponent(raw);
+      expect(
+        isrRouteRewrite("/index-isr?lang=es", `__isr_route=${encoded}&lang=es`)
+      ).toBeUndefined();
+    });
+
+    it("does not fall back to a valid query param when the header has an invalid route", () => {
+      expect(
+        isrRouteRewrite("/index-isr?__isr_route=%2F", "__isr_route=%2F%2Fevil.example%2Fx")
+      ).toBeUndefined();
+    });
   });
 });

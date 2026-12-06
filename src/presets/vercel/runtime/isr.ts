@@ -1,5 +1,27 @@
 export const ISR_URL_PARAM = "__isr_route";
 
+const CONTROL_CHARS_RE = /[\u0000-\u001f\u007f]/;
+const ENCODED_LEADING_SLASH_RE = /^\/%(?:2f|5c)/i;
+const DUMMY_ORIGIN = "http://nitro.invalid";
+
+function isInternalPath(path: string): boolean {
+  if (
+    !path.startsWith("/") ||
+    path.startsWith("//") ||
+    path.includes("\\") ||
+    CONTROL_CHARS_RE.test(path) ||
+    ENCODED_LEADING_SLASH_RE.test(path)
+  ) {
+    return false;
+  }
+
+  try {
+    return new URL(path, DUMMY_ORIGIN).origin === DUMMY_ORIGIN;
+  } catch {
+    return false;
+  }
+}
+
 export function isrRouteRewrite(
   reqUrl: string,
   xNowRouteMatches: string | null
@@ -18,7 +40,7 @@ export function isrRouteRewrite(
   const isrURL =
     (xNowRouteMatches ? new URLSearchParams(xNowRouteMatches).get(ISR_URL_PARAM) : null) ??
     reqParams.get(ISR_URL_PARAM);
-  if (!isrURL) return;
+  if (!isrURL || !isInternalPath(isrURL)) return;
 
   // Preserve `allowQuery` params, which Vercel forwards onto the rewritten
   // request URL. `x-now-route-matches` is intentionally not merged in: it
