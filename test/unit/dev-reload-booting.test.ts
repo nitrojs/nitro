@@ -1,0 +1,118 @@
+import type { Nitro } from "nitro/types";
+import { createHooks } from "hookable";
+import { describe, expect, it, vi } from "vitest";
+
+const runners = vi.hoisted(() => [] as BootingRunner[]);
+
+vi.mock("env-runner", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("env-runner")>()),
+  loadRunner: async () => {
+    const runner = new BootingRunner(runners.length);
+    runners.push(runner);
+    return runner;
+  },
+}));
+
+vi.mock("../../src/build/info.ts", () => ({
+  writeDevBuildInfo: async () => {},
+}));
+
+const { createDevServer } = await import("../../src/dev/server.ts");
+
+describe("dev server reload of a booting worker", () => {
+  it("serves an in-flight request with the next worker", async () => {
+    runners.length = 0;
+    const { nitro, devServer } = createServer();
+    await nitro.hooks.callHook("dev:reload");
+    const res = devServer.fetch(new Request("http://localhost/"));
+    await vi.waitFor(() => expect(runners[0]?.fetches).toBe(1));
+
+    // A rebuild replaces the worker before it is ready
+    await nitro.hooks.callHook("dev:reload");
+    await vi.waitFor(() => expect(runners).toHaveLength(2));
+    runners[1]!.boot();
+
+    const response = await res;
+    expect(response.status).toBe(200);
+    expect(await response.text()).toBe("runner 1");
+    await devServer.close();
+  });
+});
+
+function createServer() {
+  const nitro = {
+    logger: { info() {}, warn() {}, error() {} },
+    hooks: createHooks(),
+    options: {
+      rootDir: "/app/",
+      buildDir: "/app/.nitro/",
+      baseURL: "/",
+      output: { dir: "/app/.output", serverDir: "server" },
+      devServer: { watch: [], devtoolsJson: false, runner: "node-worker" },
+      devHandlers: [],
+      publicAssets: [],
+      devProxy: {},
+    },
+  } as unknown as Nitro;
+  return { nitro, devServer: createDevServer(nitro) };
+}
+
+/** Like the env-runner runners: requests wait for the worker address, or get a 503 once closed. */
+class BootingRunner {
+  closed = false;
+  address?: { host: string; port: number };
+  fetches = 0;
+  #boot!: () => void;
+  #booted = new Promise<void>((resolve) => (this.#boot = resolve));
+  #listeners = new Set<(message: unknown) => void>();
+
+  readonly id: number;
+
+  constructor(id: number) {
+    this.id = id;
+  }
+
+  get ready() {
+    return !this.closed && !!this.address;
+  }
+
+  boot() {
+    this.address = { host: "127.0.0.1", port: 1 };
+    for (const listener of this.#listeners) {
+      listener({ address: this.address });
+    }
+    this.#boot();
+  }
+
+  fetch = async () => {
+    this.fetches++;
+    await this.#booted;
+    if (!this.address) {
+      return new Response("env runner is unavailable", { status: 503 });
+    }
+    return new Response(`runner ${this.id}`);
+  };
+
+  onMessage(listener: (message: unknown) => void) {
+    this.#listeners.add(listener);
+  }
+
+  offMessage(listener: (message: unknown) => void) {
+    this.#listeners.delete(listener);
+  }
+
+  sendMessage(message: any) {
+    if (message?.event === "shutdown") {
+      queueMicrotask(() => {
+        for (const listener of this.#listeners) {
+          listener({ event: "exit" });
+        }
+      });
+    }
+  }
+
+  async close() {
+    this.closed = true;
+    this.#boot();
+  }
+}

@@ -65,20 +65,28 @@ class DevServer extends NitroDevApp implements NitroDevServer, RunnerRPCHooks {
 
   constructor(nitro: Nitro) {
     super(nitro, async (event) => {
-      if (this.#building) {
-        await this.#waitForBuild();
+      const req = event.req as Request;
+      while (true) {
+        if (this.#building) {
+          await this.#waitForBuild();
+        }
+        if (this.#reloadPromise) {
+          await this.#reloadPromise;
+        }
+        if (this.#buildError) {
+          return this.#generateError();
+        }
+        const workerId = this.#workerIdCtr;
+        const response = await this.#manager.fetch(req);
+        if (response.status === 503 && !this.#manager.ready) {
+          // A reload (e.g. a rebuild) replaced the worker before it could handle the request
+          if (this.#workerIdCtr !== workerId && !req.bodyUsed) {
+            continue;
+          }
+          return this.#generateError();
+        }
+        return response;
       }
-      if (this.#reloadPromise) {
-        await this.#reloadPromise;
-      }
-      if (this.#buildError) {
-        return this.#generateError();
-      }
-      const response = await this.#manager.fetch(event.req as Request);
-      if (response.status === 503 && !this.#manager.ready) {
-        return this.#generateError();
-      }
-      return response;
     });
 
     // Bind all methods to `this`
