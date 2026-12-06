@@ -611,7 +611,7 @@ export function testNitro(
     it("serve static asset /build/test.txt", async () => {
       const { status, headers } = await callHandler({ url: "/build/test.txt" });
       expect(status).toBe(200);
-      expect(headers.etag).toBe('"7-vxGfAKTuGVGhpDZqQLqV60dnKPw"');
+      expect(headers.etag).toBe('"7~I4156aMOoaSji9eQRaJ6UwIW9LSWl97AkWQCjw46YrE"');
       expect(headers["content-type"]).toBe("text/plain; charset=utf-8");
     });
 
