@@ -476,7 +476,8 @@ async function generateWorkerName(nitro: Nitro) {
   return `${gitRepo || pkgName}/${subpath}`
     .toLowerCase()
     .replace(/[^a-zA-Z0-9-]/g, "-")
-    .replace(/^-+|-+$/g, "");
+    .replace(/^-+/, "")
+    .replace(/-$/, "");
 }
 
 type WranglerAssets = NonNullable<WranglerConfig["assets"]>;
