@@ -113,4 +113,44 @@ describe("isrRouteRewrite", () => {
       ]);
     });
   });
+
+  // Regression: https://github.com/nitrojs/nitro/issues/5221
+  // A direct request to the function path can carry any `__isr_route` value.
+  describe("only rewrites to a same-origin pathname", () => {
+    const rewrite = (route: string) => [
+      isrRouteRewrite(`/__server?__isr_route=${encodeURIComponent(route)}&lang=es`, null),
+      isrRouteRewrite("/__server", `__isr_route=${encodeURIComponent(route)}`),
+    ];
+
+    it.each([
+      "//evil.example/x",
+      "///evil.example/x",
+      "/\\evil.example/x",
+      "/\t/evil.example/x",
+      "/\n/evil.example/x",
+      "/.//evil.example/x",
+      "https://evil.example/x",
+      "\\\\evil.example/x",
+      "admin",
+      "",
+    ])("rejects %j", (route) => {
+      expect(rewrite(route)).toEqual([undefined, undefined]);
+    });
+
+    it.each([
+      ["/a/../admin", "/admin"],
+      ["/%2e%2e/admin", "/admin"],
+      ["/admin?x", "/admin"],
+      ["/admin#x", "/admin"],
+      ["/posts/x y", "/posts/x%20y"],
+      ["/posts/a%2Fb", "/posts/a%2Fb"],
+      ["/posts/caf%C3%A9", "/posts/caf%C3%A9"],
+      ["/%2F%2Fevil.example/x", "/%2F%2Fevil.example/x"],
+    ])("resolves %j to %j", (route, pathname) => {
+      expect(rewrite(route)).toEqual([
+        [pathname, "lang=es"],
+        [pathname, ""],
+      ]);
+    });
+  });
 });
