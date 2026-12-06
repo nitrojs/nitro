@@ -5,8 +5,9 @@ const ENCODED_LEADING_SLASH_RE = /^\/%(?:2f|5c)/i;
 const DOT_SEGMENT_RE = /^(?:\.|%2e){1,2}$/i;
 // Match h3's `NEEDLESS_ESCAPE_SRC` so `getRouteRules("", isrURL[0])` evaluates
 // the exact same canonical pathname that `H3Event` dispatches.
-const NEEDLESS_ESCAPE_RE_G =
-  /%(?:2[146-9A-E]|3[0-9ABD]|4[0-9A-F]|5[0-9ABDF]|6[1-9A-F]|7[0-9ACE])/gi;
+const NEEDLESS_ESCAPE_SRC = String.raw`%(?:2[146-9A-E]|3[0-9ABD]|4[0-9A-F]|5[0-9ABDF]|6[1-9A-F]|7[0-9ACE])`;
+const NEEDLESS_ESCAPE_RE = new RegExp(NEEDLESS_ESCAPE_SRC, "i");
+const NEEDLESS_ESCAPE_RE_G = new RegExp(NEEDLESS_ESCAPE_SRC, "gi");
 const DUMMY_ORIGIN = "http://nitro.invalid";
 
 function hasDotSegment(path: string): boolean {
@@ -36,7 +37,12 @@ function normalizeInternalPath(path: string): string | undefined {
     const canonical = url.pathname.replace(NEEDLESS_ESCAPE_RE_G, (match) =>
       String.fromCharCode(Number.parseInt(match.slice(1), 16))
     );
-    if (canonical.startsWith("//") || hasDotSegment(canonical)) {
+    if (
+      canonical.startsWith("//") ||
+      ENCODED_LEADING_SLASH_RE.test(canonical) ||
+      hasDotSegment(canonical) ||
+      NEEDLESS_ESCAPE_RE.test(canonical)
+    ) {
       return;
     }
     return canonical;
