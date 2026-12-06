@@ -20,23 +20,35 @@ vi.mock("../../src/build/info.ts", () => ({
 const { createDevServer } = await import("../../src/dev/server.ts");
 
 describe("dev server reload of a booting worker", () => {
-  it("serves an in-flight request with the next worker", async () => {
-    runners.length = 0;
-    const { nitro, devServer } = createServer();
-    await nitro.hooks.callHook("dev:reload");
-    const res = devServer.fetch(new Request("http://localhost/"));
-    await vi.waitFor(() => expect(runners[0]?.fetches).toBe(1));
+  it.each([false, true])(
+    "serves an in-flight request with the next worker (next worker ready first: %s)",
+    async (nextReadyFirst) => {
+      runners.length = 0;
+      const { nitro, devServer } = createServer();
+      await nitro.hooks.callHook("dev:reload");
+      const res = devServer.fetch(new Request("http://localhost/"));
+      await vi.waitFor(() => expect(runners[0]?.fetches).toBe(1));
 
-    // A rebuild replaces the worker before it is ready
-    await nitro.hooks.callHook("dev:reload");
-    await vi.waitFor(() => expect(runners).toHaveLength(2));
-    runners[1]!.boot();
+      // A rebuild replaces the worker before it is ready
+      await nitro.hooks.callHook("dev:reload");
+      await vi.waitFor(() => expect(runners).toHaveLength(2));
+      expect(runners[0]!.closed).toBe(true);
+      // The closed worker answers once it polls for its address, before or after the next one is ready
+      if (nextReadyFirst) {
+        runners[1]!.boot();
+        runners[0]!.poll();
+      } else {
+        runners[0]!.poll();
+        await vi.waitFor(() => expect(runners[1]!.fetches).toBe(1));
+        runners[1]!.boot();
+      }
 
-    const response = await res;
-    expect(response.status).toBe(200);
-    expect(await response.text()).toBe("runner 1");
-    await devServer.close();
-  });
+      const response = await res;
+      expect(response.status).toBe(200);
+      expect(await response.text()).toBe("runner 1");
+      await devServer.close();
+    }
+  );
 });
 
 function createServer() {
@@ -57,7 +69,7 @@ function createServer() {
   return { nitro, devServer: createDevServer(nitro) };
 }
 
-/** Like the env-runner runners: requests wait for the worker address, or get a 503 once closed. */
+/** Like the env-runner runners: requests wait for the worker address, or get a 503 once closed (on the next poll). */
 class BootingRunner {
   closed = false;
   address?: { host: string; port: number };
@@ -74,6 +86,10 @@ class BootingRunner {
 
   get ready() {
     return !this.closed && !!this.address;
+  }
+
+  poll() {
+    this.#boot();
   }
 
   boot() {
@@ -113,6 +129,5 @@ class BootingRunner {
 
   async close() {
     this.closed = true;
-    this.#boot();
   }
 }
