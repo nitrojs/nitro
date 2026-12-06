@@ -187,6 +187,9 @@ export function createDevWatch(
         !reloaded ||
         !!compiler.modifiedFiles?.size ||
         [...(compiler.removedFiles || [])].some((file) => !existsSync(file));
+      (globalThis as any).__nitroDevDebug?.push(
+        `${(performance.now() | 0).toString().padStart(7)} rspack watchRun inputChanged=${inputChanged} reloaded=${reloaded} modified=${JSON.stringify([...(compiler.modifiedFiles || [])].slice(0, 5))} removed=${JSON.stringify([...(compiler.removedFiles || [])].slice(0, 5))}`
+      );
       if (inputChanged) {
         nitro.hooks.callHook("dev:start");
       }
@@ -200,6 +203,9 @@ export function createDevWatch(
         return;
       }
       const outputChanged = (opts.outputChanged || hasEmittedAssets)(stats);
+      (globalThis as any).__nitroDevDebug?.push(
+        `${(performance.now() | 0).toString().padStart(7)} rspack done inputChanged=${inputChanged} outputChanged=${outputChanged} errors=${stats.hasErrors()}`
+      );
       if (!inputChanged && !outputChanged) {
         return;
       }

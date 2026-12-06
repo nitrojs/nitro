@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { isDeepStrictEqual } from "node:util";
 import { join } from "pathe";
 import { isWindows } from "std-env";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { build, createDevServer, createNitro, prepare } from "../../src/builder.ts";
 import { publicAssetCase, scanDirCases, writeFiles } from "./_scan-dirs.ts";
 import type { Fetch, ScanDirCase } from "./_scan-dirs.ts";
@@ -14,6 +14,39 @@ afterAll(() => {
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+let testStart = 0;
+beforeEach(() => {
+  (globalThis as any).__nitroDevDebug = [];
+  testStart = performance.now();
+});
+afterEach((ctx) => {
+  const failed = ctx.task.result?.state === "fail";
+  const slow = performance.now() - testStart > 2000;
+  if (failed || slow || process.env.NITRO_DEBUG_ALL) {
+    process.stderr.write(
+      `\n::group::DEBUG ${failed ? "FAILED" : "SLOW"} ${ctx.task.name}\n${debugDump()}\n::endgroup::\n`
+    );
+  }
+});
+function debugDump() {
+  return ((globalThis as any).__nitroDevDebug || []).join("\n");
+}
+function debugFetch(base: string): Fetch {
+  return async (path) => {
+    const res = await fetch(new URL(path, base));
+    const body = await res.clone().text();
+    (globalThis as any).__nitroDevDebug?.push(
+      `${(performance.now() | 0).toString().padStart(7)} test fetch ${path} -> ${res.status} ${JSON.stringify([...res.headers])} ${JSON.stringify(body.slice(0, 300))}`
+    );
+    return res;
+  };
+}
+function mark(msg: string) {
+  (globalThis as any).__nitroDevDebug?.push(
+    `${(performance.now() | 0).toString().padStart(7)} test ${msg}`
+  );
+}
 
 const builder = (process.env.NITRO_BUILDER as "rollup" | "rolldown" | "rspack") || "rolldown";
 
@@ -55,15 +88,23 @@ describe(`dev deleted public asset (${builder})`, () => {
         logLevel: 0,
       });
       const server = await createDevServer(nitro).listen({ port: 0 });
-      const fetchPath: Fetch = (path) => fetch(new URL(path, server.url));
+      const fetchPath: Fetch = debugFetch(server.url!);
       const ready = new Promise<void>((resolve) => nitro.hooks.hook("dev:reload", () => resolve()));
       try {
+        mark("prepare");
         await prepare(nitro);
+        mark("build");
         await build(nitro);
+        mark("built");
         await ready;
-        expect(await publicAssetCase.observe(fetchPath)).toEqual(publicAssetCase.existing);
+        mark("ready");
+        expect(await publicAssetCase.observe(fetchPath), debugDump()).toEqual(
+          publicAssetCase.existing
+        );
         rmSync(join(rootDir, publicAssetCase.file));
-        expect(await publicAssetCase.observe(fetchPath)).toEqual(publicAssetCase.removed);
+        expect(await publicAssetCase.observe(fetchPath), debugDump()).toEqual(
+          publicAssetCase.removed
+        );
       } finally {
         await server.close();
         await nitro.close();
@@ -91,7 +132,7 @@ describe(`dev deleted public asset (${builder})`, () => {
         logLevel: 0,
       });
       const server = await createDevServer(nitro).listen({ port: 0 });
-      const fetchPath: Fetch = (path) => fetch(new URL(path, server.url));
+      const fetchPath: Fetch = debugFetch(server.url!);
       let onReload: (() => void) | undefined;
       nitro.hooks.hook("dev:reload", () => onReload?.());
       const nextReload = () =>
@@ -107,7 +148,10 @@ describe(`dev deleted public asset (${builder})`, () => {
         await prepare(nitro);
         await build(nitro);
         await reloaded;
-        expect(await publicAssetCase.observe(fetchPath)).toEqual(publicAssetCase.existing);
+        mark("reloaded");
+        expect(await publicAssetCase.observe(fetchPath), debugDump()).toEqual(
+          publicAssetCase.existing
+        );
 
         reloaded = nextReload();
         rmSync(join(rootDir, "public"), { recursive: true });
@@ -117,7 +161,10 @@ describe(`dev deleted public asset (${builder})`, () => {
         reloaded = nextReload();
         writeFiles(rootDir, { [publicAssetCase.file]: "asset" });
         await reloaded;
-        expect(await publicAssetCase.observe(fetchPath)).toEqual(publicAssetCase.existing);
+        mark("reloaded");
+        expect(await publicAssetCase.observe(fetchPath), debugDump()).toEqual(
+          publicAssetCase.existing
+        );
       } finally {
         await server.close();
         await nitro.close();
@@ -148,7 +195,7 @@ async function runCase(c: ScanDirCase, opts: { watchCwd?: boolean } = {}) {
     watchOptions: opts.watchCwd ? { cwd: rootDir } : undefined,
   });
   const server = await createDevServer(nitro).listen({ port: 0 });
-  const fetchPath: Fetch = (path) => fetch(new URL(path, server.url));
+  const fetchPath: Fetch = debugFetch(server.url!);
 
   let errors: unknown[] = [];
   let lingeringErrors: unknown[] = [];

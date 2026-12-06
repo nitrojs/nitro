@@ -77,6 +77,9 @@ function watchPublicDirs(nitro: Nitro) {
     ignoreInitial: true,
     depth: 0,
   }).on("all", (event, path) => {
+    (globalThis as any).__nitroDevDebug?.push(
+      `${(performance.now() | 0).toString().padStart(7)} watchPublicDirs ${event} ${path}`
+    );
     // Event paths are relative to `cwd` when it is set
     if ((event === "addDir" || event === "unlinkDir") && publicDirs.has(resolve(cwd, path))) {
       nitro.hooks.callHook("build:reload");

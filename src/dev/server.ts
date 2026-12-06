@@ -66,6 +66,9 @@ class DevServer extends NitroDevApp implements NitroDevServer, RunnerRPCHooks {
   constructor(nitro: Nitro) {
     super(nitro, async (event) => {
       const req = event.req as Request;
+      dbg(
+        `req ${req.method} ${new URL(req.url).pathname} building=${this.#building} reloading=${!!this.#reloadPromise} ready=${this.#manager.ready} buildError=${!!this.#buildError} workerId=${this.#workerIdCtr}`
+      );
       while (true) {
         if (this.#building) {
           await this.#waitForBuild();
@@ -77,7 +80,13 @@ class DevServer extends NitroDevApp implements NitroDevServer, RunnerRPCHooks {
           return this.#generateError();
         }
         const workerId = this.#workerIdCtr;
+        dbg(
+          `fetch ${new URL(req.url).pathname} workerId=${workerId} ready=${this.#manager.ready} address=${JSON.stringify(this.#manager.address)}`
+        );
         const response = await this.#manager.fetch(req);
+        dbg(
+          `response ${new URL(req.url).pathname} status=${response.status} ready=${this.#manager.ready} workerId=${this.#workerIdCtr} workerError=${String(this.#workerError)} body=${response.status >= 400 ? JSON.stringify((await response.clone().text()).slice(0, 300)) : "-"}`
+        );
         if (response.status === 503 && !this.#manager.ready) {
           // A reload (e.g. a rebuild) replaced the worker before it could handle the request
           if (this.#workerIdCtr !== workerId && !req.bodyUsed) {
@@ -128,11 +137,13 @@ class DevServer extends NitroDevApp implements NitroDevServer, RunnerRPCHooks {
       { track: (addr) => trackRunnerExchange(this.#manager, addr) }
     );
     this.#manager.onReady(async (_runner, addr) => {
+      dbg(`manager ready ${JSON.stringify(addr)}`);
       this.#workerRetries = 0;
       this.#devInfo.workerAddress = addr;
       this.#writeDevInfo();
     });
     this.#manager.onClose((_runner, cause) => {
+      dbg(`manager close shuttingDown=${this.#shuttingDown} cause=${String(cause)}`);
       if (this.#shuttingDown) {
         return;
       }
@@ -152,11 +163,13 @@ class DevServer extends NitroDevApp implements NitroDevServer, RunnerRPCHooks {
     nitro.hooks.hook("close", () => this.close());
 
     nitro.hooks.hook("dev:start", () => {
+      dbg("hook dev:start");
       this.#building = true;
       this.#buildError = undefined;
     });
 
     nitro.hooks.hook("dev:reload", (payload) => {
+      dbg("hook dev:reload");
       this.#buildError = undefined;
       this.#building = false;
       if (payload?.entry) {
@@ -172,6 +185,7 @@ class DevServer extends NitroDevApp implements NitroDevServer, RunnerRPCHooks {
     });
 
     nitro.hooks.hook("dev:error", (cause: unknown) => {
+      dbg(`hook dev:error ${String(cause).slice(0, 300)}`);
       this.#buildError = cause;
       this.#building = false;
       this.reloadSignal.bump();
@@ -281,6 +295,15 @@ class DevServer extends NitroDevApp implements NitroDevServer, RunnerRPCHooks {
   }
 
   async #reload() {
+    dbg(`#reload start ready=${this.#manager.ready}`);
+    try {
+      await this.#reloadInner();
+    } finally {
+      dbg(`#reload end workerId=${this.#workerIdCtr} ready=${this.#manager.ready}`);
+    }
+  }
+
+  async #reloadInner() {
     const drain = this.nitro.options.devServer.drain;
     // A drained worker is shut down by the manager once its requests settle
     if (!drain) {
@@ -316,6 +339,7 @@ class DevServer extends NitroDevApp implements NitroDevServer, RunnerRPCHooks {
   // #region Private Methods
 
   async #shutdownWorker() {
+    dbg(`#shutdownWorker ready=${this.#manager.ready} runner=${this.#runnerName}`);
     // The miniflare runner runs the same handshake itself when it is disposed
     if (!this.#manager.ready || this.#runnerName === "miniflare") {
       return;
@@ -409,4 +433,9 @@ function trackRunnerExchange(manager: RunnerManager, addr: ProxyAddr) {
     throw new Error("The dev worker changed before the WebSocket connected");
   }
   return internal._beginExchange(runner);
+}
+
+function dbg(msg: string) {
+  const log = (globalThis as any).__nitroDevDebug as string[] | undefined;
+  log?.push(`${(performance.now() | 0).toString().padStart(7)} ${msg}`);
 }
