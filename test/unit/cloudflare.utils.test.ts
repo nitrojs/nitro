@@ -132,6 +132,7 @@ describe("writeWranglerConfig (cloudflare-module)", () => {
     writeFileSync(join(root, "package.json"), JSON.stringify({ name: "@acme/my-app" }));
     mkdirSync(join(root, ".git"));
     writeFileSync(join(root, ".git/config"), "[core]\n");
+    writeFileSync(join(root, "wrangler.json"), "{}");
     await writeWranglerConfig(nitro, "module");
     const config = JSON.parse(readFileSync(join(root, ".output/server/wrangler.json"), "utf8"));
     expect(config.name).toBe("acme-my-app");
