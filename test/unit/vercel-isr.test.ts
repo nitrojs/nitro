@@ -1,3 +1,6 @@
+import { H3Event } from "h3";
+import { createMatcherFromFind } from "h3/rules";
+import { compileRouteRules } from "h3/rules/compiler";
 import { describe, expect, it } from "vitest";
 import { isrRouteRewrite } from "../../src/presets/vercel/runtime/isr.ts";
 
@@ -160,6 +163,11 @@ describe("isrRouteRewrite", () => {
       ["hash split", "/y#x"],
       ["trailing question mark", "/y?"],
       ["trailing hash", "/y#"],
+      ["trailing ASCII space after dot-dot", "/posts/.. "],
+      ["trailing ASCII space after percent-encoded dot-dot", "/posts/%2e%2e "],
+      ["trailing ASCII space after single-dot", "/posts/. "],
+      ["trailing ASCII space after path", "/posts/secret "],
+      ["multiple trailing ASCII spaces", "/posts/secret  "],
     ];
 
     const rawInvalidParams: Array<[label: string, encodedParam: string]> = [
@@ -171,14 +179,18 @@ describe("isrRouteRewrite", () => {
       ["encoded trailing hash (/y%23)", "/y%23"],
       ["raw query split (/y?q)", "/y?q"],
       ["raw hash split (/y#x)", "/y#x"],
+      ["encoded trailing space after dot-dot (/posts/..%20)", "/posts/..%20"],
+      ["encoded trailing space after %2e%2e (/posts/%252e%252e%20)", "/posts/%252e%252e%20"],
+      ["encoded trailing space after path (/posts/secret%20)", "/posts/secret%20"],
     ];
 
     const validRoutes: Array<[label: string, encodedParam: string, expected: string]> = [
-      ["space (%20 decoded by URLSearchParams)", "/posts/hello%20world", "/posts/hello world"],
+      ["space (%20 decoded by URLSearchParams)", "/posts/hello%20world", "/posts/hello%20world"],
       ["double-encoded space", "%2Fposts%2Fx%2520y", "/posts/x%20y"],
-      ["UTF-8 (%C3%A9 decoded by URLSearchParams)", "/posts/caf%C3%A9", "/posts/café"],
+      ["UTF-8 (%C3%A9 decoded by URLSearchParams)", "/posts/caf%C3%A9", "/posts/caf%C3%A9"],
       ["double-encoded UTF-8", "%2Fposts%2Fcaf%25C3%25A9", "/posts/caf%C3%A9"],
-      ["lowercase hex escape", "%2Fposts%2F%253a", "/posts/%3a"],
+      ["lowercase hex escape", "%2Fposts%2Fcaf%25c3%25a9", "/posts/caf%c3%a9"],
+      ["canonicalized sub-delim escape", "%2Fposts%2Fa%253ab", "/posts/a:b"],
       ["trailing slash", "%2Fposts%2F", "/posts/"],
       ["dots inside segment", "/posts/v1.2.3", "/posts/v1.2.3"],
       ["leading double-dot prefix in segment", "/posts/..slug", "/posts/..slug"],
@@ -230,6 +242,59 @@ describe("isrRouteRewrite", () => {
       expect(
         isrRouteRewrite("/index-isr?__isr_route=%2F", "__isr_route=%2F%2Fevil.example%2Fx")
       ).toBeUndefined();
+    });
+  });
+
+  describe("route-rule gate and H3Event pathname alignment", () => {
+    const compiled = compileRouteRules(
+      {
+        "/posts/**": { isr: 60 },
+        "/posts/secret": { isr: false },
+        "/posts/café": { isr: false },
+        "/posts/hello world": { isr: false },
+      },
+      { preMerge: true }
+    );
+    const findRouteRules = new Function(
+      compiled.body.replace("export const findRouteRules =", "return")
+    )();
+    const matchRouteRules = createMatcherFromFind(findRouteRules);
+
+    const bypassPayloads = [
+      "/posts/.. ",
+      "/posts/%2e%2e ",
+      "/posts/%252e%252e ",
+      "/posts/. ",
+      "/posts/secret ",
+      "/posts/%73ecret",
+      "/posts/%2573ecret",
+      "/posts/caf%C3%A9",
+      "/posts/hello%20world",
+    ];
+
+    it.each(bypassPayloads)(
+      "prevents route-rule bypass between getRouteRules and H3Event for %s",
+      (rawParam) => {
+        const isrURL = isrRouteRewrite(`/posts/index-isr?__isr_route=${rawParam}`, null);
+        if (!isrURL) {
+          expect(isrURL).toBeUndefined();
+          return;
+        }
+        const gateRules = matchRouteRules("", isrURL[0]).routeRules;
+        const ev = new H3Event(new Request(`http://nitro.invalid${isrURL[0]}`));
+        const runtimeRules = matchRouteRules("", ev.url.pathname).routeRules;
+        expect(isrURL[0]).toBe(ev.url.pathname);
+        expect(gateRules?.isr).toBe(runtimeRules?.isr);
+        expect(Boolean(gateRules?.isr)).toBe(false);
+      }
+    );
+
+    it("keeps matching ISR routes aligned between getRouteRules and H3Event", () => {
+      const isrURL = isrRouteRewrite("/posts/index-isr?__isr_route=%2Fposts%2Fallowed", null);
+      expect(isrURL).toEqual(["/posts/allowed", ""]);
+      const ev = new H3Event(new Request(`http://nitro.invalid${isrURL![0]}`));
+      expect(ev.url.pathname).toBe("/posts/allowed");
+      expect(matchRouteRules("", isrURL![0]).routeRules?.isr).toBe(60);
     });
   });
 });
