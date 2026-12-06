@@ -77,15 +77,18 @@ class DevServer extends NitroDevApp implements NitroDevServer, RunnerRPCHooks {
           return this.#generateError();
         }
         const workerId = this.#workerIdCtr;
+        const booting = !this.#manager.ready;
         const response = await this.#manager.fetch(req);
         if (response.status === 503) {
-          // A reload (e.g. a rebuild) replaced the worker before it could handle the request
-          // (the next worker may already be ready when the closed one answers)
-          if (this.#workerIdCtr !== workerId && !req.bodyUsed) {
-            await response.body?.cancel();
+          // A reload (e.g. a rebuild) replaced the worker before it booted (the next worker may
+          // already be ready when the closed one answers), while a ready worker's 503 is the app's
+          const replaced = booting && this.#workerIdCtr !== workerId;
+          if (replaced && !req.bodyUsed && !req.signal?.aborted) {
+            await response.body?.cancel().catch(() => {});
             continue;
           }
           if (!this.#manager.ready) {
+            await response.body?.cancel().catch(() => {});
             return this.#generateError();
           }
         }

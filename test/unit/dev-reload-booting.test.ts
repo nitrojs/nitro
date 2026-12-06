@@ -1,4 +1,4 @@
-import type { Nitro } from "nitro/types";
+import type { Nitro, NitroConfig } from "nitro/types";
 import { createHooks } from "hookable";
 import { describe, expect, it, vi } from "vitest";
 
@@ -49,9 +49,33 @@ describe("dev server reload of a booting worker", () => {
       await devServer.close();
     }
   );
+
+  it("keeps a 503 of the app when a reload drains its ready worker", async () => {
+    runners.length = 0;
+    const { nitro, devServer } = createServer({ drain: true });
+    await nitro.hooks.callHook("dev:reload");
+    await vi.waitFor(() => expect(runners).toHaveLength(1));
+    runners[0]!.boot();
+    runners[0]!.status = 503;
+    let respond!: () => void;
+    runners[0]!.hold = new Promise<void>((resolve) => (respond = resolve));
+    const res = devServer.fetch(new Request("http://localhost/"));
+    await vi.waitFor(() => expect(runners[0]?.fetches).toBe(1));
+
+    await nitro.hooks.callHook("dev:reload");
+    await vi.waitFor(() => expect(runners).toHaveLength(2));
+    runners[1]!.boot();
+    respond();
+
+    const response = await res;
+    expect(response.status).toBe(503);
+    expect(await response.text()).toBe("runner 0");
+    expect(runners[1]!.fetches).toBe(0);
+    await devServer.close();
+  });
 });
 
-function createServer() {
+function createServer(devServer: NitroConfig["devServer"] = {}) {
   const nitro = {
     logger: { info() {}, warn() {}, error() {} },
     hooks: createHooks(),
@@ -60,7 +84,7 @@ function createServer() {
       buildDir: "/app/.nitro/",
       baseURL: "/",
       output: { dir: "/app/.output", serverDir: "server" },
-      devServer: { watch: [], devtoolsJson: false, runner: "node-worker" },
+      devServer: { watch: [], devtoolsJson: false, runner: "node-worker", ...devServer },
       devHandlers: [],
       publicAssets: [],
       devProxy: {},
@@ -74,6 +98,8 @@ class BootingRunner {
   closed = false;
   address?: { host: string; port: number };
   fetches = 0;
+  status = 200;
+  hold?: Promise<void>;
   #boot!: () => void;
   #booted = new Promise<void>((resolve) => (this.#boot = resolve));
   #listeners = new Set<(message: unknown) => void>();
@@ -106,7 +132,8 @@ class BootingRunner {
     if (!this.address) {
       return new Response("env runner is unavailable", { status: 503 });
     }
-    return new Response(`runner ${this.id}`);
+    await this.hold;
+    return new Response(`runner ${this.id}`, { status: this.status });
   };
 
   onMessage(listener: (message: unknown) => void) {
