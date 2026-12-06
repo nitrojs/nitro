@@ -82,6 +82,29 @@ Nitro auto-detects `server.ts` in your project root and uses it as the server en
 
 Hono is cross-runtime compatible, so this server entry works across all Nitro deployment targets including Node.js, Deno, Bun, and Cloudflare Workers.
 
+## Hono bindings (`c.env`)
+
+Nitro calls the server entry's `fetch` with the request only, so Hono's second `fetch` argument (bindings, exposed as `c.env`) is not populated when you export the app directly. Wrap the app to pass the runtime data Nitro attaches to the request (such as `req.ip` and `req.runtime`) as bindings:
+
+```ts [server.ts]
+import { Hono } from "hono";
+import type { ServerRequest } from "nitro/types";
+
+type Bindings = Pick<ServerRequest, "ip" | "runtime">;
+
+const app = new Hono<{ Bindings: Bindings }>();
+
+app.get("/", (c) => {
+  return c.text(`Hello from ${c.env.ip ?? "unknown"}!`);
+});
+
+export default {
+  fetch: (req: ServerRequest) => app.fetch(req, { ip: req.ip, runtime: req.runtime }),
+};
+```
+
+Note that helpers from a runtime-specific Hono server adapter (for example `getConnInfo` from `@hono/node-server`) do not work here, since the app is served by Nitro, not by that adapter. Use the bindings above instead.
+
 <!-- /automd -->
 
 ## Learn More
