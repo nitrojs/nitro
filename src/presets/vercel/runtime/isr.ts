@@ -18,7 +18,14 @@ export function isrRouteRewrite(
   const isrURL =
     (xNowRouteMatches ? new URLSearchParams(xNowRouteMatches).get(ISR_URL_PARAM) : null) ??
     reqParams.get(ISR_URL_PARAM);
-  if (!isrURL) return;
+  if (!isrURL?.startsWith("/")) return;
+
+  // The query carrier is client-controlled (the function is reachable at its
+  // own path), so only keep the same-origin pathname the URL parser resolves:
+  // this drops `?`/`#` splits and dot segments, and `\`, tab or newline tricks
+  // that resolve to a protocol-relative `//host` path are rejected (#5221).
+  const { pathname } = new URL(`http://localhost${isrURL}`);
+  if (pathname.startsWith("//")) return;
 
   // Preserve `allowQuery` params, which Vercel forwards onto the rewritten
   // request URL. `x-now-route-matches` is intentionally not merged in: it
@@ -26,5 +33,5 @@ export function isrRouteRewrite(
   // `0`), not user query, and merging them would pollute the render and the
   // shared ISR cache entry.
   reqParams.delete(ISR_URL_PARAM);
-  return [isrURL, reqParams.toString()];
+  return [pathname, reqParams.toString()];
 }
