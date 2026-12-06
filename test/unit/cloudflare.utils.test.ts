@@ -126,6 +126,15 @@ describe("writeWranglerConfig (cloudflare-module)", () => {
     expect(config.vars).toEqual({ A: "1" });
   });
 
+  it("generates a valid worker name from a scoped package name", async () => {
+    const { root, nitro } = createNitroStub();
+    cleanup.push(root);
+    writeFileSync(join(root, "package.json"), JSON.stringify({ name: "@acme/my-app" }));
+    await writeWranglerConfig(nitro, "module");
+    const config = JSON.parse(readFileSync(join(root, ".output/server/wrangler.json"), "utf8"));
+    expect(config.name).toBe("acme-my-app");
+  });
+
   it.each([
     ["2024-09-22", []],
     ["2024-09-23", ["nodejs_compat"]],
