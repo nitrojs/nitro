@@ -20,6 +20,7 @@ import { importVite, _resolveFromPath, type ViteImportOptions } from "./_import.
 import { _isWorkerdRunner } from "./env.ts";
 import { setupDevPageTemplate } from "./_page-template-dev.ts";
 import { ASSET_EXT_RE } from "../../utils/regex.ts";
+import { isMountedMiddlewareRoute } from "./_middleware-route.ts";
 
 // https://vite.dev/guide/api-environment-runtimes.html#modulerunner
 
@@ -263,7 +264,7 @@ export async function configureViteDevServer(ctx: NitroPluginContext, server: Vi
       !nodeReq.url ||
       /^\/@(?:vite|fs|id)\//.test(withoutBase(nodeReq.url, viteBase)) ||
       nodeReq._nitroHandled ||
-      server.middlewares.stack.some((mw) => matchesMiddlewareRoute(mw.route, nodeReq.url!))
+      isMountedMiddlewareRoute(server, nodeReq.url)
     ) {
       return next();
     }
@@ -322,9 +323,6 @@ export async function configureViteDevServer(ctx: NitroPluginContext, server: Vi
     }
   };
 
-  const isCatchAllRoute = (route: string) =>
-    route === "/**" || route.startsWith("/**:") || /^\/:\w+\(\.\*\)$/.test(route);
-
   // Only a scanned user route file catch-all is transparent; the SSR renderer, a custom server
   // entry and `routes:`/`handlers:` registrations are opaque (see .agents/vite-dev.md §2).
   const isOpaqueHandler = (h?: { handler?: string }) =>
@@ -345,32 +343,20 @@ export async function configureViteDevServer(ctx: NitroPluginContext, server: Vi
       return next();
     }
 
-    // `nitro.routing.routes` always includes the SSR catch-all `/**` in SSR apps, so an explicit
-    // user route must be told apart from the catch-all. A root-level user catch-all
-    // (`routes/[...].ts` -> `/**`, `routes/[...slug].ts` -> `/:slug(.*)`) is as authoritative as the
-    // SSR `/**` and must not swallow Vite asset serves either, so both forms count as catch-all;
-    // prefixed splat routes (`/api/photos/**`) are deterministic user routes and stay explicit.
-    const pathname = new URL(withBase(req.url!, nitro.options.baseURL), "http://localhost")
-      .pathname;
-    let match = nitro.routing.routes.match(req.method || "", pathname);
-    // A `GET` route with `head: false` does not match `HEAD`, but the request is still Nitro's (`405`)
-    if (req.method === "HEAD" && !(match && !Array.isArray(match) && match.method)) {
-      match = nitro.routing.routes.match("GET", pathname);
-    }
-    const matchedHandlers = match ? (Array.isArray(match) ? match : [match]) : [];
-    const isExplicitRoute = matchedHandlers.some((h) => h?.route && !isCatchAllRoute(h.route));
+    const match = ctx.devApp!.matchRoute(req.method || "", req.url!);
+    const matchedHandlers = match.handlers;
 
     // Explicit dev app routes (dev handlers, dev proxies and public asset dirs without
     // fallthrough) are explicit too; their response (even a 404) is final, since falling through
     // to the Nitro env would let the SSR catch-all answer an asset load (#4234).
-    if (!isExplicitRoute && ctx.devApp!.hasRoute(req.method || "", pathname)) {
+    if (match.explicit === "dev") {
       req._nitroDevRoute = true;
       return nitroDevMiddleware(req, res, next);
     }
 
     // An explicit user route is a deterministic match and always wins, regardless of how the
     // browser tags the request (#4108, #4241, #4252, #4270) — no heuristic may override it.
-    if (isExplicitRoute) {
+    if (match.explicit === "route") {
       return nitroDevMiddleware(req, res, next);
     }
 
@@ -462,22 +448,6 @@ export async function configureViteDevServer(ctx: NitroPluginContext, server: Vi
   return () => {
     server.middlewares.use(nitroDevMiddleware);
   };
-}
-
-/**
- * Whether a connect middleware mounted on `route` handles `url` (same matching as connect).
- */
-export function matchesMiddlewareRoute(route: string | undefined, url: string): boolean {
-  route = route?.replace(/\/$/, "").toLowerCase();
-  if (!route) {
-    return false;
-  }
-  const path = url.replace(/[?#].*$/, "").toLowerCase();
-  if (!path.startsWith(route)) {
-    return false;
-  }
-  const boundary = path[route.length];
-  return !boundary || boundary === "/" || boundary === ".";
 }
 
 // `Http2ServerResponse` (Vite with `server.https`) has no `destroyed`; its stream does.

@@ -42,7 +42,7 @@ export function setupDevServer(api: RsbuildPluginAPI, ctx: NitroRsbuildContext) 
     // The SSR renderer renders pages instead of the client HTML (served by Rsbuild otherwise)
     const ssr = !!(nitro.options.renderer?.handler || nitro.options.renderer?.template);
     server.middlewares.use((req: NitroDevRequest, res, next) => {
-      if (isExplicitRoute(nitro, devServer, req) || (ssr && isPageRequest(req))) {
+      if (isExplicitRoute(devServer, req) || (ssr && isPageRequest(req))) {
         return handle(req, res, next);
       }
       // An asset load that Rsbuild cannot serve must not be answered with a page by a catch-all

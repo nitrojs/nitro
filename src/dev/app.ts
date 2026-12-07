@@ -1,10 +1,10 @@
-import type { CompressOptions, Nitro } from "nitro/types";
+import type { CompressOptions, Nitro, NitroEventHandler } from "nitro/types";
 import type { H3Event, HTTPHandler } from "h3";
 import type { Hooks } from "crossws";
 import type { IncomingMessage } from "node:http";
 import type { Socket } from "node:net";
 import { H3, toEventHandler, serveStatic, HTTPError } from "h3";
-import { joinURL, withoutBase } from "ufo";
+import { joinURL, withBase, withoutBase } from "ufo";
 import { addRoute, createRouter, findRoute } from "rou3";
 import mime from "mime";
 import { join, resolve, extname } from "pathe";
@@ -23,6 +23,13 @@ import devErrorHandler, {
   defaultHandler as devErrorHandlerInternal,
   loadStackTrace,
 } from "../runtime/internal/error/dev.ts";
+
+export interface DevRouteMatch {
+  /** Handlers of `nitro.routing.routes` matching the request, root catch-alls included. */
+  handlers: NitroEventHandler[];
+  /** `route` for a Nitro route other than a root catch-all, `dev` for a dev app route. */
+  explicit?: "route" | "dev";
+}
 
 export class NitroDevApp {
   nitro: Nitro;
@@ -159,6 +166,32 @@ export class NitroDevApp {
     );
   }
 
+  /**
+   * Match a request `url` (with or without the Nitro `baseURL`) against the Nitro routes and the
+   * dev app routes. `HEAD` falls back to `GET` routes.
+   */
+  matchRoute(method: string, url: string): DevRouteMatch {
+    method = method.toUpperCase();
+    const pathname = new URL(withBase(url, this.nitro.options.baseURL), "http://localhost")
+      .pathname;
+    let match = this.nitro.routing.routes.match(method, pathname);
+    // A `GET` route with `head: false` does not match `HEAD`, but the request is still Nitro's (`405`)
+    if (method === "HEAD" && !(match && !Array.isArray(match) && match.method)) {
+      match = this.nitro.routing.routes.match("GET", pathname);
+    }
+    const handlers = match ? (Array.isArray(match) ? match : [match]) : [];
+    // `nitro.routing.routes` always includes the SSR catch-all `/**` in SSR apps. A root-level user
+    // catch-all (`routes/[...].ts` -> `/**`, `routes/[...slug].ts` -> `/:slug(.*)`) is as
+    // authoritative, so both forms are not explicit; prefixed splat routes (`/api/photos/**`) are.
+    if (handlers.some((h) => h?.route && !isCatchAllRoute(h.route))) {
+      return { handlers, explicit: "route" };
+    }
+    if (this.hasRoute(method, pathname)) {
+      return { handlers, explicit: "dev" };
+    }
+    return { handlers };
+  }
+
   #addRoute(method: string, route: string) {
     const path = withoutBase(route, this.nitro.options.baseURL);
     if (path !== "/**" && !path.startsWith("/**:")) {
@@ -195,6 +228,10 @@ export class NitroDevApp {
   #findWSProxy(path: string): DevProxy | undefined {
     return this.#wsProxies && findRoute(this.#wsProxies, "", path)?.data;
   }
+}
+
+function isCatchAllRoute(route: string) {
+  return route === "/**" || route.startsWith("/**:") || /^\/:\w+\(\.\*\)$/.test(route);
 }
 
 // TODO: upstream to h3/node

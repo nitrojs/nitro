@@ -1,25 +1,12 @@
-import type { Nitro } from "nitro/types";
 import type { IncomingMessage } from "node:http";
-import { withBase } from "ufo";
+import type { NitroDevApp } from "../../dev/app.ts";
 import { ASSET_EXT_RE } from "../../utils/regex.ts";
 
-export interface DevApp {
-  hasRoute(method: string, path: string): boolean;
-}
+export type DevApp = Pick<NitroDevApp, "matchRoute">;
 
 /** Whether a request matches a Nitro route other than a root catch-all (or a dev app route). */
-export function isExplicitRoute(nitro: Nitro, devApp: DevApp, req: IncomingMessage): boolean {
-  const method = req.method || "GET";
-  const pathname = new URL(withBase(req.url!, nitro.options.baseURL), "http://localhost").pathname;
-  let match = nitro.routing.routes.match(method, pathname);
-  // A `GET` route with `head: false` does not match `HEAD`, but the request is still Nitro's (`405`)
-  if (method === "HEAD" && !(match && !Array.isArray(match) && match.method)) {
-    match = nitro.routing.routes.match("GET", pathname);
-  }
-  const handlers = match ? (Array.isArray(match) ? match : [match]) : [];
-  return (
-    handlers.some((h) => h?.route && !isCatchAllRoute(h.route)) || devApp.hasRoute(method, pathname)
-  );
+export function isExplicitRoute(devApp: DevApp, req: IncomingMessage): boolean {
+  return !!devApp.matchRoute(req.method || "GET", req.url!).explicit;
 }
 
 /** Whether a request is a page navigation (`GET` for HTML, without a file extension or `.html`). */
@@ -51,8 +38,4 @@ export function isAssetRequest(req: IncomingMessage): boolean {
   }
   const ext = req.url!.split(/[?#]/, 1)[0]!.match(/\.([a-z0-9]+)$/i)?.[1];
   return !!ext && ASSET_EXT_RE.test(ext) && !/\btext\/html\b/.test(req.headers.accept || "");
-}
-
-function isCatchAllRoute(route: string) {
-  return route === "/**" || route.startsWith("/**:") || /^\/:\w+\(\.\*\)$/.test(route);
 }
