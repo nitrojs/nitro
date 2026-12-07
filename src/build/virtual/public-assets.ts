@@ -137,6 +137,7 @@ export default function publicAssets(nitro: Nitro) {
 import assets from '#nitro/virtual/public-assets-data'
 export { readAsset } from "${readAssetImport}"
 export const publicAssetBases = ${JSON.stringify(publicAssetBases)}
+export const hasPublicAssets = Object.keys(assets).length > 0 || Object.keys(publicAssetBases).length > 0
 
 export function isPublicAssetURL(id = '') {
   return !!assets[id] || isPublicAssetBaseURL(id) ||

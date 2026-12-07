@@ -81,6 +81,14 @@ describe("virtual/routing template", () => {
     expect(template).toContain(`import * as srvxNode from "srvx/node"`);
   });
 
+  it("guards non-lazy globalMiddleware against undefined handlers", async () => {
+    const nitro = createNitroStub();
+    const handler = (nitro.routing.routes.routes as any)[0].data;
+    (nitro.routing as any).globalMiddleware = [{ ...handler, route: "/**" }];
+    const template = await routing(nitro).template();
+    expect(template).toContain("_abc123 && h3.toEventHandler(_abc123)");
+  });
+
   it("exposes converted node format handlers as a fetch object", async () => {
     const template = await routing(createNitroStub({ handler: { format: "node" } })).template();
     expect(template).toContain("h3.toEventHandler({ fetch: srvxNode.toFetchHandler(_abc123) })");

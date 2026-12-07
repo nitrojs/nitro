@@ -18,6 +18,7 @@ vi.mock("#nitro/virtual/public-assets", () => ({
   hasAsset: (id: string) => lookup.current!.hasAsset(id),
   resolveAsset: (id: string, encodings: string[]) => lookup.current!.resolveAsset(id, encodings),
   hasEncodedVariants: (id: string) => lookup.current!.hasEncodedVariants(id),
+  hasPublicAssets: true,
   isPublicAssetURL,
   isPublicAssetBaseURL: (id: string) => isPublicAssetURL(id),
   readAsset,

@@ -3,6 +3,8 @@ import type { PublicAsset } from "nitro/types";
 
 export const publicAssetBases: string[] = [];
 
+export const hasPublicAssets: boolean = false;
+
 export const isPublicAssetURL: (id: string) => boolean = () => false;
 
 export const isPublicAssetBaseURL: (id: string) => boolean = () => false;

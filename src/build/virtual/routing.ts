@@ -67,7 +67,7 @@ export const findWebSocketRoute = ${nitro.routing.webSocketRoutes.compileToStrin
 export const findRoutedMiddleware = ${nitro.routing.routedMiddleware.compileToString({ serialize: serializeHandlerFn, matchAll: true })};
 
 export const globalMiddleware = [
-  ${nitro.routing.globalMiddleware.map((h) => (h.lazy ? h._importHash : `h3.toEventHandler(${h._importHash})`)).join(",")}
+  ${nitro.routing.globalMiddleware.map((h) => (h.lazy ? h._importHash : `${h._importHash} && h3.toEventHandler(${h._importHash})`)).join(",")}
 ].filter(Boolean);
   `;
     },

@@ -6,6 +6,7 @@ import {
   getAsset,
   hasAsset,
   hasEncodedVariants,
+  hasPublicAssets,
   isPublicAssetBaseURL,
   isPublicAssetURL,
   readAsset,
@@ -29,110 +30,112 @@ type CachedAsset = PublicAsset & { _lastModified?: string };
 // Range units are case-insensitive (RFC 9110 14.1)
 const RANGE_RE = /^bytes=(\d*)-(\d*)$/i;
 
-export default defineHandler((event) => {
-  if (event.req.method && !METHODS.has(event.req.method as HTTPMethod)) {
-    return;
-  }
+export default (hasPublicAssets
+  ? defineHandler((event) => {
+      if (event.req.method && !METHODS.has(event.req.method as HTTPMethod)) {
+        return;
+      }
 
-  const path = withLeadingSlash(withoutTrailingSlash(event.url.pathname));
-  let id = path.includes("%") ? decodePath(path) : path;
+      const path = withLeadingSlash(withoutTrailingSlash(event.url.pathname));
+      let id = path.includes("%") ? decodePath(path) : path;
 
-  // Most requests are not for public assets: skip the encoding negotiation for them
-  if (!hasAsset(id) && !isPublicAssetBaseURL(id)) {
-    return;
-  }
+      // Most requests are not for public assets: skip the encoding negotiation for them
+      if (!hasAsset(id) && !isPublicAssetBaseURL(id)) {
+        return;
+      }
 
-  const encodings = getEncodings(event.req.headers.get("accept-encoding") || "");
-  const assetId = resolveAsset(id, encodings);
-  const asset = assetId ? getAsset(assetId) : undefined;
+      const encodings = getEncodings(event.req.headers.get("accept-encoding") || "");
+      const assetId = resolveAsset(id, encodings);
+      const asset = assetId ? getAsset(assetId) : undefined;
 
-  // The selection depends on `Accept-Encoding` whenever compressed files exist (RFC 9110 12.5.5)
-  const vary = hasEncodedVariants(id);
-  if (vary) {
-    event.res.headers.append("Vary", "Accept-Encoding");
-    event.res.errHeaders.append("Vary", "Accept-Encoding");
-  }
+      // The selection depends on `Accept-Encoding` whenever compressed files exist (RFC 9110 12.5.5)
+      const vary = hasEncodedVariants(id);
+      if (vary) {
+        event.res.headers.append("Vary", "Accept-Encoding");
+        event.res.errHeaders.append("Vary", "Accept-Encoding");
+      }
 
-  if (!asset) {
-    if (isPublicAssetURL(id)) {
-      throw new HTTPError({ status: 404, headers: noCacheHeaders });
-    }
-    return;
-  }
-  id = assetId!;
+      if (!asset) {
+        if (isPublicAssetURL(id)) {
+          throw new HTTPError({ status: 404, headers: noCacheHeaders });
+        }
+        return;
+      }
+      id = assetId!;
 
-  if (asset.etag && !event.res.headers.has("ETag")) {
-    event.res.headers.set("ETag", asset.etag);
-  }
+      if (asset.etag && !event.res.headers.has("ETag")) {
+        event.res.headers.set("ETag", asset.etag);
+      }
 
-  if (asset.mtime && !event.res.headers.has("Last-Modified")) {
-    event.res.headers.set(
-      "Last-Modified",
-      ((asset as CachedAsset)._lastModified ??= new Date(asset.mtime).toUTCString())
-    );
-  }
+      if (asset.mtime && !event.res.headers.has("Last-Modified")) {
+        event.res.headers.set(
+          "Last-Modified",
+          ((asset as CachedAsset)._lastModified ??= new Date(asset.mtime).toUTCString())
+        );
+      }
 
-  const precondition = evaluatePreconditions(event.req.headers, asset);
-  if (precondition === 412) {
-    throw new HTTPError({ status: 412, headers: noCacheHeaders });
-  }
-  if (precondition === 304) {
-    event.res.status = 304;
-    event.res.statusText = "Not Modified";
-    return "";
-  }
+      const precondition = evaluatePreconditions(event.req.headers, asset);
+      if (precondition === 412) {
+        throw new HTTPError({ status: 412, headers: noCacheHeaders });
+      }
+      if (precondition === 304) {
+        event.res.status = 304;
+        event.res.statusText = "Not Modified";
+        return "";
+      }
 
-  if (asset.type) {
-    event.res.headers.set("Content-Type", asset.type);
-  }
+      if (asset.type) {
+        event.res.headers.set("Content-Type", asset.type);
+      }
 
-  if (asset.encoding && !event.res.headers.has("Content-Encoding")) {
-    event.res.headers.set("Content-Encoding", asset.encoding);
-  }
+      if (asset.encoding && !event.res.headers.has("Content-Encoding")) {
+        event.res.headers.set("Content-Encoding", asset.encoding);
+      }
 
-  let range: ByteRange | "unsatisfiable" | undefined;
-  if (!asset.encoding && asset.size > 0) {
-    event.res.headers.set("Accept-Ranges", "bytes");
-    // `If-Range` needs a strong validator match (RFC 9110 13.1.5)
-    const ifRange = event.req.headers.get("if-range");
-    if (
-      event.req.method === "GET" &&
-      (!ifRange || (ifRange === asset.etag && !ifRange.startsWith("W/")))
-    ) {
-      range = parseRange(event.req.headers.get("range") || "", asset.size);
-    }
-  }
+      let range: ByteRange | "unsatisfiable" | undefined;
+      if (!asset.encoding && asset.size > 0) {
+        event.res.headers.set("Accept-Ranges", "bytes");
+        // `If-Range` needs a strong validator match (RFC 9110 13.1.5)
+        const ifRange = event.req.headers.get("if-range");
+        if (
+          event.req.method === "GET" &&
+          (!ifRange || (ifRange === asset.etag && !ifRange.startsWith("W/")))
+        ) {
+          range = parseRange(event.req.headers.get("range") || "", asset.size);
+        }
+      }
 
-  if (range === "unsatisfiable") {
-    throw new HTTPError({
-      status: 416,
-      headers: { ...noCacheHeaders, "Content-Range": `bytes */${asset.size}` },
-    });
-  }
+      if (range === "unsatisfiable") {
+        throw new HTTPError({
+          status: 416,
+          headers: { ...noCacheHeaders, "Content-Range": `bytes */${asset.size}` },
+        });
+      }
 
-  if (asset.size > 0 && !event.res.headers.has("Content-Length")) {
-    event.res.headers.set("Content-Length", asset.size.toString());
-  }
+      if (asset.size > 0 && !event.res.headers.has("Content-Length")) {
+        event.res.headers.set("Content-Length", asset.size.toString());
+      }
 
-  const toBody = (data: unknown) => {
-    assertAssetData(data);
-    if (!range) {
-      return data;
-    }
-    const length = range.end - range.start + 1;
-    event.res.status = 206;
-    event.res.headers.set("Content-Range", `bytes ${range.start}-${range.end}/${asset.size}`);
-    event.res.headers.set("Content-Length", length.toString());
-    // Readers return either the requested range (node stream) or the full asset bytes (inline)
-    return data instanceof Uint8Array && data.byteLength > length
-      ? data.subarray(range.start, range.end + 1)
-      : data;
-  };
-  const data = range ? readAsset(id, range) : readAsset(id);
-  return typeof (data as { then?: unknown })?.then === "function"
-    ? (data as Promise<unknown>).then(toBody)
-    : toBody(data);
-}) as EventHandler;
+      const toBody = (data: unknown) => {
+        assertAssetData(data);
+        if (!range) {
+          return data;
+        }
+        const length = range.end - range.start + 1;
+        event.res.status = 206;
+        event.res.headers.set("Content-Range", `bytes ${range.start}-${range.end}/${asset.size}`);
+        event.res.headers.set("Content-Length", length.toString());
+        // Readers return either the requested range (node stream) or the full asset bytes (inline)
+        return data instanceof Uint8Array && data.byteLength > length
+          ? data.subarray(range.start, range.end + 1)
+          : data;
+      };
+      const data = range ? readAsset(id, range) : readAsset(id);
+      return typeof (data as { then?: unknown })?.then === "function"
+        ? (data as Promise<unknown>).then(toBody)
+        : toBody(data);
+    })
+  : undefined) as EventHandler;
 
 // Readers resolve with `null`/`undefined` when the manifest entry has no data
 // backing it (file removed after build, missing inline payload).
