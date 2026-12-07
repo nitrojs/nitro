@@ -7,7 +7,9 @@ import { withBase } from "ufo";
 import { createDevServer, type NitroDevServer } from "../../dev/server.ts";
 import { hasEmittedAssets } from "../rspack/dev.ts";
 import { useNitro } from "./_context.ts";
-import { isAssetRequest, isExplicitRoute, isPageRequest, type DevApp } from "./_dev-routing.ts";
+import type { NitroDevApp } from "../../dev/app.ts";
+import { matchNitroRoute } from "../../routing.ts";
+import { isAssetRequest, isPageRequest } from "./_dev-routing.ts";
 
 type Next = (error?: unknown) => void;
 
@@ -36,13 +38,16 @@ export function setupDevServer(api: RsbuildPluginAPI, ctx: NitroRsbuildContext) 
 
   api.onBeforeStartDevServer(({ server }) => {
     const nitro = useNitro(ctx);
-    const devServer = createDevServer(nitro) as NitroDevServer & DevApp;
+    const devServer = createDevServer(nitro) as NitroDevServer & Pick<NitroDevApp, "hasRoute">;
+    // `nitro.routing.hasRoute`: dev app routes too (explicit routes are handled before Rsbuild)
+    nitro._devHasRoute = (method, url) =>
+      matchNitroRoute(nitro, method, url).explicit || devServer.hasRoute(method, url);
     const handle = createNodeHandler(nitro, devServer);
 
     // The SSR renderer renders pages instead of the client HTML (served by Rsbuild otherwise)
     const ssr = !!(nitro.options.renderer?.handler || nitro.options.renderer?.template);
     server.middlewares.use((req: NitroDevRequest, res, next) => {
-      if (isExplicitRoute(nitro, devServer, req) || (ssr && isPageRequest(req))) {
+      if (nitro.routing.hasRoute(req.method || "GET", req.url!) || (ssr && isPageRequest(req))) {
         return handle(req, res, next);
       }
       // An asset load that Rsbuild cannot serve must not be answered with a page by a catch-all

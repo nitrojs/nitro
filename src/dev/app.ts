@@ -4,7 +4,7 @@ import type { Hooks } from "crossws";
 import type { IncomingMessage } from "node:http";
 import type { Socket } from "node:net";
 import { H3, toEventHandler, serveStatic, HTTPError } from "h3";
-import { joinURL, withoutBase } from "ufo";
+import { joinURL, withBase, withoutBase } from "ufo";
 import { addRoute, createRouter, findRoute } from "rou3";
 import mime from "mime";
 import { join, resolve, extname } from "pathe";
@@ -148,11 +148,13 @@ export class NitroDevApp {
   }
 
   /**
-   * Whether `path` (including the Nitro `baseURL`) matches an explicit dev app route: a dev handler
-   * route, a dev proxy, or a public asset dir without fallthrough. Root catch-alls are excluded.
+   * Whether a request `url` (with or without the Nitro `baseURL`) matches an explicit dev app
+   * route: a dev handler route, a dev proxy, or a public asset dir without fallthrough. Root
+   * catch-alls are excluded. `HEAD` falls back to `GET` routes.
    */
-  hasRoute(method: string, path: string): boolean {
+  hasRoute(method: string, url: string): boolean {
     method = method.toUpperCase();
+    const path = new URL(withBase(url, this.nitro.options.baseURL), "http://localhost").pathname;
     return !!(
       findRoute(this.#routes, method, path) ||
       (method === "HEAD" && findRoute(this.#routes, "GET", path))

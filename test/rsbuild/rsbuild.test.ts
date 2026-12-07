@@ -1,7 +1,7 @@
 import { fileURLToPath } from "node:url";
 import { createRsbuild, type RsbuildConfig, type RsbuildPlugin } from "@rsbuild/core";
 import { describe, expect, test } from "vitest";
-import { nitro } from "../../src/rsbuild.ts";
+import { nitro, type NitroRsbuildPluginAPI } from "../../src/rsbuild.ts";
 import { type FixtureContext, htmlHeaders, setupFixture } from "./_utils.ts";
 
 describe.each(["dev", "prod"] as const)("rsbuild (%s)", (mode) => {
@@ -71,6 +71,7 @@ describe.each(["dev", "prod"] as const)("rsbuild (%s)", (mode) => {
   });
 
   describe("ssr", () => {
+    let nitroAPI: NitroRsbuildPluginAPI | undefined;
     const ctx = setupFixture("ssr-fixture", mode, {
       source: { entry: { index: "./src/entry-client.js" } },
       html: { template: "./index.html" },
@@ -81,12 +82,27 @@ describe.each(["dev", "prod"] as const)("rsbuild (%s)", (mode) => {
           services: { api: { entry: "./src/api-entry.js" } },
           ...testConfig,
         }),
+        {
+          name: "use-nitro",
+          setup(api) {
+            nitroAPI = api.useExposed("nitro");
+          },
+        },
       ],
     });
 
     test("serves nitro routes", async () => {
       const res = await ctx.fetch("/api/hello");
       expect(await res.json()).toEqual({ api: "hello" });
+    });
+
+    test("exposes `nitro` with `routing.hasRoute`", () => {
+      const { hasRoute } = nitroAPI!.nitro!.routing;
+      expect(hasRoute("GET", "/api/hello")).toBe(true);
+      expect(hasRoute("GET", "/")).toBe(false);
+      expect(hasRoute("GET", "/about")).toBe(false);
+      // Dev app route
+      expect(hasRoute("GET", "/_nitro/dev/reload")).toBe(mode === "dev");
     });
 
     test("fetches services of the `services` option", async () => {
