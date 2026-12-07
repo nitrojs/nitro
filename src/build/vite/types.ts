@@ -32,20 +32,14 @@ export interface NitroPluginConfig extends NitroConfig {
  * `config.plugins.find((p) => p.name === "nitro")?.api`.
  */
 export interface NitroVitePluginAPI {
-  /** The Nitro instance, available once the Vite `config` hook of Nitro has run. */
-  readonly nitro: Nitro | undefined;
-
   /**
-   * Whether Nitro serves a request in dev with an explicit route: a Nitro route other than a root
-   * catch-all (such as the SSR renderer), a dev handler, a dev proxy or a public asset dir without
-   * fallthrough. `HEAD` falls back to `GET` routes. Vite paths (`/@vite/`, `/@fs/`, `/@id/`) and
-   * URLs handled by a middleware mounted on a route of the Vite dev server never match. Always
-   * `false` outside of the dev server.
+   * The Nitro instance, available once the Vite `config` hook of Nitro has run.
    *
-   * @param method Method to match, e.g. `access-control-request-method` of a preflight request.
-   * @param url Request URL as received by the Vite dev server, including the Vite `base`.
+   * In development, `nitro.routing.hasRoute(method, url)` also matches dev handlers, dev proxies
+   * and public asset dirs without fallthrough, and never matches what the Vite dev server serves
+   * itself (`/@vite/`, `/@fs/` and `/@id/` paths, middleware mounted on a route).
    */
-  hasRoute(method: string, url: string): boolean;
+  readonly nitro: Nitro | undefined;
 }
 
 export interface NitroPluginContext {

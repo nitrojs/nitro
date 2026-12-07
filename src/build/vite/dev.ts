@@ -178,6 +178,10 @@ export async function configureViteDevServer(ctx: NitroPluginContext, server: Vi
   const reloadSignal = new DevReloadSignal();
   ctx.devApp!.reloadSignal = reloadSignal;
 
+  // `nitro.routing.hasRoute`: dev app routes too, never what Vite serves itself
+  nitro._devHasRoute = (method, url) =>
+    !isViteRoute(server, url) && !!ctx.devApp!.matchRoute(method, url).explicit;
+
   // Page template, compiled into the renderer template module
   const pageTemplate = setupDevPageTemplate(ctx, server, nitroEnv);
 

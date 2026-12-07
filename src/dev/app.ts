@@ -1,4 +1,5 @@
 import type { CompressOptions, Nitro, NitroEventHandler } from "nitro/types";
+import { matchNitroRoute } from "../routing.ts";
 import type { H3Event, HTTPHandler } from "h3";
 import type { Hooks } from "crossws";
 import type { IncomingMessage } from "node:http";
@@ -171,21 +172,12 @@ export class NitroDevApp {
    * dev app routes. `HEAD` falls back to `GET` routes.
    */
   matchRoute(method: string, url: string): DevRouteMatch {
-    method = method.toUpperCase();
-    const pathname = new URL(withBase(url, this.nitro.options.baseURL), "http://localhost")
-      .pathname;
-    let match = this.nitro.routing.routes.match(method, pathname);
-    // A `GET` route with `head: false` does not match `HEAD`, but the request is still Nitro's (`405`)
-    if (method === "HEAD" && !(match && !Array.isArray(match) && match.method)) {
-      match = this.nitro.routing.routes.match("GET", pathname);
-    }
-    const handlers = match ? (Array.isArray(match) ? match : [match]) : [];
-    // `nitro.routing.routes` always includes the SSR catch-all `/**` in SSR apps. A root-level user
-    // catch-all (`routes/[...].ts` -> `/**`, `routes/[...slug].ts` -> `/:slug(.*)`) is as
-    // authoritative, so both forms are not explicit; prefixed splat routes (`/api/photos/**`) are.
-    if (handlers.some((h) => h?.route && !isCatchAllRoute(h.route))) {
+    const { handlers, explicit } = matchNitroRoute(this.nitro, method, url);
+    if (explicit) {
       return { handlers, explicit: "route" };
     }
+    const pathname = new URL(withBase(url, this.nitro.options.baseURL), "http://localhost")
+      .pathname;
     if (this.hasRoute(method, pathname)) {
       return { handlers, explicit: "dev" };
     }
@@ -228,10 +220,6 @@ export class NitroDevApp {
   #findWSProxy(path: string): DevProxy | undefined {
     return this.#wsProxies && findRoute(this.#wsProxies, "", path)?.data;
   }
-}
-
-function isCatchAllRoute(route: string) {
-  return route === "/**" || route.startsWith("/**:") || /^\/:\w+\(\.\*\)$/.test(route);
 }
 
 // TODO: upstream to h3/node
