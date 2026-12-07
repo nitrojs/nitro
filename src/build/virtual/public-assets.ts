@@ -1,5 +1,5 @@
 import { promises as fsp } from "node:fs";
-import createEtag from "etag";
+import { etag as createEtag } from "etag";
 import { glob } from "tinyglobby";
 import mime from "mime";
 import type { Nitro } from "nitro/types";
@@ -84,7 +84,13 @@ export default function publicAssets(nitro: Nitro) {
               type: getPrerenderMeta(nitro)[assetId]?.contentType || mimeType,
               encoding,
               etag,
-              mtime: stat.mtime.toJSON(),
+              mtime:
+                nitro.options.assetsMtime === false
+                  ? ""
+                  : (nitro.options.assetsMtime instanceof Date
+                      ? nitro.options.assetsMtime
+                      : stat.mtime
+                    ).toJSON(),
               size: stat.size,
               path: relative(nitro.options.output.serverDir, fullPath),
               data:

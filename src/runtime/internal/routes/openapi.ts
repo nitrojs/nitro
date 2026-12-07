@@ -1,4 +1,4 @@
-import { defineHandler, getRequestURL } from "h3";
+import { defineHandler } from "h3";
 import type { EventHandler, HTTPMethod } from "h3";
 import type {
   Extensible,
@@ -18,7 +18,7 @@ export default defineHandler((event) => {
   const runtimeConfig = useRuntimeConfig();
 
   const base = runtimeConfig.app?.baseURL;
-  const url = joinURL(getRequestURL(event).origin, base);
+  const url = joinURL(new URL(event.req.url).origin, base);
 
   const meta = {
     title: "Nitro Server Routes",
@@ -44,7 +44,7 @@ export default defineHandler((event) => {
     servers: [
       {
         url,
-        description: "Local Development Server",
+        ...(import.meta.dev ? { description: "Local Development Server" } : {}),
         variables: {},
       },
     ],
@@ -100,8 +100,7 @@ function normalizeRoute(_route: string) {
 
   let anonymousCtr = 0;
   const route = _route
-    .replace(/:(\w+)\(\.\*\)/g, (_, name) => `{${name}}`)
-    .replace(/:(\w+)/g, (_, name) => `{${name}}`)
+    .replace(/\\.|:(\w+)(?:\(\.\*\))?/g, (m, name) => (name ? `{${name}}` : m))
     .replace(/\/(\*)\//g, () => `/{param${++anonymousCtr}}/`)
     .replace(/\*\*{/, "{")
     .replace(/\/(\*\*)$/g, () => `/{*param${++anonymousCtr}}`);
@@ -120,7 +119,7 @@ function normalizeRoute(_route: string) {
   }
 
   return {
-    route,
+    route: route.replace(/\\(.)/g, (_, c) => (c === "{" ? "%7B" : c === "}" ? "%7D" : c)),
     parameters,
   };
 }
