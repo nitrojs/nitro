@@ -15,12 +15,8 @@ import {
 const METHODS = new Set(["HEAD", "GET"] as HTTPMethod[]);
 
 // Must match `_exts` of the `#nitro/virtual/public-assets` template: others are never served.
-// Ordered by server preference on equal client weights.
-const Encodings = [
-  ["br", ".br"],
-  ["gzip", ".gz"],
-  ["zstd", ".zst"],
-] as const;
+// Ordered by our own preference on equal client weights.
+const Encodings = { br: ".br", gzip: ".gz", zstd: ".zst", identity: "" } as const;
 
 // Clients send only a few distinct `Accept-Encoding` values
 const encodingsCache = new Map<string, readonly string[]>();
@@ -212,55 +208,27 @@ function getEncodings(header: string): readonly string[] {
 }
 
 function parseAcceptEncoding(header: string): string[] {
-  if (!header) {
-    return [""];
-  }
-
   const weights = new Map<string, number>();
   for (const entry of header.split(",")) {
-    const [rawName, ...parameters] = entry.split(";");
-    const name = rawName.trim().toLowerCase();
-    if (!name) {
-      continue;
-    }
+    const [name, ...parameters] = entry.split(";");
     const quality = parameters
       .map((parameter) => parameter.trim().split("="))
       .find(([key]) => key.trim().toLowerCase() === "q")?.[1];
-    const parsed = quality === undefined ? 1 : Number.parseFloat(quality);
+    const weight = quality === undefined ? 1 : Number.parseFloat(quality);
+    const token = name.trim().toLowerCase();
     // An unparsable weight is an invalid parameter, not a rejection
-    const weight = Number.isNaN(parsed) ? 1 : parsed;
-    const prev = weights.get(name);
-    if (prev === undefined || weight > prev) {
-      weights.set(name, weight);
-    }
+    weights.set(token, Math.max(weights.get(token) ?? 0, Number.isNaN(weight) ? 1 : weight));
   }
-
-  const wildcard = weights.get("*");
-  const candidates: { ext: string; weight: number; order: number }[] = [];
-
-  for (let i = 0; i < Encodings.length; i++) {
-    const [name, ext] = Encodings[i];
-    const weight = weights.get(name) ?? wildcard ?? 0;
-    if (weight > 0) {
-      candidates.push({ ext, weight, order: i });
-    }
-  }
-
-  const identityWeight = weights.get("identity") ?? wildcard;
-  if (identityWeight !== undefined && identityWeight > 0) {
-    candidates.push({ ext: "", weight: identityWeight, order: Encodings.length });
-  }
-
-  // Highest client weight wins, then our own preference (compressed before identity)
-  candidates.sort((a, b) => b.weight - a.weight || a.order - b.order);
-  const result = candidates.map((entry) => entry.ext);
-
-  // A rejected identity stays the last resort: the asset is served rather than a 406 (RFC 9110 12.5.3)
-  if (!result.includes("")) {
-    result.push("");
-  }
-
-  return result;
+  const encodings = Object.entries(Encodings)
+    // Unlisted encodings take the weight of `*` (RFC 9110 12.5.3)
+    .map(([name, ext]) => ({ ext, weight: weights.get(name) ?? weights.get("*") ?? 0 }))
+    // `q=0` means "not acceptable" (RFC 9110 12.4.2)
+    .filter((entry) => entry.weight > 0)
+    // Highest client weight wins, then our own preference (the sort is stable)
+    .sort((a, b) => b.weight - a.weight)
+    .map((entry) => entry.ext);
+  // The identity stays the last resort: a rejected one is served rather than a 406 (RFC 9110 12.5.3)
+  return encodings.includes("") ? encodings : [...encodings, ""];
 }
 
 type ByteRange = { start: number; end: number };
