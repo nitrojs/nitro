@@ -186,6 +186,7 @@ describe("dev error: loadStackTrace", () => {
 
   it.each([
     ["relative", "../#nitro/virtual/app", () => join(dir, "#nitro/virtual/app")],
+    ["windows-drive", "C:\\app\\src.ts", () => "C:\\app\\src.ts"],
     ["virtual-scheme", "virtual:#nitro/virtual/app", () => "virtual:#nitro/virtual/app"],
     [
       "https-scheme",
