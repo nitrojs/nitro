@@ -310,7 +310,7 @@ function nitroMain(ctx: NitroPluginContext): VitePlugin {
             useNitro(ctx).options.devServer?.port ||
             3000,
           // #3673, disable Vite's `cors` by default as Nitro handles all requests
-          cors: false,
+          ...(userConfig.server?.cors === undefined && { cors: false }),
         },
       };
     },
