@@ -68,6 +68,7 @@ class DevServer extends NitroDevApp implements NitroDevServer, RunnerRPCHooks {
   constructor(nitro: Nitro) {
     super(nitro, async (event) => {
       const req = event.req as Request;
+      let waitedRunner: EnvRunner | undefined;
       while (true) {
         if (this.#building) {
           await this.#waitForBuild();
@@ -83,10 +84,24 @@ class DevServer extends NitroDevApp implements NitroDevServer, RunnerRPCHooks {
         if (response.status === 503) {
           // A reload (e.g. a rebuild) closed the worker before it booted, so the app did not handle
           // the request (the next worker may already be ready), while a booted worker's 503 is the app's
-          const replaced = runner !== this.#runner && !this.#bootedRunners.has(runner!);
-          if (replaced && !req.bodyUsed && !req.signal?.aborted) {
+          const retryable =
+            !this.#bootedRunners.has(runner!) && !req.bodyUsed && !req.signal?.aborted;
+          if (retryable && runner !== this.#runner) {
             await response.body?.cancel().catch(() => {});
             continue;
+          }
+          // The worker is still booting after the runner gave up waiting for its address (e.g. a slow miniflare start)
+          if (retryable && runner && !runner.closed && waitedRunner !== runner) {
+            waitedRunner = runner;
+            await response.body?.cancel().catch(() => {});
+            const ready = await this.#waitForBuild().then(
+              () => true,
+              () => false
+            );
+            if (ready) {
+              continue;
+            }
+            return this.#generateError();
           }
           if (!this.#manager.ready) {
             await response.body?.cancel().catch(() => {});

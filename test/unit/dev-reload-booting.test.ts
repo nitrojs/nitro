@@ -50,6 +50,24 @@ describe("dev server reload of a booting worker", () => {
     }
   );
 
+  it("waits for a worker still booting after its own address wait", async () => {
+    runners.length = 0;
+    const { nitro, devServer } = createServer();
+    await nitro.hooks.callHook("dev:reload");
+    const res = devServer.fetch(new Request("http://localhost/"));
+    await vi.waitFor(() => expect(runners[0]?.fetches).toBe(1));
+
+    runners[0]!.giveUp();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    runners[0]!.boot();
+
+    const response = await res;
+    expect(response.status).toBe(200);
+    expect(await response.text()).toBe("runner 0");
+    expect(runners).toHaveLength(1);
+    await devServer.close();
+  });
+
   it("keeps a 503 of the app when a reload drains its ready worker", async () => {
     runners.length = 0;
     const { nitro, devServer } = createServer({ drain: true });
@@ -140,6 +158,12 @@ class BootingRunner {
 
   poll() {
     this.#boot();
+  }
+
+  /** Answers the pending requests with a 503 while still booting, like an exhausted address wait. */
+  giveUp() {
+    this.#boot();
+    this.#booted = new Promise<void>((resolve) => (this.#boot = resolve));
   }
 
   boot() {
