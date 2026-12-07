@@ -9,6 +9,7 @@ import { addClientAssetsDir } from "../assets.ts";
 import { compressPublicAssets } from "../../utils/compress.ts";
 import { existsSync } from "node:fs";
 import { writeBuildInfo } from "../info.ts";
+import { logBuildHints } from "../prod.ts";
 import { readFile, rm } from "node:fs/promises";
 import { isTest, isCI } from "std-env";
 import { readBuiltServiceEntry } from "./services.ts";
@@ -133,10 +134,5 @@ export async function buildEnvironments(ctx: NitroPluginContext, builder: ViteBu
 
   // Show deploy and preview commands
   if (!isTest && !isCI && nitro.options.logLevel > 2) console.log();
-  const previewCommand = nitro.options.framework.previewCommand || "npx vite preview";
-  nitro.logger.success(`You can preview this build using \`${previewCommand}\``);
-  if (nitro.options.commands.deploy) {
-    const deployCommand = nitro.options.framework.deployCommand || "npx nitro deploy --prebuilt";
-    nitro.logger.success(`You can deploy this build using \`${deployCommand}\``);
-  }
+  logBuildHints(nitro, { defaultPreviewCommand: "npx vite preview" });
 }

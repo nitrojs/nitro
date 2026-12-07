@@ -2,10 +2,8 @@ import type { Nitro } from "nitro/types";
 import type { Configuration, Stats } from "@rspack/core";
 import { formatCompatibilityDate } from "compatx";
 
-import { relative } from "pathe";
 import { scanHandlers } from "../../scan.ts";
-import { generateFSTree } from "../../utils/fs-tree.ts";
-import { writeBuildInfo } from "../info.ts";
+import { finishProductionBuild } from "../prod.ts";
 import { compressPublicAssets } from "../../utils/compress.ts";
 
 export async function buildProduction(
@@ -65,34 +63,8 @@ export async function afterServerBuild(nitro: Nitro, opts: { stats?: Stats; star
   const output = entryFileName
     ? { output: [{ type: "chunk", isEntry: true, fileName: entryFileName }] }
     : undefined;
-  await writeBuildInfo(nitro, output as Parameters<typeof writeBuildInfo>[1]);
-
-  if (!nitro.options.static) {
-    if (nitro.options.logging.buildSuccess) {
-      nitro.logger.success(`Server built in ${Date.now() - opts.startTime}ms`);
-    }
-    if (nitro.options.logLevel > 1) {
-      process.stdout.write(
-        (await generateFSTree(nitro.options.output.serverDir, {
-          compressedSizes: nitro.options.logging.compressedSizes,
-        })) || ""
-      );
-    }
-  }
-
-  await nitro.hooks.callHook("compiled", nitro);
-
-  // Show deploy and preview hints
-  const rOutput = relative(process.cwd(), nitro.options.output.dir);
-  const rewriteRelativePaths = (input: string) => {
-    return input.replace(/([\s:])\.\/(\S*)/g, `$1${rOutput}/$2`);
-  };
-  const previewCommand = nitro.options.framework.previewCommand || "npx nitro preview";
-  nitro.logger.success(`You can preview this build using \`${previewCommand}\``);
-  if (nitro.options.commands.deploy) {
-    const deployCommand = nitro.options.framework.deployCommand || "npx nitro deploy --prebuilt";
-    nitro.logger.success(
-      rewriteRelativePaths(`You can deploy this build using \`${deployCommand}\``)
-    );
-  }
+  await finishProductionBuild(nitro, {
+    startTime: opts.startTime,
+    output: output as Parameters<typeof finishProductionBuild>[1]["output"],
+  });
 }
