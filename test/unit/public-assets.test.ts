@@ -338,6 +338,40 @@ describe("virtual/public-assets lookup", () => {
     expect(devLookup.isPublicAssetURL("/docs")).toBe(true);
     expect(devLookup.getAsset("/asset.txt")?.path).toBe("/app/public/asset.txt");
   });
+
+  it("ignores non-file entries when checking dev assets on disk", () => {
+    const dirs = new Set(["/app/public/docs"]);
+    const files = new Set(["/app/public/docs/index.html"]);
+    const devLookup = loadPublicAssets(
+      {
+        "/docs": { path: "/app/public/docs" },
+        "/docs/index.html": { path: "/app/public/docs/index.html" },
+      },
+      {
+        dev: true,
+        existsSync: (path) => dirs.has(path) || files.has(path),
+        statSync: (path) => {
+          if (dirs.has(path)) {
+            return { isFile: () => false };
+          }
+          if (files.has(path)) {
+            return { isFile: () => true };
+          }
+          throw Object.assign(new Error(`ENOENT: ${path}`), { code: "ENOENT" });
+        },
+      }
+    );
+
+    expect(devLookup.getAsset("/docs")).toBeUndefined();
+    expect(devLookup.resolveAsset("/docs", [""])).toBe("/docs/index.html");
+    expect(devLookup.hasAsset("/docs")).toBe(true);
+    expect(devLookup.isPublicAssetURL("/docs")).toBe(true);
+
+    files.delete("/app/public/docs/index.html");
+    expect(devLookup.resolveAsset("/docs", [""])).toBeUndefined();
+    expect(devLookup.hasAsset("/docs")).toBe(false);
+    expect(devLookup.isPublicAssetURL("/docs")).toBe(false);
+  });
 });
 
 describe("public assets manifest", () => {

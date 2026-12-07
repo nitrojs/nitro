@@ -203,6 +203,67 @@ describe(`dev deleted public asset (${builder})`, () => {
     },
     60_000
   );
+
+  it.skipIf(builder === "rspack" && isWindows)(
+    "serves directory index after a public file is replaced by a directory and route rebuilds",
+    async () => {
+      const rootDir = mkdtempSync(join(tmpdir(), "nitro-dev-public-dir-replace-"));
+      tmpDirs.push(rootDir);
+      writeFiles(rootDir, {
+        "package.json": JSON.stringify({ type: "module" }),
+        "public/docs": "docs-file",
+        "routes/internal.ts": publicAssetCase.files["routes/internal.ts"],
+      });
+
+      const nitro = await createNitro({
+        rootDir,
+        serverDir: ".",
+        builder,
+        dev: true,
+        compatibilityDate: "latest",
+        logLevel: 0,
+      });
+      const server = await createDevServer(nitro).listen({ port: 0 });
+      const fetchPath: Fetch = (path) => fetch(new URL(path, server.url));
+      let onReload: (() => void) | undefined;
+      nitro.hooks.hook("dev:reload", () => onReload?.());
+      const nextReload = () =>
+        new Promise<void>((resolve, reject) => {
+          const timer = setTimeout(() => reject(new Error("reload timed out")), 15_000);
+          onReload = () => {
+            clearTimeout(timer);
+            resolve();
+          };
+        });
+      try {
+        let reloaded = nextReload();
+        await prepare(nitro);
+        await build(nitro);
+        await reloaded;
+        expect(await (await fetchPath("/docs")).text()).toBe("docs-file");
+        expect(await (await fetchPath("/internal?path=/docs")).text()).toBe("docs-file");
+
+        rmSync(join(rootDir, "public/docs"));
+        reloaded = nextReload();
+        writeFiles(rootDir, {
+          "public/docs/index.html": "docs-index",
+          "routes/rebuild.ts": `export default () => "rebuilt";`,
+        });
+        await reloaded;
+        expect(await (await fetchPath("/rebuild")).text()).toBe("rebuilt");
+        const directRes = await fetchPath("/docs");
+        expect(directRes.status).toBe(200);
+        expect(await directRes.text()).toBe("docs-index");
+        const internalRes = await fetchPath("/internal?path=/docs");
+        expect(internalRes.status).toBe(200);
+        expect(await internalRes.text()).toBe("docs-index");
+      } finally {
+        await server.close();
+        await nitro.close();
+      }
+    },
+    60_000
+  );
 });
 
 async function runCase(c: ScanDirCase, opts: { watchCwd?: boolean } = {}) {

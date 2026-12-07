@@ -148,7 +148,7 @@ export default function publicAssets(nitro: Nitro) {
         // In dev, public files are served live from disk, so check their presence dynamically
         const checkDisk = Boolean(nitro.options.dev && handlerName === "node");
 
-        return /* js */ `${checkDisk ? "\nimport { existsSync } from 'node:fs'" : ""}
+        return /* js */ `${checkDisk ? "\nimport { statSync } from 'node:fs'" : ""}
 import assets from '#nitro/virtual/public-assets-data'
 export { readAsset } from "${readAssetImport}"
 export const publicAssetBases = ${JSON.stringify(publicAssetBases)}
@@ -157,7 +157,8 @@ ${
     ? `
 function _hasFile (assetId) {
   const asset = assets[assetId]
-  return !!asset && existsSync(asset.path)
+  if (!asset) { return false }
+  try { return statSync(asset.path).isFile() } catch { return false }
 }
 `
     : ""

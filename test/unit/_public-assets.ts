@@ -17,10 +17,17 @@ export function loadPublicAssets(
     dev = false,
     publicAssets: dirs = [],
     existsSync = () => true,
+    statSync = (path: string) => {
+      if (!existsSync(path)) {
+        throw Object.assign(new Error(`ENOENT: ${path}`), { code: "ENOENT" });
+      }
+      return { isFile: () => true };
+    },
   }: {
     dev?: boolean;
     publicAssets?: { baseURL: string }[];
     existsSync?: (path: string) => boolean;
+    statSync?: (path: string) => { isFile: () => boolean };
   } = {}
 ): PublicAssetsLookup {
   const nitro = {
@@ -34,6 +41,7 @@ export function loadPublicAssets(
   return new Function(
     "assets",
     "existsSync",
+    "statSync",
     `${body}\nreturn { getAsset, hasAsset, resolveAsset, hasEncodedVariants, isPublicAssetURL, isPublicAssetBaseURL };`
-  )(assets, existsSync);
+  )(assets, existsSync, statSync);
 }
