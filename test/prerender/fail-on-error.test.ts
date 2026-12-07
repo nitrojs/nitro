@@ -73,9 +73,60 @@ describe("prerender failOnError", () => {
       .join("\n");
     expect(summary).toContain("/stream-error");
   }, 120_000);
+
+  it("fails the build when a route hook throws", async () => {
+    const { error, nitro, failedRoutes, logs } = await prerenderRoutes(
+      ["/", "/throws"],
+      { failOnError: true },
+      { "prerender:generate": throwFor("/throws") }
+    );
+    expect(error).toMatchObject({ message: "Exiting due to prerender errors." });
+    expect(nitro._prerenderedRoutes!.map((r) => r.route)).toEqual(["/"]);
+    expect(failedRoutes.map((r) => [r.route, r.error?.message])).toEqual([
+      ["/throws", "generate boom"],
+    ]);
+    expect(logs.join("\n")).toContain("generate boom");
+  }, 120_000);
+
+  it("reports a thrown route as failed when `failOnError` is false", async () => {
+    const { error, nitro, failedRoutes } = await prerenderRoutes(
+      ["/", "/throws"],
+      { failOnError: false },
+      { "prerender:generate": throwFor("/throws") }
+    );
+    expect(error).toBeUndefined();
+    expect(nitro._prerenderedRoutes!.map((r) => r.route)).toEqual(["/"]);
+    expect(failedRoutes.map((r) => [r.route, r.error?.message])).toEqual([
+      ["/throws", "generate boom"],
+    ]);
+  }, 120_000);
+
+  it("does not let an ignored status code hide a thrown error", async () => {
+    const { error, failedRoutes } = await prerenderRoutes(
+      ["/", "/status/404"],
+      { failOnError: true, ignoreStatusCodes: [404] },
+      { "prerender:generate": throwFor("/status/404") }
+    );
+    expect(error).toMatchObject({ message: "Exiting due to prerender errors." });
+    expect(failedRoutes.map((r) => [r.route, r.error?.message])).toEqual([
+      ["/status/404", "generate boom"],
+    ]);
+  }, 120_000);
 });
 
-async function prerenderRoutes(routes: string[], options: NitroConfig["prerender"]) {
+function throwFor(route: string) {
+  return (_route: PrerenderRoute) => {
+    if (_route.route === route) {
+      throw new Error("generate boom");
+    }
+  };
+}
+
+async function prerenderRoutes(
+  routes: string[],
+  options: NitroConfig["prerender"],
+  hooks?: NitroConfig["hooks"]
+) {
   const outDir = await mkdtemp(join(tmpdir(), "nitro-prerender-errors-"));
 
   const nitro = await createNitro({
@@ -83,6 +134,7 @@ async function prerenderRoutes(routes: string[], options: NitroConfig["prerender
     preset: "static",
     output: { dir: outDir },
     prerender: { crawlLinks: false, routes, ...options },
+    hooks,
   });
 
   const logs: string[] = [];
