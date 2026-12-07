@@ -81,7 +81,16 @@ export async function startPreview(opts: PreviewOptions): Promise<PreviewInstanc
     }
     return await runPreviewCommand({
       command: buildInfo.commands.preview,
-      rootDir: opts.rootDir,
+      cwd: opts.rootDir,
+      env: dotEnvEntries,
+    });
+  }
+
+  // Bun preset builds may resolve Bun-only code (`bun` export condition)
+  if (buildInfo.preset === "bun" && !process.versions.bun && buildInfo.commands?.preview) {
+    return await runPreviewCommand({
+      command: buildInfo.commands.preview,
+      cwd: outputDir,
       env: dotEnvEntries,
     });
   }
@@ -138,7 +147,7 @@ async function loadPreviewDotEnv(root: string): Promise<[string, string][]> {
 
 async function runPreviewCommand(opts: {
   command: string;
-  rootDir: string;
+  cwd: string;
   env: [string, string][];
 }): Promise<PreviewInstance> {
   const [arg0, ...args] = opts.command.split(" ");
@@ -151,7 +160,7 @@ async function runPreviewCommand(opts: {
   const randomPort = await getRandomPort();
   const child = spawn(arg0, [...args, "--port", String(randomPort), "--host", "localhost"], {
     stdio: "inherit",
-    cwd: opts.rootDir,
+    cwd: opts.cwd,
     env: {
       ...process.env,
       ...Object.fromEntries(opts.env ?? []),
