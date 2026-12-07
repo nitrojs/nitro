@@ -1,7 +1,7 @@
 import type { NitroRuntimeConfig } from "nitro/types";
 import { snakeCase } from "scule";
 import { runtimeConfig } from "#nitro/virtual/runtime-config";
-import { expandEnvString, isEnvExpansionEnabled } from "./env-expansion.ts";
+import { expandEnv } from "./env-expansion.ts";
 
 export function useRuntimeConfig(): NitroRuntimeConfig {
   return ((useRuntimeConfig as any)._cached ||= getRuntimeConfig());
@@ -12,7 +12,6 @@ function getRuntimeConfig() {
   applyEnv(runtimeConfig, {
     prefix: "NITRO_",
     altPrefix: runtimeConfig.nitro?.envPrefix ?? env?.NITRO_ENV_PREFIX ?? "_",
-    envExpansion: isEnvExpansionEnabled(),
   });
   return runtimeConfig;
 }
@@ -22,7 +21,6 @@ function getRuntimeConfig() {
 type EnvOptions = {
   prefix?: string;
   altPrefix?: string;
-  envExpansion?: boolean;
 };
 
 export function applyEnv(
@@ -56,9 +54,8 @@ export function applyEnv(
     } else {
       obj[key] = envValue ?? obj[key];
     }
-    // Experimental env expansion
-    if (opts.envExpansion && typeof obj[key] === "string") {
-      obj[key] = expandEnvString(obj[key]);
+    if (typeof obj[key] === "string") {
+      obj[key] = expandEnv(obj[key], `runtime config "${subKey}"`);
     }
   }
   return obj;

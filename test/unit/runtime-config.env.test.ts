@@ -5,7 +5,6 @@ const virtualRuntimeConfig = vi.hoisted(() => ({ runtimeConfig: {} as Record<str
 vi.mock("#nitro/virtual/runtime-config", () => virtualRuntimeConfig);
 
 import { applyEnv, useRuntimeConfig } from "../../src/runtime/internal/runtime-config.ts";
-import { isEnvExpansionEnabled } from "../../src/runtime/internal/env-expansion.ts";
 
 describe("env utils", () => {
   describe("applyEnv", () => {
@@ -65,74 +64,49 @@ describe("env utils", () => {
     });
   });
 
-  describe("envExpansion", () => {
-    const tests = [
-      // envExpansion is false by default
-      {
-        config: { mail: "{{MAIL_HOST}}:3366" },
-        envOptions: {},
-        env: { MAIL_HOST: "http://localhost" },
-        expected: { mail: "{{MAIL_HOST}}:3366" },
-      },
-      // Fallback to the original string
-      {
-        config: { mail: "{{MAIL_HOST}}:3366" },
-        envOptions: { envExpansion: true },
-        env: {},
-        expected: { mail: "{{MAIL_HOST}}:3366" },
-      },
-      // Base usage
-      {
-        config: { mail: "{{MAIL_HOST}}" },
-        envOptions: { envExpansion: true },
-        env: { MAIL_HOST: "http://localhost" },
-        expected: { mail: "http://localhost" },
-      },
-      // With multiple envs
-      {
-        config: { mail: "{{MAIL_SCHEME}}://{{MAIL_HOST}}:{{MAIL_PORT}}" },
-        envOptions: { envExpansion: true },
-        env: { MAIL_SCHEME: "http", MAIL_HOST: "localhost", MAIL_PORT: "3366" },
-        expected: { mail: "http://localhost:3366" },
-      },
-    ];
-    for (const test of tests) {
-      it(`Config: ${JSON.stringify(test.config)} ${JSON.stringify(
-        test.envOptions
-      )} Env: { ${Object.entries(test.env)
-        .map(([key, value]) => `${key}=${JSON.stringify(value)}`)
-        .join(" ")} }`, () => {
-        for (const key in test.env) {
-          process.env[key] = test.env[key as keyof typeof test.env];
-        }
-        expect(applyEnv(test.config, test.envOptions)).toEqual(test.expected);
-        for (const key in test.env) {
-          delete process.env[key];
-        }
-      });
-    }
-  });
-
-  describe("NITRO_ENV_EXPANSION", () => {
+  describe("env expansion", () => {
     afterEach(() => {
       vi.unstubAllEnvs();
       (useRuntimeConfig as any)._cached = undefined;
-      (isEnvExpansionEnabled as any)._cached = undefined;
     });
 
-    for (const [value, expected] of [
-      ["true", "http://localhost"],
-      ["1", "http://localhost"],
-      ["false", "{{MAIL_HOST}}"],
-      ["0", "{{MAIL_HOST}}"],
-      ["", "{{MAIL_HOST}}"],
-    ]) {
-      it(`NITRO_ENV_EXPANSION=${JSON.stringify(value)}`, () => {
-        virtualRuntimeConfig.runtimeConfig = { mail: "{{MAIL_HOST}}" };
-        vi.stubEnv("MAIL_HOST", "http://localhost");
-        vi.stubEnv("NITRO_ENV_EXPANSION", value);
-        expect(useRuntimeConfig()).toEqual({ mail: expected });
+    it("expands placeholders in config values and env overrides", () => {
+      vi.stubEnv("MAIL_SCHEME", "http");
+      vi.stubEnv("MAIL_HOST", "localhost");
+      vi.stubEnv("NITRO_TARGET", "{{MAIL_HOST}}");
+      expect(
+        applyEnv(
+          {
+            mail: "{{MAIL_SCHEME}}://{{MAIL_HOST}}:{{MAIL_PORT:-3366}}",
+            nested: { host: "{{ MAIL_HOST }}" },
+            target: "",
+          },
+          { prefix: "NITRO_" }
+        )
+      ).toEqual({
+        mail: "http://localhost:3366",
+        nested: { host: "localhost" },
+        target: "localhost",
       });
-    }
+    });
+
+    it("throws for unset variables without a default", () => {
+      expect(() => applyEnv({ nested: { mail: "{{MAIL_HOST}}" } }, { prefix: "NITRO_" })).toThrow(
+        'Environment variable `MAIL_HOST` used in runtime config "nested_mail" is not set.'
+      );
+    });
+
+    it("does not expand route rules", () => {
+      const config = {
+        nitro: { routeRules: { "/{{MAIL_HOST}}": { redirect: "/{{MAIL_HOST}}" } } },
+      };
+      expect(applyEnv(config, { prefix: "NITRO_" })).toEqual(config);
+    });
+
+    it("applies to useRuntimeConfig()", () => {
+      virtualRuntimeConfig.runtimeConfig = { mail: "{{MAIL_HOST}}" };
+      vi.stubEnv("MAIL_HOST", "http://localhost");
+      expect(useRuntimeConfig()).toEqual({ mail: "http://localhost" });
+    });
   });
 });

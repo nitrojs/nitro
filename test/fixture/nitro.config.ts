@@ -214,7 +214,6 @@ export default defineConfig({
   experimental: {
     openAPI: true,
     asyncContext: true,
-    envExpansion: true,
     database: true,
     tasks: true,
   },
