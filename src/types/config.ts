@@ -1542,6 +1542,13 @@ export type DatabaseConnectionConfigs = Record<DatabaseConnectionName, DatabaseC
 export interface NitroRuntimeConfig {
   nitro?: {
     envPrefix?: string;
+    /**
+     * Expand `{{VAR}}` placeholders from `process.env` at runtime in runtime config values and in
+     * `database` and `kv` options (default: `true`).
+     *
+     * @see https://nitro.build/docs/configuration#env-expansion
+     */
+    envExpansion?: boolean;
     routeRules?: {
       [path: string]: RouteRuleConfig;
     };

@@ -1,3 +1,5 @@
+import { runtimeConfig } from "#nitro/virtual/runtime-config";
+
 const envPlaceholderRx = /\{\{\s*([A-Z_a-z]\w*)\s*(?:(:?-)([^{}]*))?\}\}/g;
 
 /**
@@ -5,16 +7,21 @@ const envPlaceholderRx = /\{\{\s*([A-Z_a-z]\w*)\s*(?:(:?-)([^{}]*))?\}\}/g;
  * placeholders in strings, arrays and plain objects from `process.env`.
  *
  * Throws when a variable without a default is not set.
+ * Disabled with the `nitro.envExpansion: false` runtime config.
  */
 export function expandEnv<T>(value: T, label: string): T {
+  return runtimeConfig.nitro?.envExpansion === false ? value : (_expand(value, label) as T);
+}
+
+function _expand(value: unknown, label: string): unknown {
   if (typeof value === "string") {
-    return _expandString(value, label) as T;
+    return _expandString(value, label);
   }
   if (Array.isArray(value)) {
-    return value.map((item) => expandEnv(item, label)) as T;
+    return value.map((item) => _expand(item, label));
   }
   if (value && typeof value === "object") {
-    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, expandEnv(v, label)])) as T;
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, _expand(v, label)]));
   }
   return value;
 }

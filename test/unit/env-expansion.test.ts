@@ -1,8 +1,14 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+
+const virtualRuntimeConfig = vi.hoisted(() => ({ runtimeConfig: {} as Record<string, any> }));
+
+vi.mock("#nitro/virtual/runtime-config", () => virtualRuntimeConfig);
+
 import { expandEnv } from "../../src/runtime/internal/env-expansion.ts";
 
 afterEach(() => {
   vi.unstubAllEnvs();
+  virtualRuntimeConfig.runtimeConfig = {};
 });
 
 describe("expandEnv", () => {
@@ -111,6 +117,12 @@ describe("expandEnv", () => {
       cluster: [{ host: "redis.internal", port: 6380 }, "redis.internal"],
       nested: { deep: { host: "redis.internal" } },
     });
+  });
+
+  it("leaves values untouched with `nitro.envExpansion: false`", () => {
+    virtualRuntimeConfig.runtimeConfig = { nitro: { envExpansion: false } };
+    const options = { host: "{{NITRO_TEST_UNSET}}" };
+    expect(expandEnv(options, "test")).toBe(options);
   });
 
   it("does not mutate the given options", () => {

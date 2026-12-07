@@ -103,6 +103,14 @@ describe("env utils", () => {
       expect(applyEnv(config, { prefix: "NITRO_" })).toEqual(config);
     });
 
+    it("is disabled with `nitro.envExpansion: false`", () => {
+      virtualRuntimeConfig.runtimeConfig = {
+        mail: "{{MAIL_HOST}}",
+        nitro: { envExpansion: false },
+      };
+      expect(useRuntimeConfig().mail).toBe("{{MAIL_HOST}}");
+    });
+
     it("applies to useRuntimeConfig()", () => {
       virtualRuntimeConfig.runtimeConfig = { mail: "{{MAIL_HOST}}" };
       vi.stubEnv("MAIL_HOST", "http://localhost");
