@@ -49,6 +49,9 @@ export function initNitroRouting(nitro: Nitro) {
     nitro.options.baseURL
   );
 
+  // `sync` runs several times in dev: warn about each shadowed route only once
+  const warnedShadows = new Set<string>();
+
   const sync = () => {
     // Update route rules
     routeRules._update(
@@ -63,9 +66,9 @@ export function initNitroRouting(nitro: Nitro) {
     );
 
     // Update routes
-    const _routes = dedupeRoutes(
-      nitro,
-      [
+    const _routes = dedupeRoutes(nitro, {
+      warned: warnedShadows,
+      entries: [
         ...Object.entries(nitro.options.routes).flatMap(([route, handler]) => {
           if (typeof handler === "string") {
             handler = { handler };
@@ -77,8 +80,8 @@ export function initNitroRouting(nitro: Nitro) {
         }),
         ...nitro.options.handlers.map((handler) => ({ handler, source: "handlers" as const })),
         ...nitro.scannedHandlers.map((handler) => ({ handler, source: "scan" as const })),
-      ].filter(({ handler }) => handler && !handler.middleware && matchesEnv(handler))
-    );
+      ].filter(({ handler }) => handler && !handler.middleware && matchesEnv(handler)),
+    });
     if (nitro.options.serverEntry && nitro.options.serverEntry.handler) {
       _routes.push({
         route: "/**",
@@ -178,11 +181,14 @@ type RouteSource = "routes" | "handlers" | "scan";
  */
 function dedupeRoutes(
   nitro: Nitro,
-  entries: { handler: NitroEventHandler; source: RouteSource }[]
+  opts: {
+    entries: { handler: NitroEventHandler; source: RouteSource }[];
+    warned: Set<string>;
+  }
 ): NitroEventHandler[] {
   const routes: NitroEventHandler[] = [];
   const registered = new Map<string, NitroEventHandler>();
-  for (const { handler, source } of entries) {
+  for (const { handler, source } of opts.entries) {
     if (!handler.route || handler.route === "/**") {
       routes.push(handler);
       continue;
@@ -192,10 +198,10 @@ function dedupeRoutes(
       : `http ${handler.method?.toUpperCase() || ""} ${handler.route}`;
     const previous = registered.get(key);
     if (previous) {
-      if (nitro.options.dev) {
-        nitro.logger.warn(
-          `Route \`${key.split(" ").slice(1).join(" ").trim()}\` from ${sourceLabel(source)} (\`${handler.handler}\`) is shadowed by \`${previous.handler}\` and will not be registered.`
-        );
+      const message = `Route \`${key.split(" ").slice(1).join(" ").trim()}\` from ${sourceLabel(source)} (\`${handler.handler}\`) is shadowed by \`${previous.handler}\` and will not be registered.`;
+      if (nitro.options.dev && !opts.warned.has(message)) {
+        opts.warned.add(message);
+        nitro.logger.warn(message);
       }
       continue;
     }

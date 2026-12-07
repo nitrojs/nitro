@@ -207,12 +207,13 @@ describe("initNitroRouting", () => {
 
   it("warns in dev when a filesystem route is shadowed by a config route", () => {
     const warnings: string[] = [];
-    createNitro([], {
+    const nitro = createNitro([], {
       dev: true,
       warnings,
       routes: { "/same": "./routes/config.ts" },
       scannedHandlers: [{ route: "/same", handler: "./routes/scanned.ts" }],
     });
+    nitro.routing.sync();
     expect(warnings).toHaveLength(1);
     expect(warnings[0]).toContain("./routes/scanned.ts");
     expect(warnings[0]).toContain("./routes/config.ts");
