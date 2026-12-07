@@ -68,6 +68,32 @@ describe("virtual/routing template", () => {
     expect(template).toContain("wrapHandlerWithTracing(h3.toEventHandler(_abc123))");
   });
 
+  it("wraps routed middleware with wrapHandlerWithTracing when tracingChannel.h3 is true", async () => {
+    const nitro = createNitroStub({ tracingChannel: { srvx: false, h3: true, unstorage: false } });
+    const mw = {
+      route: "/api/**",
+      middleware: true,
+      handler: "/path/to/mw.ts",
+      _importHash: "_mw123",
+    };
+    (nitro.routing as any).routedMiddleware = {
+      routes: [{ route: "/api/**", method: "", data: mw }],
+      compileToString: ({ serialize }: { serialize: (h: unknown) => string }) =>
+        `{"/api/**":${serialize(mw)}}`,
+    } as any;
+
+    const traced = await routing(nitro).template();
+    expect(traced).toContain(`import { wrapHandlerWithTracing } from "h3/tracing"`);
+    expect(traced).toContain(
+      `findRoutedMiddleware = {"/api/**":wrapHandlerWithTracing(h3.toEventHandler(_mw123))}`
+    );
+
+    nitro.options.tracingChannel = { h3: false };
+    const untraced = await routing(nitro).template();
+    expect(untraced).not.toContain("wrapHandlerWithTracing");
+    expect(untraced).toContain(`findRoutedMiddleware = {"/api/**":h3.toEventHandler(_mw123)}`);
+  });
+
   it("does not convert web format handlers", async () => {
     expect(await routing(createNitroStub()).template()).not.toContain("srvxNode.toFetchHandler");
   });
