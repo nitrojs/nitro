@@ -104,6 +104,113 @@ export { _require, kit, enc, esc, has };
     });
   });
 
+  describe("new URL", () => {
+    it("rewrites new URL with a string literal path", async () => {
+      const input = `export const fontUrl = new URL("./font.woff2", import.meta.url).href;\n`;
+      const { output } = await renderChunk(input);
+      expect(output).toBe(
+        `export const fontUrl = new URL("./font.woff2", import.meta.url || "file:///").href;\n`
+      );
+    });
+
+    it("rewrites new URL with a dynamic path expression", async () => {
+      const input = `export const resolveAsset = (path) => new URL(path, import.meta.url);\n`;
+      const { output } = await renderChunk(input);
+      expect(output).toBe(
+        `export const resolveAsset = (path) => new URL(path, import.meta.url || "file:///");\n`
+      );
+    });
+
+    it("rewrites new globalThis.URL call sites", async () => {
+      const input = `export const u = new globalThis.URL("./font.woff2", import.meta.url);\n`;
+      const { output } = await renderChunk(input);
+      expect(output).toBe(
+        `export const u = new globalThis.URL("./font.woff2", import.meta.url || "file:///");\n`
+      );
+    });
+
+    it("rewrites minified and namespace node:url URL constructors", async () => {
+      const input = `import{URL as u}from"node:url";import*as m from"node:url";const a=new u("./a",import.meta.url);const b=new m.URL("./b",import.meta.url);const c=new(0,m.URL)("./c",import.meta.url);export{a,b,c};`;
+      const { output } = await renderChunk(input);
+      expect(output).toBe(
+        `import{URL as u}from"node:url";import*as m from"node:url";const a=new u("./a",import.meta.url || "file:///");const b=new m.URL("./b",import.meta.url || "file:///");const c=new(0,m.URL)("./c",import.meta.url || "file:///");export{a,b,c};`
+      );
+    });
+
+    it("rewrites parenthesized import.meta.url and trailing commas", async () => {
+      const input = `const a = new URL("./a", (import.meta.url));
+const b = new URL(
+  "./b",
+  import.meta.url,
+);
+export { a, b };
+`;
+      const { output } = await renderChunk(input);
+      expect(output).toContain('const a = new URL("./a", import.meta.url || "file:///");');
+      expect(output).toContain('  import.meta.url || "file:///",');
+    });
+
+    it("does not double-wrap import.meta.url that already has a fallback", async () => {
+      const input = `const a = new URL("./a", import.meta.url || "file:///");
+const b = new URL("./b", import.meta.url ?? "file:///");
+const c = new URL("./c", (import.meta.url || "https://example.com"));
+const d = new URL("./d", import.meta.url ? import.meta.url : "file:///");
+export { a, b, c, d };
+`;
+      const { output } = await renderChunk(input);
+      expect(output).toBe(input);
+    });
+
+    it("does not rewrite unrelated constructors or single-argument new URL", async () => {
+      const input = `const a = new CustomURL("./a", import.meta.url);
+const b = new customObj.URL("./b", import.meta.url);
+const c = new URL(import.meta.url);
+export { a, b, c };
+`;
+      const { output } = await renderChunk(input);
+      expect(output).toBe(input);
+    });
+
+    it("does not rewrite string data, template text, or comments, even after a regex literal", async () => {
+      const input = `${REGEX_LITERALS}const kit = { "font.mjs": 'new URL("./font.woff2", import.meta.url)' };
+const source = \`new URL("./font.woff2", import.meta.url)\`;
+// new URL("./font.woff2", import.meta.url)
+/* new URL("./font.woff2", import.meta.url) */
+export { kit, source, enc, esc, has };
+`;
+      const { output } = await renderChunk(input);
+      expect(output).toBe(input);
+    });
+
+    it("still rewrites new URL inside template expressions", async () => {
+      const input = "const source = `url=${new URL('./font.woff2', import.meta.url)}`;\n";
+      const { output } = await renderChunk(input);
+      expect(output).toBe(
+        "const source = `url=${new URL('./font.woff2', import.meta.url || \"file:///\")}`;\n"
+      );
+    });
+
+    it("coexists with createRequire and string data in the same chunk", async () => {
+      const input = `${REGEX_LITERALS}import { createRequire } from "node:module";
+const _require = createRequire(import.meta.url);
+const fontUrl = new URL("./font.woff2", import.meta.url);
+const kit = {
+  "h3.mjs": 'createRequire(import.meta.url); new URL("./font.woff2", import.meta.url);',
+};
+export { _require, fontUrl, kit, enc, esc, has };
+`;
+      const { output } = await renderChunk(input);
+      expect(output).toContain('const _require = createRequire(import.meta.url || "file:///");');
+      expect(output).toContain(
+        'const fontUrl = new URL("./font.woff2", import.meta.url || "file:///");'
+      );
+      expect(output).toContain(
+        "'createRequire(import.meta.url); new URL(\"./font.woff2\", import.meta.url);'"
+      );
+      expect(parseSync("index.mjs", output).errors).toEqual([]);
+    });
+  });
+
   describe("bare node: imports", () => {
     it("strips real bare node: side-effect imports", async () => {
       const input = `import "node:fs";
