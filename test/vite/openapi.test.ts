@@ -41,6 +41,29 @@ describe("openapi", () => {
     expect(await routeRes.json()).toEqual({ status: "OK" });
   });
 
+  test("hides routes with openAPIEnabled: false", async () => {
+    const res = await fetch(`${serverURL}/_openapi.json`);
+    const spec: Record<string, any> = await res.json();
+
+    // Hidden with `defineRouteMeta`
+    expect(spec.paths["/api/hidden"]).toBeUndefined();
+    // Hidden with a route rule
+    expect(spec.paths["/api/admin/users"]).toBeUndefined();
+    // A more specific route rule enables the route again
+    expect(spec.paths["/api/admin/health"]).toBeDefined();
+    // `defineRouteMeta` takes precedence over route rules
+    expect(spec.paths["/api/admin/docs"]).toBeDefined();
+    // Other routes are kept
+    expect(spec.paths["/api/meta/test"]).toBeDefined();
+
+    // Hidden routes are still served
+    for (const path of ["/api/hidden", "/api/admin/users"]) {
+      const routeRes = await fetch(`${serverURL}${path}`);
+      expect(routeRes.status).toBe(200);
+      expect(await routeRes.json()).toEqual({ status: "OK" });
+    }
+  });
+
   test("serves swagger UI with meta", async () => {
     const res = await fetch(`${serverURL}/_swagger`);
     expect(res.status).toBe(200);

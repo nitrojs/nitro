@@ -64,6 +64,11 @@ function getHandlersMeta(): {
   let globals: OpenAPIGlobals = {};
 
   for (const h of handlersMeta) {
+    // Route meta takes precedence over the `openAPIEnabled` route rule
+    if ((h.meta?.openAPIEnabled ?? h.openAPIEnabled) === false) {
+      continue;
+    }
+
     const { route, parameters } = normalizeRoute(h.route || "");
     const tags = defaultTags(h.route || "");
     const method = (h.method || "get").toLowerCase() as Lowercase<HTTPMethod>;

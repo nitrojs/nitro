@@ -1,4 +1,6 @@
-import type { Nitro } from "nitro/types";
+import { defu } from "defu";
+import { addRoute, createRouter, findAllRoutes } from "rou3";
+import type { Nitro, NormalizedRouteRules } from "nitro/types";
 
 export default function routingMeta(nitro: Nitro) {
   return {
@@ -9,6 +11,21 @@ export default function routingMeta(nitro: Nitro) {
         ...nitro.routing.webSocketRoutes.routes.map((h) => h.data),
       ];
       const routeHandlers = uniqueBy(handlers, "_importHash");
+
+      // `openAPIEnabled` is a data-only route rule, resolved here for each route
+      const routeRules = createRouter<NormalizedRouteRules>();
+      for (const [route, rules] of Object.entries(nitro.options.routeRules)) {
+        addRoute(routeRules, undefined, route, rules);
+      }
+      const isOpenAPIEnabled = (route: string): boolean | undefined =>
+        (
+          defu(
+            {},
+            ...findAllRoutes(routeRules, undefined, route)
+              .map((r) => r.data)
+              .reverse()
+          ) as NormalizedRouteRules
+        ).openAPIEnabled;
 
       return /* js */ `
   ${routeHandlers
@@ -25,7 +42,9 @@ export const handlersMeta = [
       (h) =>
         /* js */ `{ route: ${JSON.stringify(h.route)}, method: ${JSON.stringify(
           h.method?.toLowerCase()
-        )},${h.ws ? " ws: true," : ""} meta: ${h._importHash}Meta }`
+        )},${h.ws ? " ws: true," : ""}${
+          isOpenAPIEnabled(h.route) === false ? " openAPIEnabled: false," : ""
+        } meta: ${h._importHash}Meta }`
     )
     .join(",\n")}
   ];
