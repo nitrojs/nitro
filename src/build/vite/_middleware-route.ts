@@ -1,10 +1,15 @@
 import type { ViteDevServer } from "vite";
+import { withoutBase } from "ufo";
 
 /**
- * Whether a middleware mounted on a route of the Vite dev server handles `url`.
+ * Whether the Vite dev server handles `url` itself: a Vite path (`/@vite/`, `/@fs/`, `/@id/`) or a
+ * middleware mounted on a route.
  */
-export function isMountedMiddlewareRoute(server: ViteDevServer, url: string): boolean {
-  return server.middlewares.stack.some((mw) => matchesMiddlewareRoute(mw.route, url));
+export function isViteRoute(server: ViteDevServer, url: string): boolean {
+  return (
+    /^\/@(?:vite|fs|id)\//.test(withoutBase(url, server.config.base || "/")) ||
+    server.middlewares.stack.some((mw) => matchesMiddlewareRoute(mw.route, url))
+  );
 }
 
 /**

@@ -32,8 +32,7 @@ import { NitroDevApp } from "../../dev/app.ts";
 import { nitroPreviewPlugin } from "./preview.ts";
 import { nitroAssetsImport } from "./_assets.ts";
 import { defu } from "defu";
-import { withoutBase } from "ufo";
-import { isMountedMiddlewareRoute } from "./_middleware-route.ts";
+import { isViteRoute } from "./_middleware-route.ts";
 import type { Nitro, NitroConfig, NitroModule } from "nitro/types";
 import { nitroDevServiceProxy, SERVICE_MANIFEST_FILE, viteServiceLoader } from "./services.ts";
 import { checkServerEntry, findSSREntry, useSSRServiceRenderer } from "../services.ts";
@@ -273,8 +272,7 @@ function nitroMain(ctx: NitroPluginContext): VitePlugin {
     hasRoute: (method, url) =>
       !!devServer &&
       !!ctx.devApp &&
-      !withoutBase(url, devServer.config.base || "/").startsWith("/@") &&
-      !isMountedMiddlewareRoute(devServer, url) &&
+      !isViteRoute(devServer, url) &&
       !!ctx.devApp.matchRoute(method, url).explicit,
   };
   return {

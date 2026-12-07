@@ -20,7 +20,7 @@ import { importVite, _resolveFromPath, type ViteImportOptions } from "./_import.
 import { _isWorkerdRunner } from "./env.ts";
 import { setupDevPageTemplate } from "./_page-template-dev.ts";
 import { ASSET_EXT_RE } from "../../utils/regex.ts";
-import { isMountedMiddlewareRoute } from "./_middleware-route.ts";
+import { isViteRoute } from "./_middleware-route.ts";
 
 // https://vite.dev/guide/api-environment-runtimes.html#modulerunner
 
@@ -260,12 +260,7 @@ export async function configureViteDevServer(ctx: NitroPluginContext, server: Vi
     next: (error?: unknown) => void
   ) => {
     // Skip for vite internal requests or if already handled
-    if (
-      !nodeReq.url ||
-      /^\/@(?:vite|fs|id)\//.test(withoutBase(nodeReq.url, viteBase)) ||
-      nodeReq._nitroHandled ||
-      isMountedMiddlewareRoute(server, nodeReq.url)
-    ) {
+    if (!nodeReq.url || nodeReq._nitroHandled || isViteRoute(server, nodeReq.url)) {
       return next();
     }
     nodeReq._nitroHandled = true;

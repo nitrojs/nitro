@@ -64,8 +64,14 @@ describe.each(["/", "/app/"])("vite:plugin api hasRoute (baseURL: %s)", (baseURL
     expect(api.hasRoute("GET", url("/_assets/mounted"))).toBe(false);
   });
 
+  test("matches explicit routes under `/@`", () => {
+    expect(api.hasRoute("GET", url("/_assets/@account"))).toBe(true);
+    expect(api.hasRoute("POST", url("/_assets/@account"))).toBe(true);
+  });
+
   test("does not match Vite paths", () => {
     expect(api.hasRoute("GET", url("/_assets/@vite/client"))).toBe(false);
     expect(api.hasRoute("GET", url("/_assets/@fs/tmp/a.js"))).toBe(false);
+    expect(api.hasRoute("GET", url("/_assets/@id/virtual"))).toBe(false);
   });
 });

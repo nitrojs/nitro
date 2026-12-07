@@ -35,7 +35,7 @@ export interface NitroVitePluginAPI {
   /**
    * Whether Nitro serves a request in dev with an explicit route: a Nitro route other than a root
    * catch-all (such as the SSR renderer), a dev handler, a dev proxy or a public asset dir without
-   * fallthrough. `HEAD` falls back to `GET` routes. Vite paths (`/@vite/client`, `/@fs/...`) and
+   * fallthrough. `HEAD` falls back to `GET` routes. Vite paths (`/@vite/`, `/@fs/`, `/@id/`) and
    * URLs handled by a middleware mounted on a route of the Vite dev server never match. Always
    * `false` outside of the dev server.
    *
