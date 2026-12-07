@@ -8,6 +8,8 @@ const virtualRe = /^(?:\0|#|virtual:)/;
 
 const RSPACK_PLACEHOLDER_RE = /\[(id|name|runtime|(?:full|chunk|content)?hash)\]/g;
 
+const COMMONJS_HELPERS_ID = "\0commonjsHelpers.js";
+
 export const NODE_MODULES_RE = /node_modules[/\\](?!(?:nitro|nitro-nightly)[/\\])[^.]/;
 
 export function libChunkName(id: string) {
@@ -17,7 +19,10 @@ export function libChunkName(id: string) {
 
 /** Rollup `manualChunks` for library (`node_modules`) chunks. */
 export const libManualChunks: GetManualChunk = (id, { getModuleInfo }) => {
-  if (!NODE_MODULES_RE.test(id)) {
+  // Shared by every converted CommonJS module. Rollup would move it into the first library chunk
+  // that needs it, making unrelated library chunks import each other (nitrojs/nitro#4053).
+  const isHelpers = id === COMMONJS_HELPERS_ID;
+  if (!isHelpers && !NODE_MODULES_RE.test(id)) {
     return;
   }
   // Rollup passes every loaded module, including ones only loaded by plugins via `this.load()`
@@ -33,7 +38,7 @@ export const libManualChunks: GetManualChunk = (id, { getModuleInfo }) => {
   ) {
     return;
   }
-  return libChunkName(id);
+  return isHelpers ? "_runtime" : libChunkName(id);
 };
 
 /** Rolldown `codeSplitting` group for library (`node_modules`) chunks. */
