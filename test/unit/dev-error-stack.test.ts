@@ -184,13 +184,21 @@ describe("dev error: loadStackTrace", () => {
     });
   }
 
-  it("maps frames to virtual module sources (with `#`)", async () => {
+  it.each([
+    ["relative", "../#nitro/virtual/app", () => join(dir, "#nitro/virtual/app")],
+    ["virtual-scheme", "virtual:#nitro/virtual/app", () => "virtual:#nitro/virtual/app"],
+    [
+      "https-scheme",
+      "https://cdn.example.com/src.ts?v=1",
+      () => "https://cdn.example.com/src.ts?v=1",
+    ],
+  ])("maps frames to virtual module sources (%s)", async (subdir, mapSource, expected) => {
     const { mkdir, readFile, copyFile } = await import("node:fs/promises");
-    await mkdir(join(dir, "virtual"), { recursive: true });
-    const bundle = join(dir, "virtual/out.mjs");
+    await mkdir(join(dir, subdir), { recursive: true });
+    const bundle = join(dir, `${subdir}/out.mjs`);
     await copyFile(join(dir, "file/out.mjs"), bundle);
     const map = JSON.parse(await readFile(join(dir, "file/out.mjs.map"), "utf8"));
-    map.sources = ["../#nitro/virtual/app"];
+    map.sources = [mapSource];
     await writeFile(`${bundle}.map`, JSON.stringify(map));
     const { line, col } = await generatedPosition(bundle);
     const error = new TypeError("bad 1");
@@ -199,7 +207,8 @@ describe("dev error: loadStackTrace", () => {
     await loadStackTrace(error);
 
     const [frame] = getFrames(error);
-    expect(frame).toMatchObject({ file: join(dir, "#nitro/virtual/app"), line: 5, col: 3, source });
+    expect(frame).toMatchObject({ file: expected(), line: 5, col: 3, source });
+    expect(error.stack).toContain(`${expected()}:5:3`);
     const codeFrame = await getCodeFrame(frame!, { context: 0 });
     expect(codeFrame!.lines[0]).toContainEqual({ text: "throw", type: "kwd" });
   });
