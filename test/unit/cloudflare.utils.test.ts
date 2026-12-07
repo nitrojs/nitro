@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "pathe";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -124,6 +124,18 @@ describe("writeWranglerConfig (cloudflare-module)", () => {
     const config = JSON.parse(readFileSync(join(root, ".output/server/wrangler.json"), "utf8"));
     expect(config.name).toBe("my-worker");
     expect(config.vars).toEqual({ A: "1" });
+  });
+
+  it("generates a valid worker name from a scoped package name", async () => {
+    const { root, nitro } = createNitroStub();
+    cleanup.push(root);
+    writeFileSync(join(root, "package.json"), JSON.stringify({ name: "@acme/my-app" }));
+    mkdirSync(join(root, ".git"));
+    writeFileSync(join(root, ".git/config"), "[core]\n");
+    writeFileSync(join(root, "wrangler.json"), "{}");
+    await writeWranglerConfig(nitro, "module");
+    const config = JSON.parse(readFileSync(join(root, ".output/server/wrangler.json"), "utf8"));
+    expect(config.name).toBe("acme-my-app");
   });
 
   it.each([
