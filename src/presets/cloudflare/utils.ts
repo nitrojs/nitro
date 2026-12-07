@@ -447,22 +447,18 @@ export async function writeWranglerConfig(nitro: Nitro, cfTarget: "pages" | "mod
 }
 
 // https://github.com/nitrojs/nitro/issues/5147
-// Point the deploy and preview commands at the generated `wrangler.json` instead of
-// relying on the `.wrangler/deploy/config.json` redirect, which is only applied next to
-// the user's own config and breaks when a parent directory provides one.
+// Point the deploy command at the generated `wrangler.json` instead of relying on the
+// `.wrangler/deploy/config.json` redirect, which is only applied next to the user's own
+// config and breaks when a parent directory provides one or `.output` is deployed alone.
+// The preview command keeps the redirect so that `.dev.vars` and `.wrangler/state` stay in `rootDir`.
 export function setupWranglerCommands(nitro: Nitro) {
   if (!nitro.options.cloudflare?.deployConfig) {
     return;
   }
-  const configPath = join(nitro.options.output.serverDir, "wrangler.json");
-  const commands = nitro.options.commands;
   // `./` resolves to `output.dir` when deploy commands run
-  if (commands.deploy === "npx wrangler --cwd ./ deploy") {
-    commands.deploy = `npx wrangler deploy --config "./${relative(nitro.options.output.dir, configPath)}"`;
-  }
-  // preview commands run verbatim from `rootDir`
-  if (commands.preview === "npx wrangler --cwd ./ dev") {
-    commands.preview = `npx wrangler dev --config ${relative(nitro.options.rootDir, configPath)}`;
+  if (nitro.options.commands.deploy === "npx wrangler --cwd ./ deploy") {
+    const configPath = join(nitro.options.output.serverDir, "wrangler.json");
+    nitro.options.commands.deploy = `npx wrangler deploy --config ./${relative(nitro.options.output.dir, configPath)}`;
   }
 }
 

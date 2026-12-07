@@ -276,7 +276,7 @@ describe("setupWranglerCommands", () => {
   });
 
   // https://github.com/nitrojs/nitro/issues/5147
-  it("points deploy and preview at the generated config when a parent dir has a wrangler config", () => {
+  it("points deploy at the generated config when a parent dir has a wrangler config", () => {
     const parent = mkdtempSync(join(tmpdir(), "nitro-cf-parent-"));
     cleanup.push(parent);
     writeFileSync(join(parent, "wrangler.json"), JSON.stringify({ name: "other-worker" }));
@@ -285,13 +285,11 @@ describe("setupWranglerCommands", () => {
 
     setupWranglerCommands(nitro);
 
-    // `./` resolves to `output.dir` in deploy commands and to `rootDir` in preview commands
+    // `./` resolves to `output.dir` in deploy commands
     expect(nitro.options.commands.deploy).toBe(
-      'npx wrangler deploy --config "./server/wrangler.json"'
+      "npx wrangler deploy --config ./server/wrangler.json"
     );
-    expect(nitro.options.commands.preview).toBe(
-      "npx wrangler dev --config .output/server/wrangler.json"
-    );
+    expect(nitro.options.commands.preview).toBe(moduleCommands.preview);
   });
 
   it("keeps the `--cwd` commands when `deployConfig` is disabled", () => {
