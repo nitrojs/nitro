@@ -6,7 +6,7 @@ import { relative, dirname, extname } from "node:path";
 import { writeFile } from "../_utils/fs.ts";
 import { parseTOML, parseJSONC } from "confbox";
 import { readGitConfig, readPackageJSON, findNearestFile } from "pkg-types";
-import { defu } from "defu";
+import { createDefu, defu } from "defu";
 import { glob } from "tinyglobby";
 import { join, resolve } from "pathe";
 import {
@@ -18,7 +18,15 @@ import {
 } from "ufo";
 import { unenvCfNodeCompat } from "./unenv/preset.ts";
 import { getPublicAssetCorsHeaders } from "../_utils/cors.ts";
-import { hasHeaders, routeToSplat, skipUnsupportedRoute, sortRoutes } from "../_utils/routes.ts";
+import {
+  findShadowedRoute,
+  hasHeaders,
+  isSplatExpressible,
+  parseRouteKey,
+  routeToSplat,
+  skipUnsupportedRoute,
+  sortRoutes,
+} from "../_utils/routes.ts";
 import { extendEnv } from "../../build/env.ts";
 
 // https://github.com/nitrojs/nitro/issues/4527
@@ -37,7 +45,7 @@ export async function writeCFRoutes(nitro: Nitro) {
     writeFile(
       resolve(nitro.options.output.dir, "_routes.json"),
       JSON.stringify(routes, undefined, 2),
-      true
+      nitro.logger
     );
 
   if (_cfPagesConfig.defaultRoutes === false) {
@@ -160,7 +168,7 @@ export async function writeCFHeaders(nitro: Nitro, outdir: "public" | "output" |
     contents.unshift(headersFile);
   }
 
-  await writeFile(headersPath, contents.join("\n"), true);
+  await writeFile(headersPath, contents.join("\n"), nitro.logger);
 }
 
 /**
@@ -192,8 +200,28 @@ export async function writeCFPagesRedirects(nitro: Nitro) {
   // Most specific first, as the first matching rule wins
   const routes = sortRoutes(Object.keys(nitro.options.routeRules));
   const redirects = routes.filter((key) => nitro.options.routeRules[key].redirect);
+  const writtenRedirects = redirects.filter((key) => isWritableRoute(key));
   for (const key of routes) {
     const redirect = nitro.options.routeRules[key].redirect;
+    if (redirect === false) {
+      // Cloudflare also applies `_redirects` to static files, and a splat rule cannot
+      // exclude a path: rewrite an opted out path to itself, so that it matches first.
+      // A single-segment `*` is left out, as a `_redirects` splat matches any depth.
+      if (
+        isWritableRoute(key) &&
+        !parseRouteKey(key).path.split("/").includes("*") &&
+        writtenRedirects.some((route) => findShadowedRoute(route, [key]))
+      ) {
+        const from = joinURL(nitro.options.baseURL, routeToSplat(key));
+        // A `/**` route also matches its base path, which a `/*` splat does not
+        if (from.endsWith("/*") && from !== "/*") {
+          const base = from.slice(0, -2);
+          contents.push(`${base}\t${base}\t200`);
+        }
+        contents.push(`${from}\t${from.replace("*", ":splat")}\t200`);
+      }
+      continue;
+    }
     if (
       !redirect ||
       skipUnsupportedRoute(nitro, { route: key, file: "_redirects", routes: redirects })
@@ -219,7 +247,7 @@ export async function writeCFPagesRedirects(nitro: Nitro) {
     contents.unshift(currentRedirects);
   }
 
-  await writeFile(redirectsPath, contents.join("\n"), true);
+  await writeFile(redirectsPath, contents.join("\n"), nitro.logger);
 }
 
 export async function enableNodeCompat(nitro: Nitro) {
@@ -347,7 +375,12 @@ export async function writeWranglerConfig(nitro: Nitro, cfTarget: "pages" | "mod
   }
 
   // (first argument takes precedence)
-  const wranglerConfig = defu(overrides, ctxConfig, userConfig, defaults) as WranglerConfig;
+  const wranglerConfig = mergeWranglerConfig(
+    overrides,
+    ctxConfig,
+    userConfig,
+    defaults
+  ) as WranglerConfig;
 
   // Name is required
   if (!wranglerConfig.name) {
@@ -400,7 +433,7 @@ export async function writeWranglerConfig(nitro: Nitro, cfTarget: "pages" | "mod
   }
 
   // Write wrangler.json
-  await writeFile(wranglerConfigPath, JSON.stringify(wranglerConfig, null, 2), true);
+  await writeFile(wranglerConfigPath, JSON.stringify(wranglerConfig, null, 2), nitro.logger);
 
   const configPath = join(nitro.options.rootDir, ".wrangler/deploy/config.json");
 
@@ -409,9 +442,28 @@ export async function writeWranglerConfig(nitro: Nitro, cfTarget: "pages" | "mod
     JSON.stringify({
       configPath: relative(dirname(configPath), wranglerConfigPath),
     }),
-    true
+    nitro.logger
   );
 }
+
+// Wrangler rejects two bindings with the same name, so binding lists are merged by
+// `binding` instead of concatenated: the first source's entry wins and the others fill its missing fields.
+const mergeWranglerConfig = createDefu((target, key, value) => {
+  const current = target[key];
+  if (!Array.isArray(value) || !Array.isArray(current)) {
+    return false;
+  }
+  if (![...value, ...current].every((entry) => typeof entry?.binding === "string")) {
+    return false;
+  }
+  const merged = new Map<string, Record<string, unknown>>();
+  for (const entry of [...value, ...current]) {
+    const existing = merged.get(entry.binding);
+    merged.set(entry.binding, existing ? defu(existing, entry) : entry);
+  }
+  target[key] = [...merged.values()] as typeof current;
+  return true;
+});
 
 async function generateWorkerName(nitro: Nitro) {
   const gitConfig = await readGitConfig(nitro.options.rootDir).catch(() => undefined);
@@ -458,4 +510,11 @@ function findAssetsConflict(
       return source;
     }
   }
+}
+
+// Whether a route rule can be written to `_redirects`: without a method, in a
+// path syntax that the file can express (see `skipUnsupportedRoute()`)
+function isWritableRoute(route: string): boolean {
+  const { path, methods } = parseRouteKey(route);
+  return !methods && isSplatExpressible(path, { file: "_redirects" });
 }
