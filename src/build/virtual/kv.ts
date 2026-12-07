@@ -11,6 +11,7 @@ export default function kv(nitro: Nitro) {
       const mounts = await resolveKVDrivers(nitro.options);
 
       const driverImports = [...new Set(mounts.map((m) => m.driver))];
+      const expandsEnv = mounts.some((m) => hasEnvPlaceholder(m.options));
 
       const tracingEnabled = !!(
         typeof nitro.options.tracingChannel === "object" && nitro.options.tracingChannel?.unstorage
@@ -20,6 +21,7 @@ export default function kv(nitro: Nitro) {
 import { createStorage } from 'unstorage'
 ${tracingEnabled ? `import { withTracing } from 'unstorage/tracing'` : ""}
 import { assets } from '#nitro/virtual/server-assets'
+${expandsEnv ? `import { expandEnv } from "#nitro/runtime/env-expansion"` : ""}
 
 ${driverImports.map((i) => genImport(i, genSafeVariableName(i))).join("\n")}
 
@@ -53,6 +55,13 @@ function genDriverOptions(nitro: Nitro, mount: ResolvedKVMount) {
     )
     .map((dep) => `${dep.option}: () => import(${JSON.stringify(dep.import || dep.name)})`);
 
-  const options = JSON.stringify(mount.options);
+  let options = JSON.stringify(mount.options);
+  if (hasEnvPlaceholder(mount.options)) {
+    options = `expandEnv(${options}, ${JSON.stringify(`kv mount "${mount.path}"`)})`;
+  }
   return libs.length > 0 ? `{ ...${options}, ${libs.join(", ")} }` : options;
+}
+
+function hasEnvPlaceholder(options: Record<string, any>) {
+  return JSON.stringify(options).includes("{{");
 }

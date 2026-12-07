@@ -406,9 +406,10 @@ export interface NitroOptions extends PresetOptions {
      */
     entriesAwareLibChunks?: false;
     /**
-     * Allow env expansion in runtime config
+     * Expand `{{VAR_NAME}}` placeholders from `process.env` at runtime, in runtime config values
+     * and in `database` and `kv` options.
      *
-     * @see https://github.com/nitrojs/nitro/pull/2043
+     * @see https://nitro.build/docs/configuration#env-expansion
      */
     envExpansion?: boolean;
     /**

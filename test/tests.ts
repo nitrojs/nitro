@@ -810,6 +810,11 @@ export function testNitro(
     );
   });
 
+  it("expands env placeholders in kv mount options at runtime", async () => {
+    const { data } = await callHandler({ url: "/api/storage/env" });
+    expect(data).toEqual({ base: "https://test.com" });
+  });
+
   if (additionalTests) {
     additionalTests(ctx, callHandler);
   }

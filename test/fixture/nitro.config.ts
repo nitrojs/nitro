@@ -2,6 +2,7 @@ import { defineConfig } from "nitro";
 
 import { dirname, resolve } from "node:path";
 import { existsSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import MagicString from "magic-string";
 
 export default defineConfig({
@@ -146,6 +147,12 @@ export default defineConfig({
   runtimeConfig: {
     dynamic: "initial",
     url: "https://{{APP_DOMAIN}}",
+  },
+  kv: {
+    "env-options": {
+      driver: fileURLToPath(new URL("kv-env-driver.ts", import.meta.url)),
+      base: "https://{{ APP_DOMAIN }}",
+    },
   },
   publicAssets: [
     {

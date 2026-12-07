@@ -18,11 +18,13 @@ export default function database(nitro: Nitro) {
         typeof nitro.options.tracingChannel === "object" && !!nitro.options.tracingChannel.db0;
 
       const connectorImports = new Map(connections.map((c) => [c.connector, c.module]));
+      const expanded = new Set(connections.filter((c) => hasEnvPlaceholder(c.options)));
 
       return /* js */ `
 ${[...connectorImports]
   .map(([name, module]) => /* js */ `import ${camelCase(name)}Connector from "${module}";`)
   .join("\n")}
+${expanded.size > 0 ? /* js */ `import { expandEnv } from "#nitro/runtime/env-expansion";` : ""}
 ${
   tracingEnabled
     ? /* js */ `export { withTracing as traceDatabase } from "db0/tracing";`
@@ -34,7 +36,11 @@ export const connectionConfigs = {
     .map(
       (c) => /* js */ `${c.name}: {
           connector: ${camelCase(c.connector)}Connector,
-          options: ${genConnectorOptions(nitro, c)}
+          ${
+            expanded.has(c)
+              ? `get options() { return ${genConnectorOptions(nitro, c)}; }`
+              : `options: ${genConnectorOptions(nitro, c)}`
+          }
         }`
     )
     .join(",\n")}
@@ -58,6 +64,13 @@ function genConnectorOptions(nitro: Nitro, connection: DatabaseConnection) {
     )
     .map((dep) => `${dep.option}: () => import(${JSON.stringify(dep.import || dep.name)})`);
 
-  const options = JSON.stringify(connection.options);
+  let options = JSON.stringify(connection.options);
+  if (hasEnvPlaceholder(connection.options)) {
+    options = `expandEnv(${options}, ${JSON.stringify(`database connection "${connection.name}"`)})`;
+  }
   return libs.length > 0 ? `{ ...${options}, ${libs.join(", ")} }` : options;
+}
+
+function hasEnvPlaceholder(options: Record<string, any>) {
+  return JSON.stringify(options).includes("{{");
 }

@@ -5,6 +5,7 @@ const virtualRuntimeConfig = vi.hoisted(() => ({ runtimeConfig: {} as Record<str
 vi.mock("#nitro/virtual/runtime-config", () => virtualRuntimeConfig);
 
 import { applyEnv, useRuntimeConfig } from "../../src/runtime/internal/runtime-config.ts";
+import { isEnvExpansionEnabled } from "../../src/runtime/internal/env-expansion.ts";
 
 describe("env utils", () => {
   describe("applyEnv", () => {
@@ -116,6 +117,7 @@ describe("env utils", () => {
     afterEach(() => {
       vi.unstubAllEnvs();
       (useRuntimeConfig as any)._cached = undefined;
+      (isEnvExpansionEnabled as any)._cached = undefined;
     });
 
     for (const [value, expected] of [

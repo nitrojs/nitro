@@ -83,6 +83,50 @@ describe("virtual/database template", () => {
     expect(template).not.toContain(`import("pg")`);
   });
 
+  it("expands env placeholders at runtime instead of serializing build-time values", async () => {
+    installedDeps.add("pg");
+    process.env.NITRO_TEST_PGPASSWORD = "build-time-secret";
+    try {
+      for (const envExpansion of [true, false, undefined]) {
+        const nitro = createNitroStub({
+          default: {
+            connector: "postgresql",
+            options: { password: "{{ NITRO_TEST_PGPASSWORD }}" },
+          },
+        });
+        (nitro.options.experimental as any).envExpansion = envExpansion;
+        const template = await database(nitro).template();
+        expect(template).toContain(`import { expandEnv } from "#nitro/runtime/env-expansion";`);
+        expect(template).toContain(
+          `get options() { return { ...expandEnv({"password":"{{ NITRO_TEST_PGPASSWORD }}"}, "database connection \\"default\\""), lib: () => import("pg") }; }`
+        );
+        expect(template).not.toContain("build-time-secret");
+      }
+    } finally {
+      delete process.env.NITRO_TEST_PGPASSWORD;
+    }
+  });
+
+  it("does not expand connections without env placeholders", async () => {
+    const template = await database(
+      createNitroStub({
+        default: { connector: "sqlite", options: { name: "db" } },
+        users: { connector: "postgresql", options: { url: "{{DATABASE_URL}}" } },
+      })
+    ).template();
+    expect(template).toContain(`options: {"name":"db"}`);
+    expect(template).toContain(
+      `get options() { return expandEnv({"url":"{{DATABASE_URL}}"}, "database connection \\"users\\""); }`
+    );
+  });
+
+  it("does not import the env expansion helper without placeholders", async () => {
+    const template = await database(
+      createNitroStub({ default: { connector: "sqlite", options: { name: "db" } } })
+    ).template();
+    expect(template).not.toContain("expandEnv");
+  });
+
   it("does not trace queries when tracingChannel is disabled", async () => {
     const template = await database(
       createNitroStub({ default: { connector: "sqlite" } })

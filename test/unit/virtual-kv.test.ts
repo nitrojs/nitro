@@ -104,6 +104,44 @@ describe("virtual/kv template", () => {
     expect(template).not.toContain("chokidar");
   });
 
+  it("expands env placeholders at runtime instead of serializing build-time values", async () => {
+    process.env.NITRO_TEST_REDIS_URL = "redis://build-time-secret";
+    try {
+      const template = await kv(
+        createNitroStub(undefined, {
+          "/cache": { driver: "redis", url: "{{ NITRO_TEST_REDIS_URL }}" },
+          "/data": { driver: "fs", base: "./data" },
+        })
+      ).template();
+      expect(template).toContain(`import { expandEnv } from "#nitro/runtime/env-expansion"`);
+      expect(template).toContain(
+        `storage.mount('/cache', unstorage_47drivers_47redis(expandEnv({"url":"{{ NITRO_TEST_REDIS_URL }}"}, "kv mount \\"/cache\\"")))`
+      );
+      expect(template).toContain(
+        `storage.mount('/data', unstorage_47drivers_47fs({ ...{"base":"./data"}, lib: () => import("chokidar") }))`
+      );
+      expect(template).not.toContain("build-time-secret");
+    } finally {
+      delete process.env.NITRO_TEST_REDIS_URL;
+    }
+  });
+
+  it("keeps `lib` injection next to expanded options", async () => {
+    const template = await kv(
+      createNitroStub(undefined, { "/data": { driver: "fs", base: "{{DATA_DIR}}" } })
+    ).template();
+    expect(template).toContain(
+      `unstorage_47drivers_47fs({ ...expandEnv({"base":"{{DATA_DIR}}"}, "kv mount \\"/data\\""), lib: () => import("chokidar") })`
+    );
+  });
+
+  it("does not import the env expansion helper without placeholders", async () => {
+    const template = await kv(
+      createNitroStub(undefined, { "/data": { driver: "fs", base: "./data" } })
+    ).template();
+    expect(template).not.toContain("expandEnv");
+  });
+
   it("does not override a user provided `lib` option", async () => {
     const template = await kv(
       createNitroStub(undefined, { "/data": { driver: "fs", lib: null } })

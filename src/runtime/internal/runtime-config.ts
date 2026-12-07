@@ -1,6 +1,7 @@
 import type { NitroRuntimeConfig } from "nitro/types";
 import { snakeCase } from "scule";
 import { runtimeConfig } from "#nitro/virtual/runtime-config";
+import { isEnvExpansionEnabled } from "./env-expansion.ts";
 
 export function useRuntimeConfig(): NitroRuntimeConfig {
   return ((useRuntimeConfig as any)._cached ||= getRuntimeConfig());
@@ -11,9 +12,7 @@ function getRuntimeConfig() {
   applyEnv(runtimeConfig, {
     prefix: "NITRO_",
     altPrefix: runtimeConfig.nitro?.envPrefix ?? env?.NITRO_ENV_PREFIX ?? "_",
-    envExpansion: Boolean(
-      runtimeConfig.nitro?.envExpansion ?? _toBoolean(env?.NITRO_ENV_EXPANSION)
-    ),
+    envExpansion: isEnvExpansionEnabled(),
   });
   return runtimeConfig;
 }
@@ -80,8 +79,4 @@ function getEnv(key: string, opts: EnvOptions) {
 
 function _isObject(input: unknown) {
   return input !== null && typeof input === "object" && !Array.isArray(input);
-}
-
-function _toBoolean(value: string | undefined) {
-  return !!value && value !== "false" && value !== "0";
 }
