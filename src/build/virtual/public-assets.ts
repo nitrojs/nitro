@@ -68,7 +68,9 @@ export default function publicAssets(nitro: Nitro) {
             // The file content is only needed in memory to inline it
             const assetData =
               nitro.options.serveStatic === "inline" ? await fsp.readFile(fullPath) : undefined;
-            const etag = assetData ? createEtag(assetData) : await getFileEtag(fullPath);
+            const etag = assetData
+              ? createEtag(assetData)
+              : await getFileEtag(fullPath, { size: stat.size });
 
             const assetId = joinURL(nitro.options.baseURL, decodeURIComponent(id));
 

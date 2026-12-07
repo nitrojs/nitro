@@ -20,8 +20,9 @@ describe("getFileEtag", () => {
     ["empty", Buffer.alloc(0)],
     ["text", Buffer.from("hello world\n")],
     ["multi-byte text", Buffer.from("héllo wörld ✓")],
-    // Larger than the default 64 KiB stream chunk, so it is hashed in several pieces
-    ["several chunks", Buffer.alloc(300_000, "nitro")],
+    ["several stream chunks", Buffer.alloc(300_000, "nitro")],
+    // Larger than the size up to which files are read in one go, so it is streamed
+    ["streamed", Buffer.alloc(17 * 1024 * 1024, "nitro")],
   ])("matches the etag package for %s content", async (_name, content) => {
     const path = join(dir, "file");
     await writeFile(path, content);
