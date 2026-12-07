@@ -2,7 +2,7 @@ import * as nodeFsp from "node:fs/promises";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { Readable } from "node:stream";
-import createEtag from "etag";
+import { etag as createEtag } from "etag";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { dirname, join, normalize, resolve } from "pathe";
 import { afterEach, describe, expect, it } from "vitest";

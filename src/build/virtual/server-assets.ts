@@ -46,15 +46,14 @@ export default function serverAssets(nitro: Nitro) {
           if (type.startsWith("text")) {
             type += "; charset=utf-8";
           }
-          const stat = await fsp.stat(fsPath);
-          const etag = await getFileEtag(fsPath, stat.size);
+          const etag = await getFileEtag(fsPath);
           const { assetsMtime } = nitro.options;
           const mtime =
             assetsMtime === false
               ? undefined
               : assetsMtime instanceof Date
                 ? assetsMtime.toJSON()
-                : stat.mtime.toJSON();
+                : await fsp.stat(fsPath).then((s) => s.mtime.toJSON());
           assets[id].meta = { type, etag, mtime };
         }
       }
