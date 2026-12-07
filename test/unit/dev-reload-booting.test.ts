@@ -73,6 +73,30 @@ describe("dev server reload of a booting worker", () => {
     expect(runners[1]!.fetches).toBe(0);
     await devServer.close();
   });
+
+  it("keeps a 503 of the app when the worker booted after the request was sent", async () => {
+    runners.length = 0;
+    const { nitro, devServer } = createServer({ drain: true });
+    await nitro.hooks.callHook("dev:reload");
+    await vi.waitFor(() => expect(runners).toHaveLength(1));
+    runners[0]!.status = 503;
+    let respond!: () => void;
+    runners[0]!.hold = new Promise<void>((resolve) => (respond = resolve));
+    const res = devServer.fetch(new Request("http://localhost/", { method: "POST" }));
+    await vi.waitFor(() => expect(runners[0]?.fetches).toBe(1));
+    runners[0]!.boot();
+
+    await nitro.hooks.callHook("dev:reload");
+    await vi.waitFor(() => expect(runners).toHaveLength(2));
+    runners[1]!.boot();
+    respond();
+
+    const response = await res;
+    expect(response.status).toBe(503);
+    expect(await response.text()).toBe("runner 0");
+    expect(runners[1]!.fetches).toBe(0);
+    await devServer.close();
+  });
 });
 
 function createServer(devServer: NitroConfig["devServer"] = {}) {

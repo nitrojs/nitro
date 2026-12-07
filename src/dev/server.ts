@@ -54,6 +54,8 @@ class DevServer extends NitroDevApp implements NitroDevServer, RunnerRPCHooks {
   #manager: RunnerManager;
   #workerWebSocket: () => Promise<Partial<Hooks>>;
   #workerIdCtr: number = 0;
+  #runner?: EnvRunner;
+  #bootedRunners = new WeakSet<EnvRunner>();
   #runnerName?: RunnerName;
   #workerError?: unknown;
   #workerRetries: number = 0;
@@ -76,13 +78,12 @@ class DevServer extends NitroDevApp implements NitroDevServer, RunnerRPCHooks {
         if (this.#buildError) {
           return this.#generateError();
         }
-        const workerId = this.#workerIdCtr;
-        const booting = !this.#manager.ready;
+        const runner = this.#runner;
         const response = await this.#manager.fetch(req);
         if (response.status === 503) {
-          // A reload (e.g. a rebuild) replaced the worker before it booted (the next worker may
-          // already be ready when the closed one answers), while a ready worker's 503 is the app's
-          const replaced = booting && this.#workerIdCtr !== workerId;
+          // A reload (e.g. a rebuild) closed the worker before it booted, so the app did not handle
+          // the request (the next worker may already be ready), while a booted worker's 503 is the app's
+          const replaced = runner !== this.#runner && !this.#bootedRunners.has(runner!);
           if (replaced && !req.bodyUsed && !req.signal?.aborted) {
             await response.body?.cancel().catch(() => {});
             continue;
@@ -303,6 +304,12 @@ class DevServer extends NitroDevApp implements NitroDevServer, RunnerRPCHooks {
       data: { entry: this.#entry, ...this.#workerData },
       plugins: this.#plugins,
     });
+    runner.onMessage((message: any) => {
+      if (message?.address) {
+        this.#bootedRunners.add(runner);
+      }
+    });
+    this.#runner = runner;
     await this.#manager.reload(runner, { drain });
   }
 
