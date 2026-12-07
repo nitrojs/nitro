@@ -1,5 +1,5 @@
 import { promises as fsp } from "node:fs";
-import createEtag from "etag";
+import { etag as createEtag } from "etag";
 import { glob } from "tinyglobby";
 import mime from "mime";
 import type { Nitro } from "nitro/types";
