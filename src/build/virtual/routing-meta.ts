@@ -1,6 +1,7 @@
 import { defu } from "defu";
-import { addRoute, createRouter, findAllRoutes } from "rou3";
-import type { Nitro, NormalizedRouteRules } from "nitro/types";
+import type { Nitro, NitroEventHandler, NormalizedRouteRules } from "nitro/types";
+import { parseRouteKey } from "../../presets/_utils/routes.ts";
+import { Router } from "../../routing.ts";
 
 export default function routingMeta(nitro: Nitro) {
   return {
@@ -12,18 +13,22 @@ export default function routingMeta(nitro: Nitro) {
       ];
       const routeHandlers = uniqueBy(handlers, "_importHash");
 
-      // `openAPIEnabled` is a data-only route rule, resolved here for each route
-      const routeRules = createRouter<NormalizedRouteRules>();
-      for (const [route, rules] of Object.entries(nitro.options.routeRules)) {
-        addRoute(routeRules, undefined, route, rules);
-      }
-      const isOpenAPIEnabled = (route: string): boolean | undefined =>
+      // `openAPIEnabled` is a data-only route rule, resolved here for each route.
+      // Rules are matched with the route pattern and the method of the handler,
+      // so a method-scoped rule (`GET /path`) only applies to that method.
+      const routeRules = new Router<NormalizedRouteRules>("", { normalize: false });
+      routeRules._update(
+        Object.entries(nitro.options.routeRules).flatMap(([key, data]) => {
+          const { path, methods } = parseRouteKey(key);
+          return (methods || [""]).map((method) => ({ route: path, method, data }));
+        })
+      );
+      const isOpenAPIEnabled = (h: NitroEventHandler): boolean | undefined =>
         (
           defu(
             {},
-            ...findAllRoutes(routeRules, undefined, route)
-              .map((r) => r.data)
-              .reverse()
+            // From more specific to less specific matches
+            ...routeRules.matchAll(h.method?.toUpperCase() || "", h.route).reverse()
           ) as NormalizedRouteRules
         ).openAPIEnabled;
 
@@ -43,7 +48,7 @@ export const handlersMeta = [
         /* js */ `{ route: ${JSON.stringify(h.route)}, method: ${JSON.stringify(
           h.method?.toLowerCase()
         )},${h.ws ? " ws: true," : ""}${
-          isOpenAPIEnabled(h.route) === false ? " openAPIEnabled: false," : ""
+          isOpenAPIEnabled(h) === false ? " openAPIEnabled: false," : ""
         } meta: ${h._importHash}Meta }`
     )
     .join(",\n")}

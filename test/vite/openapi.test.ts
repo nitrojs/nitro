@@ -53,6 +53,13 @@ describe("openapi", () => {
     expect(spec.paths["/api/admin/health"]).toBeDefined();
     // `defineRouteMeta` takes precedence over route rules
     expect(spec.paths["/api/admin/docs"]).toBeDefined();
+    // A method-scoped route rule only hides that method
+    expect(spec.paths["/api/methods"].get).toBeDefined();
+    expect(spec.paths["/api/methods"].post).toBeUndefined();
+    // Route rules match non-ASCII paths
+    expect(Object.keys(spec.paths).filter((path) => path.includes("caf"))).toEqual([]);
+    // Global definitions of hidden routes are kept
+    expect(spec.components.schemas.Shared).toEqual({ type: "object" });
     // Other routes are kept
     expect(spec.paths["/api/meta/test"]).toBeDefined();
 

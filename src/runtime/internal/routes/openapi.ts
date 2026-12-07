@@ -64,6 +64,14 @@ function getHandlersMeta(): {
   let globals: OpenAPIGlobals = {};
 
   for (const h of handlersMeta) {
+    const { $global, ...openAPI } = h.meta?.openAPI || {};
+
+    // Global definitions of a hidden route can still be referenced by other routes
+    if ($global) {
+      // TODO: Warn on conflicting global definitions?
+      globals = defu($global, globals);
+    }
+
     // Route meta takes precedence over the `openAPIEnabled` route rule
     if ((h.meta?.openAPIEnabled ?? h.openAPIEnabled) === false) {
       continue;
@@ -72,7 +80,6 @@ function getHandlersMeta(): {
     const { route, parameters } = normalizeRoute(h.route || "");
     const tags = defaultTags(h.route || "");
     const method = (h.method || "get").toLowerCase() as Lowercase<HTTPMethod>;
-    const { $global, ...openAPI } = h.meta?.openAPI || {};
 
     const item: PathItemObject = {
       [method]: {
@@ -84,11 +91,6 @@ function getHandlersMeta(): {
         parameters: mergeParameters(parameters, openAPI.parameters),
       } as OperationObject,
     };
-
-    if ($global) {
-      // TODO: Warn on conflicting global definitions?
-      globals = defu($global, globals);
-    }
 
     if (paths[route] === undefined) {
       paths[route] = item;

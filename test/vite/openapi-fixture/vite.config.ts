@@ -9,6 +9,8 @@ export default defineConfig({
       routeRules: {
         "/api/admin/**": { openAPIEnabled: false },
         "/api/admin/health": { openAPIEnabled: true },
+        "POST /api/methods": { openAPIEnabled: false },
+        "/api/café": { openAPIEnabled: false },
       },
       openAPI: {
         meta: {
