@@ -93,7 +93,7 @@
     "@deno/types": "^0.0.1",
     "@netlify/edge-functions": "^4.0.4",
     "@netlify/functions": "^6.1.2",
-    "@rollup/plugin-alias": "^6.0.1",
+    "@rollup/plugin-alias": "^6.1.0",
     "@rollup/plugin-commonjs": "^29.0.3",
     "@rollup/plugin-inject": "^5.0.5",
     "@rollup/plugin-json": "^6.1.0",
@@ -131,7 +131,7 @@
     "execa": "^10.2.1",
     "exsolve": "^1.2.0",
     "get-port-please": "^3.2.0",
-    "get-tsconfig": "^4.14.3",
+    "get-tsconfig": "^4.14.4",
     "giget": "^3.3.1",
     "gzip-size": "^7.0.0",
     "hookable": "^6.1.2",
@@ -171,7 +171,7 @@
     "unstorage": "^2.0.0-beta.0",
     "unwasm": "^0.6.3",
     "vite": "^8.4.1",
-    "vite7": "npm:vite@^7.3.7",
+    "vite7": "npm:vite@^7.3.8",
     "vitest": "^5.1.2",
     "wrangler": "^4.171.0",
     "xml2js": "^0.6.2",
@@ -180,7 +180,7 @@
   "engines": {
     "node": ">=22.22.0"
   },
-  "packageManager": "pnpm@11.28.11",
+  "packageManager": "pnpm@11.29.0",
   "compatiblePackages": {
     "schemaVersion": 1,
     "vite": {
