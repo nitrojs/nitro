@@ -54,6 +54,8 @@ class DevServer extends NitroDevApp implements NitroDevServer, RunnerRPCHooks {
   #manager: RunnerManager;
   #workerWebSocket: () => Promise<Partial<Hooks>>;
   #workerIdCtr: number = 0;
+  #runner?: EnvRunner;
+  #bootedRunners = new WeakSet<EnvRunner>();
   #runnerName?: RunnerName;
   #workerError?: unknown;
   #workerRetries: number = 0;
@@ -66,6 +68,7 @@ class DevServer extends NitroDevApp implements NitroDevServer, RunnerRPCHooks {
   constructor(nitro: Nitro) {
     super(nitro, async (event) => {
       const req = event.req as Request;
+      let waitedRunner: EnvRunner | undefined;
       while (true) {
         if (this.#building) {
           await this.#waitForBuild();
@@ -76,14 +79,34 @@ class DevServer extends NitroDevApp implements NitroDevServer, RunnerRPCHooks {
         if (this.#buildError) {
           return this.#generateError();
         }
-        const workerId = this.#workerIdCtr;
+        const runner = this.#runner;
         const response = await this.#manager.fetch(req);
-        if (response.status === 503 && !this.#manager.ready) {
-          // A reload (e.g. a rebuild) replaced the worker before it could handle the request
-          if (this.#workerIdCtr !== workerId && !req.bodyUsed) {
+        if (response.status === 503) {
+          // A reload (e.g. a rebuild) closed the worker before it booted, so the app did not handle
+          // the request (the next worker may already be ready), while a booted worker's 503 is the app's
+          const retryable =
+            !this.#bootedRunners.has(runner!) && !req.bodyUsed && !req.signal?.aborted;
+          if (retryable && runner !== this.#runner) {
+            await response.body?.cancel().catch(() => {});
             continue;
           }
-          return this.#generateError();
+          // The worker is still booting after the runner gave up waiting for its address (e.g. a slow miniflare start)
+          if (retryable && runner && !runner.closed && waitedRunner !== runner) {
+            waitedRunner = runner;
+            await response.body?.cancel().catch(() => {});
+            const ready = await this.#waitForBuild().then(
+              () => true,
+              () => false
+            );
+            if (ready) {
+              continue;
+            }
+            return this.#generateError();
+          }
+          if (!this.#manager.ready) {
+            await response.body?.cancel().catch(() => {});
+            return this.#generateError();
+          }
         }
         return response;
       }
@@ -296,6 +319,12 @@ class DevServer extends NitroDevApp implements NitroDevServer, RunnerRPCHooks {
       data: { entry: this.#entry, ...this.#workerData },
       plugins: this.#plugins,
     });
+    runner.onMessage((message: any) => {
+      if (message?.address) {
+        this.#bootedRunners.add(runner);
+      }
+    });
+    this.#runner = runner;
     await this.#manager.reload(runner, { drain });
   }
 
