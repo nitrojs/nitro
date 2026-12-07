@@ -21,6 +21,7 @@ import { _isWorkerdRunner } from "./env.ts";
 import { setupDevPageTemplate } from "./_page-template-dev.ts";
 import { ASSET_EXT_RE } from "../../utils/regex.ts";
 import { isViteRoute } from "./_middleware-route.ts";
+import { matchNitroRoute } from "../../routing.ts";
 
 // https://vite.dev/guide/api-environment-runtimes.html#modulerunner
 
@@ -180,7 +181,8 @@ export async function configureViteDevServer(ctx: NitroPluginContext, server: Vi
 
   // `nitro.routing.hasRoute`: dev app routes too, never what Vite serves itself
   nitro._devHasRoute = (method, url) =>
-    !isViteRoute(server, url) && !!ctx.devApp!.matchRoute(method, url).explicit;
+    !isViteRoute(server, url) &&
+    (matchNitroRoute(nitro, method, url).explicit || ctx.devApp!.hasRoute(method, url));
 
   // Page template, compiled into the renderer template module
   const pageTemplate = setupDevPageTemplate(ctx, server, nitroEnv);
@@ -342,20 +344,23 @@ export async function configureViteDevServer(ctx: NitroPluginContext, server: Vi
       return next();
     }
 
-    const match = ctx.devApp!.matchRoute(req.method || "", req.url!);
-    const matchedHandlers = match.handlers;
+    const { handlers: matchedHandlers, explicit } = matchNitroRoute(
+      nitro,
+      req.method || "",
+      req.url!
+    );
+
+    // An explicit user route is a deterministic match and always wins, regardless of how the
+    // browser tags the request (#4108, #4241, #4252, #4270) — no heuristic may override it.
+    if (explicit) {
+      return nitroDevMiddleware(req, res, next);
+    }
 
     // Explicit dev app routes (dev handlers, dev proxies and public asset dirs without
     // fallthrough) are explicit too; their response (even a 404) is final, since falling through
     // to the Nitro env would let the SSR catch-all answer an asset load (#4234).
-    if (match.explicit === "dev") {
+    if (ctx.devApp!.hasRoute(req.method || "", req.url!)) {
       req._nitroDevRoute = true;
-      return nitroDevMiddleware(req, res, next);
-    }
-
-    // An explicit user route is a deterministic match and always wins, regardless of how the
-    // browser tags the request (#4108, #4241, #4252, #4270) — no heuristic may override it.
-    if (match.explicit === "route") {
       return nitroDevMiddleware(req, res, next);
     }
 

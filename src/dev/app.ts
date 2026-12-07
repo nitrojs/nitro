@@ -1,5 +1,4 @@
-import type { CompressOptions, Nitro, NitroEventHandler } from "nitro/types";
-import { matchNitroRoute } from "../routing.ts";
+import type { CompressOptions, Nitro } from "nitro/types";
 import type { H3Event, HTTPHandler } from "h3";
 import type { Hooks } from "crossws";
 import type { IncomingMessage } from "node:http";
@@ -24,13 +23,6 @@ import devErrorHandler, {
   defaultHandler as devErrorHandlerInternal,
   loadStackTrace,
 } from "../runtime/internal/error/dev.ts";
-
-export interface DevRouteMatch {
-  /** Handlers of `nitro.routing.routes` matching the request, root catch-alls included. */
-  handlers: NitroEventHandler[];
-  /** `route` for a Nitro route other than a root catch-all, `dev` for a dev app route. */
-  explicit?: "route" | "dev";
-}
 
 export class NitroDevApp {
   nitro: Nitro;
@@ -156,32 +148,17 @@ export class NitroDevApp {
   }
 
   /**
-   * Whether `path` (including the Nitro `baseURL`) matches an explicit dev app route: a dev handler
-   * route, a dev proxy, or a public asset dir without fallthrough. Root catch-alls are excluded.
+   * Whether a request `url` (with or without the Nitro `baseURL`) matches an explicit dev app
+   * route: a dev handler route, a dev proxy, or a public asset dir without fallthrough. Root
+   * catch-alls are excluded. `HEAD` falls back to `GET` routes.
    */
-  hasRoute(method: string, path: string): boolean {
+  hasRoute(method: string, url: string): boolean {
     method = method.toUpperCase();
+    const path = new URL(withBase(url, this.nitro.options.baseURL), "http://localhost").pathname;
     return !!(
       findRoute(this.#routes, method, path) ||
       (method === "HEAD" && findRoute(this.#routes, "GET", path))
     );
-  }
-
-  /**
-   * Match a request `url` (with or without the Nitro `baseURL`) against the Nitro routes and the
-   * dev app routes. `HEAD` falls back to `GET` routes.
-   */
-  matchRoute(method: string, url: string): DevRouteMatch {
-    const { handlers, explicit } = matchNitroRoute(this.nitro, method, url);
-    if (explicit) {
-      return { handlers, explicit: "route" };
-    }
-    const pathname = new URL(withBase(url, this.nitro.options.baseURL), "http://localhost")
-      .pathname;
-    if (this.hasRoute(method, pathname)) {
-      return { handlers, explicit: "dev" };
-    }
-    return { handlers };
   }
 
   #addRoute(method: string, route: string) {

@@ -8,6 +8,7 @@ import { createDevServer, type NitroDevServer } from "../../dev/server.ts";
 import { hasEmittedAssets } from "../rspack/dev.ts";
 import { useNitro } from "./_context.ts";
 import type { NitroDevApp } from "../../dev/app.ts";
+import { matchNitroRoute } from "../../routing.ts";
 import { isAssetRequest, isPageRequest } from "./_dev-routing.ts";
 
 type Next = (error?: unknown) => void;
@@ -37,9 +38,10 @@ export function setupDevServer(api: RsbuildPluginAPI, ctx: NitroRsbuildContext) 
 
   api.onBeforeStartDevServer(({ server }) => {
     const nitro = useNitro(ctx);
-    const devServer = createDevServer(nitro) as NitroDevServer & Pick<NitroDevApp, "matchRoute">;
+    const devServer = createDevServer(nitro) as NitroDevServer & Pick<NitroDevApp, "hasRoute">;
     // `nitro.routing.hasRoute`: dev app routes too (explicit routes are handled before Rsbuild)
-    nitro._devHasRoute = (method, url) => !!devServer.matchRoute(method, url).explicit;
+    nitro._devHasRoute = (method, url) =>
+      matchNitroRoute(nitro, method, url).explicit || devServer.hasRoute(method, url);
     const handle = createNodeHandler(nitro, devServer);
 
     // The SSR renderer renders pages instead of the client HTML (served by Rsbuild otherwise)
