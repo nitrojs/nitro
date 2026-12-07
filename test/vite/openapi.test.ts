@@ -56,6 +56,10 @@ describe("openapi", () => {
     // A method-scoped route rule only hides that method
     expect(spec.paths["/api/methods"].get).toBeDefined();
     expect(spec.paths["/api/methods"].post).toBeUndefined();
+    // A route without a method is documented as GET, so a GET rule hides it
+    expect(spec.paths["/api/example"]).toBeUndefined();
+    // A HEAD rule takes precedence over the GET rule it would inherit
+    expect(spec.paths["/api/check"].head).toBeDefined();
     // Route rules match non-ASCII paths
     expect(Object.keys(spec.paths).filter((path) => path.includes("caf"))).toEqual([]);
     // Global definitions of hidden routes are kept
