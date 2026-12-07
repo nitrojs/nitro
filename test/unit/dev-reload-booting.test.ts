@@ -1,4 +1,4 @@
-import type { Nitro } from "nitro/types";
+import type { Nitro, NitroConfig } from "nitro/types";
 import { createHooks } from "hookable";
 import { describe, expect, it, vi } from "vitest";
 
@@ -20,26 +20,86 @@ vi.mock("../../src/build/info.ts", () => ({
 const { createDevServer } = await import("../../src/dev/server.ts");
 
 describe("dev server reload of a booting worker", () => {
-  it("serves an in-flight request with the next worker", async () => {
+  it.each([false, true])(
+    "serves an in-flight request with the next worker (next worker ready first: %s)",
+    async (nextReadyFirst) => {
+      runners.length = 0;
+      const { nitro, devServer } = createServer();
+      await nitro.hooks.callHook("dev:reload");
+      const res = devServer.fetch(new Request("http://localhost/"));
+      await vi.waitFor(() => expect(runners[0]?.fetches).toBe(1));
+
+      // A rebuild replaces the worker before it is ready
+      await nitro.hooks.callHook("dev:reload");
+      await vi.waitFor(() => expect(runners).toHaveLength(2));
+      expect(runners[0]!.closed).toBe(true);
+      // The closed worker answers once it polls for its address, before or after the next one is ready
+      if (nextReadyFirst) {
+        runners[1]!.boot();
+        runners[0]!.poll();
+      } else {
+        runners[0]!.poll();
+        await vi.waitFor(() => expect(runners[1]!.fetches).toBe(1));
+        runners[1]!.boot();
+      }
+
+      const response = await res;
+      expect(response.status).toBe(200);
+      expect(await response.text()).toBe("runner 1");
+      await devServer.close();
+    }
+  );
+
+  it("keeps a 503 of the app when a reload drains its ready worker", async () => {
     runners.length = 0;
-    const { nitro, devServer } = createServer();
+    const { nitro, devServer } = createServer({ drain: true });
     await nitro.hooks.callHook("dev:reload");
+    await vi.waitFor(() => expect(runners).toHaveLength(1));
+    runners[0]!.boot();
+    runners[0]!.status = 503;
+    let respond!: () => void;
+    runners[0]!.hold = new Promise<void>((resolve) => (respond = resolve));
     const res = devServer.fetch(new Request("http://localhost/"));
     await vi.waitFor(() => expect(runners[0]?.fetches).toBe(1));
 
-    // A rebuild replaces the worker before it is ready
     await nitro.hooks.callHook("dev:reload");
     await vi.waitFor(() => expect(runners).toHaveLength(2));
     runners[1]!.boot();
+    respond();
 
     const response = await res;
-    expect(response.status).toBe(200);
-    expect(await response.text()).toBe("runner 1");
+    expect(response.status).toBe(503);
+    expect(await response.text()).toBe("runner 0");
+    expect(runners[1]!.fetches).toBe(0);
+    await devServer.close();
+  });
+
+  it("keeps a 503 of the app when the worker booted after the request was sent", async () => {
+    runners.length = 0;
+    const { nitro, devServer } = createServer({ drain: true });
+    await nitro.hooks.callHook("dev:reload");
+    await vi.waitFor(() => expect(runners).toHaveLength(1));
+    runners[0]!.status = 503;
+    let respond!: () => void;
+    runners[0]!.hold = new Promise<void>((resolve) => (respond = resolve));
+    const res = devServer.fetch(new Request("http://localhost/", { method: "POST" }));
+    await vi.waitFor(() => expect(runners[0]?.fetches).toBe(1));
+    runners[0]!.boot();
+
+    await nitro.hooks.callHook("dev:reload");
+    await vi.waitFor(() => expect(runners).toHaveLength(2));
+    runners[1]!.boot();
+    respond();
+
+    const response = await res;
+    expect(response.status).toBe(503);
+    expect(await response.text()).toBe("runner 0");
+    expect(runners[1]!.fetches).toBe(0);
     await devServer.close();
   });
 });
 
-function createServer() {
+function createServer(devServer: NitroConfig["devServer"] = {}) {
   const nitro = {
     logger: { info() {}, warn() {}, error() {} },
     hooks: createHooks(),
@@ -48,7 +108,7 @@ function createServer() {
       buildDir: "/app/.nitro/",
       baseURL: "/",
       output: { dir: "/app/.output", serverDir: "server" },
-      devServer: { watch: [], devtoolsJson: false, runner: "node-worker" },
+      devServer: { watch: [], devtoolsJson: false, runner: "node-worker", ...devServer },
       devHandlers: [],
       publicAssets: [],
       devProxy: {},
@@ -57,11 +117,13 @@ function createServer() {
   return { nitro, devServer: createDevServer(nitro) };
 }
 
-/** Like the env-runner runners: requests wait for the worker address, or get a 503 once closed. */
+/** Like the env-runner runners: requests wait for the worker address, or get a 503 once closed (on the next poll). */
 class BootingRunner {
   closed = false;
   address?: { host: string; port: number };
   fetches = 0;
+  status = 200;
+  hold?: Promise<void>;
   #boot!: () => void;
   #booted = new Promise<void>((resolve) => (this.#boot = resolve));
   #listeners = new Set<(message: unknown) => void>();
@@ -74,6 +136,10 @@ class BootingRunner {
 
   get ready() {
     return !this.closed && !!this.address;
+  }
+
+  poll() {
+    this.#boot();
   }
 
   boot() {
@@ -90,7 +156,8 @@ class BootingRunner {
     if (!this.address) {
       return new Response("env runner is unavailable", { status: 503 });
     }
-    return new Response(`runner ${this.id}`);
+    await this.hold;
+    return new Response(`runner ${this.id}`, { status: this.status });
   };
 
   onMessage(listener: (message: unknown) => void) {
@@ -113,6 +180,5 @@ class BootingRunner {
 
   async close() {
     this.closed = true;
-    this.#boot();
   }
 }
