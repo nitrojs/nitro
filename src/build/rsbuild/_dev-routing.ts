@@ -1,13 +1,5 @@
 import type { IncomingMessage } from "node:http";
-import type { NitroDevApp } from "../../dev/app.ts";
 import { ASSET_EXT_RE } from "../../utils/regex.ts";
-
-export type DevApp = Pick<NitroDevApp, "matchRoute">;
-
-/** Whether a request matches a Nitro route other than a root catch-all (or a dev app route). */
-export function isExplicitRoute(devApp: DevApp, req: IncomingMessage): boolean {
-  return !!devApp.matchRoute(req.method || "GET", req.url!).explicit;
-}
 
 /** Whether a request is a page navigation (`GET` for HTML, without a file extension or `.html`). */
 export function isPageRequest(req: IncomingMessage): boolean {
