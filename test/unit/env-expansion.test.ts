@@ -125,6 +125,31 @@ describe("expandEnv", () => {
     expect(expandEnv(options, "test")).toBe(options);
   });
 
+  for (const [value, enabled] of [
+    ["false", false],
+    ["0", false],
+    ["true", true],
+    ["1", true],
+  ] as const) {
+    it(`NITRO_ENV_EXPANSION=${value} ${enabled ? "keeps it enabled" : "disables it"}`, () => {
+      vi.stubEnv("NITRO_ENV_EXPANSION", value);
+      vi.stubEnv("PGHOST", "db.internal");
+      expect(expandEnv({ host: "{{PGHOST}}" }, "test")).toEqual({
+        host: enabled ? "db.internal" : "{{PGHOST}}",
+      });
+    });
+  }
+
+  it("prefers the `nitro.envExpansion` runtime config over NITRO_ENV_EXPANSION", () => {
+    vi.stubEnv("PGHOST", "db.internal");
+    vi.stubEnv("NITRO_ENV_EXPANSION", "false");
+    virtualRuntimeConfig.runtimeConfig = { nitro: { envExpansion: true } };
+    expect(expandEnv("{{PGHOST}}", "test")).toBe("db.internal");
+    vi.stubEnv("NITRO_ENV_EXPANSION", "true");
+    virtualRuntimeConfig.runtimeConfig = { nitro: { envExpansion: false } };
+    expect(expandEnv("{{PGHOST}}", "test")).toBe("{{PGHOST}}");
+  });
+
   it("does not mutate the given options", () => {
     vi.stubEnv("PGHOST", "db.internal");
     const options = { host: "{{PGHOST}}", nested: { host: "{{PGHOST}}" } };

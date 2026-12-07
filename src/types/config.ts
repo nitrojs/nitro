@@ -1544,7 +1544,7 @@ export interface NitroRuntimeConfig {
     envPrefix?: string;
     /**
      * Expand `{{VAR}}` placeholders from `process.env` at runtime in runtime config values and in
-     * `database` and `kv` options (default: `true`).
+     * `database` and `kv` options (default: `true`, or `NITRO_ENV_EXPANSION`).
      *
      * @see https://nitro.build/docs/configuration#env-expansion
      */
