@@ -44,6 +44,11 @@ describe("vite: require of SSR externals", () => {
     }
   );
 
+  it("prerenders a route requiring a dependency lazily", async () => {
+    const body = await readFile(join(outDir, "public/lazy"), "utf8");
+    expect(JSON.parse(body)).toEqual({ value: "lazy" });
+  });
+
   async function fetchJSON(path: string) {
     const { fetch } = await import(join(outDir, "server/index.mjs")).then((m) => m.default);
     const res = await fetch(new Request(new URL(path, "http://localhost")));
