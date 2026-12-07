@@ -20,13 +20,17 @@ describe.each(["/", "/app/"])("vite:plugin api hasRoute (baseURL: %s)", (baseURL
     process.env.NITRO_TEST_BASE_URL = baseURL;
     process.chdir(rootDir);
     server = await createServer({ root: rootDir, logLevel: "warn" });
-    api = server.config.plugins.find((p) => p.name === "nitro:main")?.api;
+    api = server.config.plugins.find((p) => p.name === "nitro")?.api;
   }, 30_000);
 
   afterAll(async () => {
     await server?.close();
     delete process.env.NITRO_TEST_BASE_URL;
     process.chdir(originalCwd);
+  });
+
+  test("exposes the nitro instance", () => {
+    expect(api.nitro?.options.baseURL).toBe(baseURL);
   });
 
   test("matches explicit routes", () => {

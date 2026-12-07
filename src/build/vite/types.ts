@@ -28,10 +28,13 @@ export interface NitroPluginConfig extends NitroConfig {
 }
 
 /**
- * API of the `nitro:main` Vite plugin, for frameworks building on Nitro:
- * `server.config.plugins.find((p) => p.name === "nitro:main")?.api`.
+ * API of the `nitro` Vite plugin, for frameworks building on Nitro:
+ * `config.plugins.find((p) => p.name === "nitro")?.api`.
  */
 export interface NitroVitePluginAPI {
+  /** The Nitro instance, available once the Vite `config` hook of Nitro has run. */
+  readonly nitro: Nitro | undefined;
+
   /**
    * Whether Nitro serves a request in dev with an explicit route: a Nitro route other than a root
    * catch-all (such as the SSR renderer), a dev handler, a dev proxy or a public asset dir without

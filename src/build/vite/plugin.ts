@@ -6,11 +6,10 @@ import type {
   EnvironmentOptions,
   PluginOption,
   UserConfig,
-  ViteDevServer,
   Plugin as VitePlugin,
 } from "vite";
 import type { InputOption } from "rollup";
-import type { NitroPluginConfig, NitroPluginContext, NitroVitePluginAPI } from "./types.ts";
+import type { NitroPluginConfig, NitroPluginContext } from "./types.ts";
 import { resolve } from "pathe";
 import { normalizeAliases, resolveAlias } from "pathe/utils";
 import { createNitro, prepare } from "../../builder.ts";
@@ -32,7 +31,7 @@ import { NitroDevApp } from "../../dev/app.ts";
 import { nitroPreviewPlugin } from "./preview.ts";
 import { nitroAssetsImport } from "./_assets.ts";
 import { defu } from "defu";
-import { isViteRoute } from "./_middleware-route.ts";
+import { nitroAPI } from "./_api.ts";
 import type { Nitro, NitroConfig, NitroModule } from "nitro/types";
 import { nitroDevServiceProxy, SERVICE_MANIFEST_FILE, viteServiceLoader } from "./services.ts";
 import { checkServerEntry, findSSREntry, useSSRServiceRenderer } from "../services.ts";
@@ -56,6 +55,7 @@ export function nitro(pluginConfig: NitroPluginConfig = {}): VitePlugin[] {
   }
   const ctx: NitroPluginContext = createContext(pluginConfig);
   return [
+    nitroAPI(ctx),
     nitroInit(ctx),
     nitroEnv(ctx),
     nitroRootOutDir(),
@@ -267,19 +267,10 @@ function nitroEnvAliases(_aliases: Record<string, string>, keys: string[]): Vite
 }
 
 function nitroMain(ctx: NitroPluginContext): VitePlugin {
-  let devServer: ViteDevServer | undefined;
-  const api: NitroVitePluginAPI = {
-    hasRoute: (method, url) =>
-      !!devServer &&
-      !!ctx.devApp &&
-      !isViteRoute(devServer, url) &&
-      !!ctx.devApp.matchRoute(method, url).explicit,
-  };
   return {
     name: "nitro:main",
     sharedDuringBuild: true,
     apply: (_config, configEnv) => !configEnv.isPreview,
-    api,
 
     async config(userConfig, _configEnv) {
       debug("[main] Extending config (appType, resolve, server)");
@@ -401,7 +392,6 @@ function nitroMain(ctx: NitroPluginContext): VitePlugin {
       if (ctx._isVitest) {
         return;
       }
-      devServer = server;
       debug("[main] Configuring dev server");
       const { configureViteDevServer } = await import("./dev.ts");
       return configureViteDevServer(ctx, server);
