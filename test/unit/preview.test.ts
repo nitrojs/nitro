@@ -1,4 +1,5 @@
 import { chmod, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { execSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { parseArgs, type ArgsDef } from "citty";
 import consola from "consola";
@@ -9,6 +10,15 @@ import previewCommand from "../../src/cli/commands/preview.ts";
 import { startPreview } from "../../src/preview.ts";
 
 vi.mock("srvx", () => ({ serve: vi.fn() }));
+
+const hasBun = (() => {
+  try {
+    execSync("bun --version", { stdio: "ignore" });
+    return true;
+  } catch {
+    return false;
+  }
+})();
 
 describe("preview", () => {
   let rootDir: string;
@@ -71,6 +81,35 @@ describe("preview", () => {
     await preview.close();
     expect(warn).not.toHaveBeenCalled();
   });
+
+  it.runIf(hasBun && !process.versions.bun)(
+    "runs bun preset builds with bun when not running in Bun",
+    async () => {
+      await mkdir(join(rootDir, ".output/server"), { recursive: true });
+      await writeFile(
+        join(rootDir, ".output/nitro.json"),
+        JSON.stringify({
+          date: new Date(Date.now() + 60_000).toJSON(),
+          preset: "bun",
+          versions: { nitro: "3" },
+          serverEntry: "server/index.mjs",
+          commands: { preview: "bun run ./server/index.mjs" },
+        })
+      );
+      await writeFile(
+        join(rootDir, ".output/server/index.mjs"),
+        "export default { fetch: () => new Response(globalThis.Bun ? 'bun' : 'node') };"
+      );
+      vi.spyOn(consola, "info").mockImplementation(() => {});
+      const preview = await startPreview({ rootDir });
+      try {
+        const res = await preview.fetch(new Request("http://localhost/") as any);
+        expect(await res.text()).toBe("bun");
+      } finally {
+        await preview.close();
+      }
+    }
+  );
 
   it.skipIf(process.platform === "win32" || process.versions.bun)(
     "waits for the wrangler process to exit on close",
