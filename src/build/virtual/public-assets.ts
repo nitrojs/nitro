@@ -20,6 +20,13 @@ const readAssetHandler: Record<
   inline: "inline",
 };
 
+const devAssetsCache = new WeakMap<Nitro, Record<string, PublicAsset>>();
+
+function getReadAssetHandler(nitro: Nitro) {
+  type _serveStaticAsKey = Exclude<typeof nitro.options.serveStatic, boolean> | "true" | "false";
+  return readAssetHandler[nitro.options.serveStatic as _serveStaticAsKey] || "null";
+}
+
 export default function publicAssets(nitro: Nitro) {
   return [
     // public-assets-data
@@ -44,6 +51,15 @@ export default function publicAssets(nitro: Nitro) {
                 size: 0,
               };
             }
+          }
+          if (getReadAssetHandler(nitro) === "node") {
+            // Keep previously discovered dev entries when `_hasFile` validates disk state, so a
+            // file deleted before a rebuild resolves immediately if restored later.
+            const prevAssets = devAssetsCache.get(nitro) ?? {};
+            for (const [assetId, entry] of Object.entries(prevAssets)) {
+              assets[assetId] ??= entry;
+            }
+            devAssetsCache.set(nitro, { ...assets });
           }
           return `export default ${JSON.stringify(assets, null, 2)};`;
         }
@@ -127,10 +143,7 @@ export default function publicAssets(nitro: Nitro) {
             ])
         );
 
-        // prettier-ignore
-        type _serveStaticAsKey = Exclude<typeof nitro.options.serveStatic, boolean> | "true" | "false";
-        // prettier-ignore
-        const handlerName = readAssetHandler[nitro.options.serveStatic as _serveStaticAsKey] || "null";
+        const handlerName = getReadAssetHandler(nitro);
         const readAssetImport = `#nitro/virtual/public-assets-${handlerName}`;
         // In dev, public files are served live from disk, so check their presence dynamically
         const checkDisk = Boolean(nitro.options.dev && handlerName === "node");
@@ -150,7 +163,9 @@ function _hasFile (assetId) {
     : ""
 }
 export function isPublicAssetURL(id = '') {
-  return ${checkDisk ? "_hasFile(id)" : "!!assets[id]"} || isPublicAssetBaseURL(id)
+  const indexId = id && (id.endsWith('/') ? id : id + '/') + 'index.html'
+  return ${checkDisk ? "_hasFile(id)" : "!!assets[id]"} || isPublicAssetBaseURL(id) ||
+    (!!indexId && ${checkDisk ? "_hasFile(indexId)" : "!!assets[indexId]"})
 }
 
 export function isPublicAssetBaseURL(id = '') {
@@ -171,7 +186,7 @@ export function getAsset (id) {
   return ${checkDisk ? "_hasFile(id) ? assets[id] : undefined" : "assets[id]"}
 }
 
-// Encoding extensions by flag bit (\`EncodingMap\` of the static middleware must not add others)
+// Encoding extensions by flag bit (\`Encodings\` of the static middleware must not add others)
 const _exts = ['', '.br', '.gz', '.zst']
 // Bit offset of the \`id/index.html + ext\` flags, after the \`id + ext\` ones
 const _INDEX = _exts.length

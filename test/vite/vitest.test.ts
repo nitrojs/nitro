@@ -63,7 +63,7 @@ describe("vite: vitest", () => {
         .map((t: any) => `${t.fullName}: ${t.failureMessages.join("\n")}`)
     );
     expect(failures, stdout + stderr).toEqual([]);
-    expect(results.numPassedTests).toBe(7);
+    expect(results.numPassedTests).toBe(8);
     expect(results.success).toBe(true);
     // One app per test file that uses it (`node.spec.ts` does not)
     expect(readFileSync(logFile, "utf8")).toBe("runtime:close:200\n".repeat(3));

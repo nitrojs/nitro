@@ -260,6 +260,18 @@ describe("virtual/public-assets lookup", () => {
     expect(isPublicAssetURL("/api/hello")).toBe(false);
   });
 
+  it("treats a directory url as public when index.html is in the manifest", () => {
+    expect(isPublicAssetURL("/")).toBe(true);
+    expect(isPublicAssetURL("/docs")).toBe(true);
+    expect(isPublicAssetURL("/docs/")).toBe(true);
+    expect(isPublicAssetURL("/page/")).toBe(true);
+    expect(isPublicAssetURL("/docs/index.html")).toBe(true);
+    expect(isPublicAssetURL("/doc")).toBe(false);
+    expect(isPublicAssetURL("/docs/index")).toBe(false);
+    expect(isPublicAssetURL("")).toBe(false);
+    expect(isPublicAssetURL("/foo.css")).toBe(false);
+  });
+
   it("matches only public asset bases with isPublicAssetBaseURL", () => {
     expect(isPublicAssetBaseURL("/_nuxt/missing.js")).toBe(true);
     expect(isPublicAssetBaseURL("/_nuxt/entry.js")).toBe(true);
@@ -292,6 +304,8 @@ describe("virtual/public-assets lookup", () => {
     expect(devLookup.hasEncodedVariants("/asset.txt")).toBe(true);
     expect(devLookup.resolveAsset("/asset.txt", [".gz", ""])).toBe("/asset.txt.gz");
     expect(devLookup.isPublicAssetURL("/asset.txt")).toBe(true);
+    expect(devLookup.isPublicAssetURL("/docs")).toBe(true);
+    expect(devLookup.isPublicAssetURL("/docs/")).toBe(true);
 
     // Deleting only the compressed variant drops Vary/encoded resolution while keeping plain
     present.delete("/app/public/asset.txt.gz");
@@ -308,6 +322,8 @@ describe("virtual/public-assets lookup", () => {
     expect(devLookup.resolveAsset("/asset.txt", [".gz", ""])).toBeUndefined();
     expect(devLookup.hasAsset("/docs")).toBe(false);
     expect(devLookup.hasAsset("/docs/")).toBe(false);
+    expect(devLookup.isPublicAssetURL("/docs")).toBe(false);
+    expect(devLookup.isPublicAssetURL("/docs/")).toBe(false);
 
     // Non-fallthrough base URLs still count as public asset URLs even when missing
     present.delete("/app/public/_nuxt/app.js");
@@ -316,8 +332,10 @@ describe("virtual/public-assets lookup", () => {
 
     // Recreating the file makes it resolvable again without rebuilding the manifest
     present.add("/app/public/asset.txt");
+    present.add("/app/public/docs/index.html");
     expect(devLookup.hasAsset("/asset.txt")).toBe(true);
     expect(devLookup.isPublicAssetURL("/asset.txt")).toBe(true);
+    expect(devLookup.isPublicAssetURL("/docs")).toBe(true);
     expect(devLookup.getAsset("/asset.txt")?.path).toBe("/app/public/asset.txt");
   });
 });
@@ -382,5 +400,53 @@ describe("public assets manifest", () => {
     expect(Date.parse((await asset(true)).mtime)).not.toBeNaN();
     expect((await asset(false)).mtime).toBe("");
     expect((await asset(new Date(0))).mtime).toBe("1970-01-01T00:00:00.000Z");
+  });
+
+  it("retains deleted dev entries across rebuilds when checking disk", async () => {
+    const outDir = await mkdtemp(join(tmpdir(), "nitro-public-assets-"));
+    tempDirs.push(outDir);
+    const publicDir = join(outDir, "public");
+    await mkdir(publicDir, { recursive: true });
+    await writeFile(join(publicDir, "asset.txt"), "asset");
+
+    const parseManifest = async (nitro: Nitro) => {
+      const template = publicAssets(nitro).find(
+        (t) => t.id === "#nitro/virtual/public-assets-data"
+      )!.template as () => Promise<string>;
+      return JSON.parse((await template()).replace(/^export default |;$/g, ""));
+    };
+
+    const devNitro = {
+      options: {
+        dev: true,
+        baseURL: "/",
+        serveStatic: true,
+        ignore: [],
+        publicAssets: [{ dir: publicDir, baseURL: "/" }],
+      },
+    } as unknown as Nitro;
+    expect((await parseManifest(devNitro))["/asset.txt"]).toMatchObject({
+      path: expect.stringContaining("asset.txt"),
+    });
+
+    await rm(join(publicDir, "asset.txt"));
+    expect((await parseManifest(devNitro))["/asset.txt"]).toMatchObject({
+      path: expect.stringContaining("asset.txt"),
+    });
+
+    // Non-node static handlers do not check disk dynamically and must still prune
+    await writeFile(join(publicDir, "inline.txt"), "inline");
+    const inlineNitro = {
+      options: {
+        dev: true,
+        baseURL: "/",
+        serveStatic: "inline",
+        ignore: [],
+        publicAssets: [{ dir: publicDir, baseURL: "/" }],
+      },
+    } as unknown as Nitro;
+    expect((await parseManifest(inlineNitro))["/inline.txt"]).toBeDefined();
+    await rm(join(publicDir, "inline.txt"));
+    expect((await parseManifest(inlineNitro))["/inline.txt"]).toBeUndefined();
   });
 });

@@ -7,7 +7,7 @@ import { runtimeDir } from "#nitro/meta";
 import { normalizeRoute } from "h3";
 import { addRoute, createRouter, findRoute, findAllRoutes } from "rou3";
 import { compileRouterToString } from "rou3/compiler";
-import { joinURL } from "ufo";
+import { joinURL, withBase } from "ufo";
 import { hash } from "./utils/hash.ts";
 
 const isGlobalMiddleware = (h: NitroEventHandler) => !h.method && (!h.route || h.route === "/**");
@@ -150,7 +150,38 @@ export function initNitroRouting(nitro: Nitro) {
     routeRules,
     globalMiddleware,
     routedMiddleware,
+    hasRoute: (method, url) =>
+      nitro._devHasRoute
+        ? nitro._devHasRoute(method, url)
+        : matchNitroRoute(nitro, method, url).explicit,
   });
+}
+
+/**
+ * Match a request `url` (with or without the Nitro `baseURL`) against `nitro.routing.routes`.
+ * `HEAD` falls back to `GET` routes. `explicit` is `true` for a route other than a root catch-all.
+ */
+export function matchNitroRoute(
+  nitro: Nitro,
+  method: string,
+  url: string
+): { handlers: NitroEventHandler[]; explicit: boolean } {
+  method = method.toUpperCase();
+  const pathname = new URL(withBase(url, nitro.options.baseURL), "http://localhost").pathname;
+  let match = nitro.routing.routes.match(method, pathname);
+  // A `GET` route with `head: false` does not match `HEAD`, but the request is still Nitro's (`405`)
+  if (method === "HEAD" && !(match && !Array.isArray(match) && match.method)) {
+    match = nitro.routing.routes.match("GET", pathname);
+  }
+  const handlers = match ? (Array.isArray(match) ? match : [match]) : [];
+  // `nitro.routing.routes` always includes the SSR catch-all `/**` in SSR apps. A root-level user
+  // catch-all (`routes/[...].ts` -> `/**`, `routes/[...slug].ts` -> `/:slug(.*)`) is as
+  // authoritative, so both forms are not explicit; prefixed splat routes (`/api/photos/**`) are.
+  return { handlers, explicit: handlers.some((h) => h?.route && !isCatchAllRoute(h.route)) };
+}
+
+function isCatchAllRoute(route: string) {
+  return route === "/**" || route.startsWith("/**:") || /^\/:\w+\(\.\*\)$/.test(route);
 }
 
 function handlerWithImportHash(h: NitroEventHandler) {

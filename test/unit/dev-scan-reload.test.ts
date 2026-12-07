@@ -135,6 +135,74 @@ describe(`dev deleted public asset (${builder})`, () => {
     },
     60_000
   );
+
+  it.skipIf(builder === "rspack" && isWindows)(
+    "is served via serverFetch again when recreated after a route rebuild while deleted",
+    async () => {
+      const rootDir = mkdtempSync(join(tmpdir(), "nitro-dev-public-recreate-"));
+      tmpDirs.push(rootDir);
+      writeFiles(rootDir, {
+        "package.json": JSON.stringify({ type: "module" }),
+        ...publicAssetCase.files,
+      });
+
+      const nitro = await createNitro({
+        rootDir,
+        serverDir: ".",
+        builder,
+        dev: true,
+        compatibilityDate: "latest",
+        logLevel: 0,
+      });
+      const server = await createDevServer(nitro).listen({ port: 0 });
+      const fetchPath: Fetch = (path) => fetch(new URL(path, server.url));
+      let onReload: (() => void) | undefined;
+      nitro.hooks.hook("dev:reload", () => onReload?.());
+      const nextReload = () =>
+        new Promise<void>((resolve, reject) => {
+          const timer = setTimeout(() => reject(new Error("reload timed out")), 15_000);
+          onReload = () => {
+            clearTimeout(timer);
+            resolve();
+          };
+        });
+      try {
+        let reloaded = nextReload();
+        await prepare(nitro);
+        await build(nitro);
+        await reloaded;
+        expect(await publicAssetCase.observe(fetchPath)).toEqual(publicAssetCase.existing);
+
+        for (const file of publicAssetCase.removedFiles) {
+          rmSync(join(rootDir, file));
+        }
+        expect(await publicAssetCase.observe(fetchPath)).toEqual(publicAssetCase.removed);
+
+        // Rebuild the dev worker via a route change while the public files are absent
+        reloaded = nextReload();
+        writeFiles(rootDir, { "routes/rebuild.ts": `export default () => "rebuilt";` });
+        await reloaded;
+        expect(await (await fetchPath("/rebuild")).text()).toBe("rebuilt");
+        expect(await publicAssetCase.observe(fetchPath)).toEqual(publicAssetCase.removed);
+
+        // Restoring deleted files inside existing `public/` makes them resolvable without another rebuild
+        writeFiles(
+          rootDir,
+          Object.fromEntries(
+            publicAssetCase.removedFiles.map((file) => [
+              file,
+              publicAssetCase.files[file as keyof typeof publicAssetCase.files],
+            ])
+          )
+        );
+        expect(await publicAssetCase.observe(fetchPath)).toEqual(publicAssetCase.existing);
+      } finally {
+        await server.close();
+        await nitro.close();
+      }
+    },
+    60_000
+  );
 });
 
 async function runCase(c: ScanDirCase, opts: { watchCwd?: boolean } = {}) {
