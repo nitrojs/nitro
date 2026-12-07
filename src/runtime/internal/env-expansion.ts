@@ -1,8 +1,6 @@
 import { runtimeConfig } from "#nitro/virtual/runtime-config";
 
-const envPlaceholder = /\{\{\s*([A-Z_a-z]\w*)\s*\}\}/;
-const envPlaceholderRx = new RegExp(envPlaceholder.source, "g");
-const wholeEnvPlaceholderRx = new RegExp(`^${envPlaceholder.source}$`);
+const envPlaceholderRx = /\{\{\s*([A-Z_a-z]\w*)\s*(?:(:?-)([^{}]*))?\}\}/g;
 
 /**
  * Whether `{{VAR}}` env expansion is enabled (`experimental.envExpansion` or `NITRO_ENV_EXPANSION`).
@@ -16,15 +14,24 @@ export function isEnvExpansionEnabled(): boolean {
 }
 
 /**
- * Expand `{{VAR}}` placeholders in driver options from `process.env` when env expansion is enabled.
+ * Expand env placeholders in a runtime config value.
  *
- * Options whose whole value is an unset variable are omitted, so the driver defaults apply.
+ * Placeholders of unset variables without a default are kept as-is.
+ */
+export function expandEnvString(value: string): string {
+  return _expandString(value);
+}
+
+/**
+ * Expand env placeholders in driver or connector options when env expansion is enabled.
+ *
+ * Throws when a variable without a default is not set.
  */
 export function expandEnv<T>(options: T, label: string): T {
   if (isEnvExpansionEnabled()) {
     return _expand(options, label) as T;
   }
-  if (envPlaceholder.test(JSON.stringify(options))) {
+  if (JSON.stringify(options).search(envPlaceholderRx) >= 0) {
     console.warn(
       `[nitro] Options of ${label} contain \`{{VAR}}\` placeholders, but env expansion is disabled. Enable \`experimental.envExpansion\` to resolve them from the environment.`
     );
@@ -34,46 +41,38 @@ export function expandEnv<T>(options: T, label: string): T {
 
 function _expand(value: unknown, label: string): unknown {
   if (typeof value === "string") {
-    return value.includes("{{") ? _expandString(value, label) : value;
+    return _expandString(value, label);
   }
   if (Array.isArray(value)) {
-    return value.map((item) => _expand(item, label)).filter((item) => item !== undefined);
+    return value.map((item) => _expand(item, label));
   }
   if (value && typeof value === "object") {
-    const result: Record<string, unknown> = {};
-    for (const key in value) {
-      const expanded = _expand((value as Record<string, unknown>)[key], label);
-      if (expanded !== undefined) {
-        result[key] = expanded;
-      }
-    }
-    return result;
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, _expand(v, label)]));
   }
   return value;
 }
 
-function _expandString(value: string, label: string): string | undefined {
-  const env = globalThis.process?.env || {};
-  const whole = wholeEnvPlaceholderRx.exec(value);
-  if (whole) {
-    if (env[whole[1]!] === undefined) {
-      _warnUnset(whole[1]!, label, "option is omitted");
-    }
-    return env[whole[1]!];
+// `{{VAR-default}}` applies when unset, `{{VAR:-default}}` when unset or empty (as in POSIX shells)
+function _expandString(value: string, label?: string): string {
+  if (!value.includes("{{")) {
+    return value;
   }
-  return value.replace(envPlaceholderRx, (_, name: string) => {
-    if (env[name] === undefined) {
-      _warnUnset(name, label, "replaced with an empty string");
-      return "";
+  const env = globalThis.process?.env || {};
+  return value.replace(envPlaceholderRx, (match, name: string, op?: string, fallback?: string) => {
+    const envValue = env[name];
+    if (envValue !== undefined && (op !== ":-" || envValue !== "")) {
+      return envValue;
     }
-    return env[name];
+    if (op) {
+      return fallback!.trim();
+    }
+    if (label === undefined) {
+      return match;
+    }
+    throw new Error(
+      `Environment variable \`${name}\` used in ${label} is not set. Set it, or provide a default with \`{{${name}:-default}}\`.`
+    );
   });
-}
-
-function _warnUnset(name: string, label: string, outcome: string) {
-  console.warn(
-    `[nitro] Environment variable \`${name}\` used in ${label} is not set (${outcome}).`
-  );
 }
 
 function _toBoolean(value: string | undefined) {

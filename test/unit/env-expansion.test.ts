@@ -4,7 +4,11 @@ const virtualRuntimeConfig = vi.hoisted(() => ({ runtimeConfig: {} as Record<str
 
 vi.mock("#nitro/virtual/runtime-config", () => virtualRuntimeConfig);
 
-import { expandEnv, isEnvExpansionEnabled } from "../../src/runtime/internal/env-expansion.ts";
+import {
+  expandEnv,
+  expandEnvString,
+  isEnvExpansionEnabled,
+} from "../../src/runtime/internal/env-expansion.ts";
 
 function resetGate(envExpansion?: boolean) {
   virtualRuntimeConfig.runtimeConfig = { nitro: { envExpansion } };
@@ -113,14 +117,15 @@ describe("expandEnv", () => {
     });
   });
 
-  it("omits options whose whole-value variable is not set and warns", () => {
-    const result = expandEnv({ url: "{{ NITRO_TEST_UNSET_URL }}", name: "db" }, `kv mount "/db"`);
-    expect(result).toEqual({ name: "db" });
-    expect("url" in result).toBe(false);
-    expect(warn).toHaveBeenCalledTimes(1);
-    expect(warn.mock.calls[0]![0]).toContain("NITRO_TEST_UNSET_URL");
-    expect(warn.mock.calls[0]![0]).toContain(`kv mount "/db"`);
-    expect(warn.mock.calls[0]![0]).toContain("omitted");
+  it("throws when a variable without a default is not set", () => {
+    expect(() =>
+      expandEnv({ url: "redis://{{ NITRO_TEST_UNSET }}:6379", name: "db" }, `kv mount "/db"`)
+    ).toThrow(
+      'Environment variable `NITRO_TEST_UNSET` used in kv mount "/db" is not set. Set it, or provide a default with `{{NITRO_TEST_UNSET:-default}}`.'
+    );
+    expect(() => expandEnv({ cluster: [{ host: "{{NITRO_TEST_UNSET}}" }] }, "test")).toThrow(
+      "NITRO_TEST_UNSET"
+    );
   });
 
   it("keeps options whose variable is set to an empty string", () => {
@@ -128,15 +133,31 @@ describe("expandEnv", () => {
     expect(expandEnv({ token: "{{NITRO_TEST_EMPTY}}" }, "test")).toEqual({ token: "" });
   });
 
-  it("replaces unset variables inside a larger string with an empty string and warns", () => {
+  it("uses `{{VAR-default}}` when unset and `{{VAR:-default}}` when unset or empty", () => {
+    vi.stubEnv("NITRO_TEST_EMPTY", "");
     vi.stubEnv("PGHOST", "db.internal");
     expect(
-      expandEnv({ url: "postgresql://{{NITRO_TEST_UNSET_USER}}@{{PGHOST}}/app" }, `kv mount "/db"`)
-    ).toEqual({ url: "postgresql://@db.internal/app" });
-    expect(warn).toHaveBeenCalledTimes(1);
-    expect(warn.mock.calls[0]![0]).toContain("NITRO_TEST_UNSET_USER");
-    expect(warn.mock.calls[0]![0]).toContain(`kv mount "/db"`);
-    expect(warn.mock.calls[0]![0]).toContain("empty string");
+      expandEnv(
+        {
+          a: "{{NITRO_TEST_UNSET-fallback}}",
+          b: "{{ NITRO_TEST_UNSET :- fallback }}",
+          c: "{{NITRO_TEST_EMPTY-fallback}}",
+          d: "{{NITRO_TEST_EMPTY:-fallback}}",
+          e: "{{PGHOST:-localhost}}",
+          f: "{{NITRO_TEST_UNSET:-}}",
+          g: "redis://{{NITRO_TEST_UNSET:-localhost:6379}}/0",
+        },
+        "test"
+      )
+    ).toEqual({
+      a: "fallback",
+      b: "fallback",
+      c: "",
+      d: "fallback",
+      e: "db.internal",
+      f: "",
+      g: "redis://localhost:6379/0",
+    });
   });
 
   it("does not warn when every variable is set", () => {
@@ -160,7 +181,7 @@ describe("expandEnv", () => {
           port: 6379,
           tls: false,
           lib: null,
-          cluster: [{ host: "{{REDIS_HOST}}", port: 6380 }, "{{NITRO_TEST_UNSET}}"],
+          cluster: [{ host: "{{REDIS_HOST}}", port: 6380 }, "{{REDIS_HOST}}"],
           nested: { deep: { host: "{{REDIS_HOST}}" } },
         },
         "test"
@@ -169,7 +190,7 @@ describe("expandEnv", () => {
       port: 6379,
       tls: false,
       lib: null,
-      cluster: [{ host: "redis.internal", port: 6380 }],
+      cluster: [{ host: "redis.internal", port: 6380 }, "redis.internal"],
       nested: { deep: { host: "redis.internal" } },
     });
   });
@@ -179,5 +200,24 @@ describe("expandEnv", () => {
     const options = { host: "{{PGHOST}}", nested: { host: "{{PGHOST}}" } };
     expandEnv(options, "test");
     expect(options).toEqual({ host: "{{PGHOST}}", nested: { host: "{{PGHOST}}" } });
+  });
+});
+
+describe("expandEnvString", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("keeps placeholders of unset variables without a default", () => {
+    vi.stubEnv("APP_DOMAIN", "example.com");
+    expect(expandEnvString("https://{{APP_DOMAIN}}/{{NITRO_TEST_UNSET}}")).toBe(
+      "https://example.com/{{NITRO_TEST_UNSET}}"
+    );
+  });
+
+  it("supports defaults", () => {
+    expect(expandEnvString("https://{{NITRO_TEST_UNSET:-example.com}}")).toBe(
+      "https://example.com"
+    );
   });
 });

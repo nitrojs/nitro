@@ -152,6 +152,7 @@ export default defineConfig({
     "env-options": {
       driver: fileURLToPath(new URL("kv-env-driver.ts", import.meta.url)),
       base: "https://{{ APP_DOMAIN }}",
+      fallback: "{{ NITRO_TEST_UNSET_VAR:-fallback }}",
     },
   },
   publicAssets: [
