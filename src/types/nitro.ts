@@ -48,7 +48,8 @@ export interface Nitro {
      * handlers and dev proxies with `nitro/vite`) and excludes requests it serves itself.
      *
      * @param method Method to match, e.g. `access-control-request-method` of a preflight request.
-     * @param url Request URL, with or without the Nitro `baseURL` (and the Vite `base`).
+     * @param url Request URL as received by the dev server (before Vite strips its `base`), with or
+     *   without the Nitro `baseURL`.
      */
     hasRoute: (method: string, url: string) => boolean;
   }>;
