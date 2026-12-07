@@ -1,9 +1,10 @@
 import type { ServerHandler, ServerRequest } from "srvx";
 import type { LoadOptions } from "srvx/loader";
 import { spawn } from "node:child_process";
-import { stat } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import consola from "consola";
-import { basename, join, resolve } from "pathe";
+import { resolveModulePath } from "exsolve";
+import { basename, dirname, join, resolve } from "pathe";
 import { proxyFetch, proxyUpgrade, type ProxyUpgradeOptions } from "httpxy";
 import { prettyPath } from "./utils/fs.ts";
 import { getBuildInfo } from "./build/info.ts";
@@ -150,7 +151,15 @@ async function runPreviewCommand(opts: {
   cwd: string;
   env: [string, string][];
 }): Promise<PreviewInstance> {
-  const [arg0, ...args] = opts.command.split(" ");
+  let [arg0, ...args] = opts.command.split(" ");
+
+  // `npx` runs the bin through `sh -c`, and `dash` does not forward signals to it (#4982)
+  if (arg0 === "npx" && args[0] === "wrangler" && !process.versions.bun && !process.versions.deno) {
+    const wranglerBin = await resolveWranglerBin(opts.cwd);
+    if (wranglerBin) {
+      [arg0, ...args] = [process.execPath, wranglerBin, ...args.slice(1)];
+    }
+  }
 
   consola.info(`Spawning preview server...`);
   consola.info(opts.command);
@@ -168,22 +177,28 @@ async function runPreviewCommand(opts: {
     },
   });
 
+  const isRunning = () => !!child.pid && child.exitCode === null && child.signalCode === null;
   const killChild = (signal: NodeJS.Signals) => {
-    if (child && !child.killed) {
+    if (isRunning()) {
       child.kill(signal);
     }
   };
 
-  for (const sig of ["SIGINT", "SIGHUP"] as const) {
-    process.once(sig, () => {
-      killChild(sig);
-    });
+  const signals = ["SIGINT", "SIGHUP"] as const;
+  for (const sig of signals) {
+    process.once(sig, killChild);
   }
 
-  child.once("exit", (code) => {
-    if (code && code !== 0) {
-      consola.error(`[nitro] Preview server exited with code ${code}`);
-    }
+  const exited = new Promise<void>((resolve) => {
+    child.once("exit", (code) => {
+      for (const sig of signals) {
+        process.off(sig, killChild);
+      }
+      if (code && code !== 0) {
+        consola.error(`[nitro] Preview server exited with code ${code}`);
+      }
+      resolve();
+    });
   });
 
   await waitForPort(randomPort, { retries: 20, delay: 500, host: "localhost" });
@@ -196,7 +211,13 @@ async function runPreviewCommand(opts: {
       await proxyUpgrade({ port: randomPort, host: "localhost" }, req, socket, head, opts);
     },
     async close() {
-      killChild("SIGTERM");
+      if (!isRunning()) {
+        return;
+      }
+      child.kill("SIGTERM");
+      const forceKill = setTimeout(() => killChild("SIGKILL"), 5000);
+      await exited;
+      clearTimeout(forceKill);
     },
   };
 }
@@ -217,6 +238,18 @@ async function warnOutdatedBuild(rootDir: string, buildDate: string) {
       return;
     }
   }
+}
+
+async function resolveWranglerBin(rootDir: string): Promise<string | undefined> {
+  const pkgPath = resolveModulePath("wrangler/package.json", { from: `${rootDir}/`, try: true });
+  if (!pkgPath) {
+    return;
+  }
+  const pkg = await readFile(pkgPath, "utf8")
+    .then(JSON.parse)
+    .catch(() => undefined);
+  const bin = typeof pkg?.bin === "string" ? pkg.bin : pkg?.bin?.wrangler;
+  return bin ? resolve(dirname(pkgPath), bin) : undefined;
 }
 
 function setUnsetEnv(entries: [string, string][]) {

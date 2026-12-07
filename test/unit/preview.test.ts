@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { execSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { parseArgs, type ArgsDef } from "citty";
@@ -110,4 +110,61 @@ describe("preview", () => {
       }
     }
   );
+
+  it.skipIf(process.platform === "win32" || process.versions.bun)(
+    "waits for the wrangler process to exit on close",
+    async () => {
+      const binPath = join(rootDir, "node_modules/wrangler/bin/wrangler.mjs");
+      await mkdir(join(rootDir, "node_modules/.bin"), { recursive: true });
+      await mkdir(join(rootDir, "node_modules/wrangler/bin"), { recursive: true });
+      await writeFile(
+        join(rootDir, "node_modules/wrangler/package.json"),
+        JSON.stringify({ name: "wrangler", bin: { wrangler: "./bin/wrangler.mjs" } })
+      );
+      await writeFile(binPath, FAKE_WRANGLER_BIN);
+      await chmod(binPath, 0o755);
+      await symlink("../wrangler/bin/wrangler.mjs", join(rootDir, "node_modules/.bin/wrangler"));
+      await mkdir(join(rootDir, ".output"), { recursive: true });
+      await writeFile(
+        join(rootDir, ".output/nitro.json"),
+        JSON.stringify({
+          date: new Date(Date.now() + 60_000).toJSON(),
+          preset: "cloudflare-module",
+          versions: { nitro: "3" },
+          commands: { preview: "npx wrangler --cwd ./ dev" },
+        })
+      );
+      vi.spyOn(consola, "info").mockImplementation(() => {});
+
+      const preview = await startPreview({ rootDir });
+      const pid = Number(await readFile(join(rootDir, "wrangler.pid"), "utf8"));
+      try {
+        await preview.close();
+        expect(isAlive(pid)).toBe(false);
+      } finally {
+        if (isAlive(pid)) {
+          process.kill(pid, "SIGKILL");
+        }
+      }
+    },
+    20_000
+  );
 });
+
+const FAKE_WRANGLER_BIN = `#!/usr/bin/env node
+import { writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+writeFileSync("wrangler.pid", String(process.pid));
+const port = Number(process.argv[process.argv.indexOf("--port") + 1]);
+createServer((_req, res) => res.end("ok")).listen(port, "localhost");
+process.on("SIGTERM", () => setTimeout(() => process.exit(0), 200));
+`;
+
+function isAlive(pid: number) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
