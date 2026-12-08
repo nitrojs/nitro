@@ -44,15 +44,12 @@ async function buildRoutes(options: Partial<NitroOptions>): Promise<Route[]> {
 }
 
 // Vercel stops at the first matching route that does not `continue`
-const firstMatch = (routes: Route[], path: string) =>
-  routes.find((r) => r.src && !r.continue && new RegExp(r.src).test(path));
-
-const firstMethodMatch = (routes: Route[], path: string, method: string) =>
+const firstMatch = (routes: Route[], path: string, method?: string) =>
   routes.find(
     (r) =>
       r.src &&
       !r.continue &&
-      (!r.methods || r.methods.includes(method)) &&
+      (!method || !r.methods || r.methods.includes(method)) &&
       new RegExp(r.src).test(path)
   );
 
@@ -317,7 +314,7 @@ describe("vercel config with redirects that match their own target", () => {
         "GET /g/**": { redirect: { to: "/g/new/**", status: 302 } },
       },
     } as Partial<NitroOptions>);
-    const match = (path: string, method: string) => firstMethodMatch(routes, path, method);
+    const match = (path: string, method: string) => firstMatch(routes, path, method);
     expect(match("/g/new/a", "GET")?.headers?.Location).toBeUndefined();
     expect(match("/g/new/a", "POST")).toMatchObject({ src: expect.any(String) });
     expect(match("/g/new/a", "POST")?.headers?.Location).toBeUndefined();
@@ -332,7 +329,7 @@ describe("vercel config with redirects that match their own target", () => {
       },
     } as Partial<NitroOptions>);
     const location = (path: string, method: string) =>
-      firstMethodMatch(routes, path, method)?.headers?.Location;
+      firstMatch(routes, path, method)?.headers?.Location;
     expect(location("/g/get/a", "GET")).toBeUndefined();
     expect(location("/g/post/a", "GET")).toBe("/g/get/$1");
     expect(location("/g/post/a", "POST")).toBeUndefined();

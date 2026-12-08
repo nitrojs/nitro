@@ -271,24 +271,28 @@ function generateBuildConfig(nitro: Nitro, o11Routes?: ObservabilityRoute[]) {
   );
 
   // `redirect: false` paths opt out of broader CDN redirects
-  const optOuts = rules
+  const optOuts: OptOut[] = rules
     .filter(([_, routeRules]) => routeRules.redirect === false)
-    .map(([path]) => parseRouteKey(path));
-
-  // Paths at the target of a redirect, which the runtime does not redirect
-  const atTargets = rules.flatMap(([path, routeRules]) => {
+    .map(([path]) => {
+      const key = parseRouteKey(path);
+      return { ...key, key: path, src: routeSrc(key.path) };
+    });
+  // So do the paths that a redirect matches at its own target, which the runtime
+  // does not redirect
+  for (const [path, routeRules] of rules) {
     const key = parseRouteKey(path);
     const target =
       routeRules.redirect &&
       atTargetSrc(routeRules.redirect.to, joinURL(nitro.options.baseURL, key.path));
-    return target ? [{ ...key, key: path, src: routeSrc(key.path), target }] : [];
-  });
+    if (target) {
+      const src = new RegExp(`^(?=${routeSrc(key.path).source.slice(1, -1)}$)${target}$`);
+      optOuts.push({ ...key, key: path, src, atTarget: true });
+    }
+  }
 
   // Determine which redirect rules can be offloaded to Vercel CDN redirects,
-  // and the opted out paths and redirect targets to keep out of each
-  const cdnRedirectPaths = new Map<string, RegExp[]>();
-  // CDN redirects that skip the paths at a redirect target, which keep the headers
-  const atTargetRedirects = new Set<string>();
+  // and the opted out paths to keep out of each
+  const cdnRedirectPaths = new Map<string, OptOut[]>();
   for (const [path, routeRules] of rules) {
     if (
       !routeRules.redirect ||
@@ -297,13 +301,9 @@ function generateBuildConfig(nitro: Nitro, o11Routes?: ObservabilityRoute[]) {
     ) {
       continue;
     }
-    const optOutPaths = getOptOutPaths(parseRouteKey(path), optOuts);
-    const atTargetPaths = getAtTargetPaths(path, atTargets);
-    if (optOutPaths && atTargetPaths) {
-      cdnRedirectPaths.set(path, [...optOutPaths.map(routeSrc), ...atTargetPaths]);
-      if (atTargetPaths.length > 0) {
-        atTargetRedirects.add(path);
-      }
+    const optOutPaths = getOptOutPaths(path, optOuts);
+    if (optOutPaths) {
+      cdnRedirectPaths.set(path, optOutPaths);
     }
   }
 
@@ -326,8 +326,8 @@ function generateBuildConfig(nitro: Nitro, o11Routes?: ObservabilityRoute[]) {
         .filter(
           ([path, routeRules]) =>
             hasHeaders(routeRules) &&
-            (!cdnRedirectPaths.has(path) || atTargetRedirects.has(path)) &&
-            !cdnProxyPaths.has(path)
+            !cdnProxyPaths.has(path) &&
+            (cdnRedirectPaths.get(path)?.some((optOut) => optOut.atTarget) ?? true)
         )
         .reverse()
         .map(([path, routeRules]) => {
@@ -363,11 +363,14 @@ function generateBuildConfig(nitro: Nitro, o11Routes?: ObservabilityRoute[]) {
           }
           return [route];
         }
-        const excludedPaths = cdnRedirectPaths.get(path);
-        if (excludedPaths) {
+        const optOutPaths = cdnRedirectPaths.get(path);
+        if (optOutPaths) {
           const redirect = routeRules.redirect as RedirectRuleOptions;
           let route = {
-            src: excludePaths(src, excludedPaths),
+            src: excludePaths(
+              src,
+              optOutPaths.map((optOut) => optOut.src)
+            ),
             ...(methods && { methods }),
             status: redirect.status,
             headers: {
@@ -913,24 +916,31 @@ function matchPattern<T>(router: RouterContext<{ route: string; data: T }>, patt
     .map(({ data }) => data.data);
 }
 
+/** Paths of a rule that the runtime does not redirect, as `src` matches them. */
+type OptOut = ReturnType<typeof parseRouteKey> & { key: string; src: RegExp; atTarget?: true };
+
 /**
- * Paths of the `redirect: false` rules that keep a CDN redirect from matching,
- * or `undefined` when one opts out only some of the methods of the redirect,
- * which a route cannot express, so the redirect is left to the server function.
+ * Opted out paths that keep the CDN redirect `key` from matching: the paths of
+ * more specific `redirect: false` rules and redirect targets, and of its own
+ * target. `undefined` when one opts out only some of the methods of the
+ * redirect, which a route cannot express, so the redirect is left to the
+ * server function.
  */
-function getOptOutPaths(
-  redirect: ReturnType<typeof parseRouteKey>,
-  optOuts: ReturnType<typeof parseRouteKey>[]
-): string[] | undefined {
-  const paths: string[] = [];
+function getOptOutPaths(key: string, optOuts: OptOut[]): OptOut[] | undefined {
+  const redirect = parseRouteKey(key);
+  const paths: OptOut[] = [];
   for (const optOut of optOuts) {
+    if (optOut.key === key) {
+      paths.push(optOut);
+      continue;
+    }
     const comparison = compareRoutes(redirect.path, optOut.path);
     if (comparison !== "superset" && comparison !== "equal") {
       continue;
     }
     if (!optOut.methods) {
       if (comparison === "superset") {
-        paths.push(optOut.path);
+        paths.push(optOut);
       }
       continue;
     }
@@ -941,47 +951,10 @@ function getOptOutPaths(
       comparison === "superset" &&
       redirect.methods?.every((method) => optOut.methods!.includes(method))
     ) {
-      paths.push(optOut.path);
+      paths.push(optOut);
       continue;
     }
     return undefined;
-  }
-  return paths;
-}
-
-/**
- * Paths that are already at the target of the redirect `key`, or of a more
- * specific redirect, which the runtime does not redirect, as regexes to keep
- * out of the redirect route. `undefined` when a more specific redirect covers
- * only some of the methods of the redirect, which a route cannot express, so
- * the redirect is left to the server function.
- */
-function getAtTargetPaths(
-  key: string,
-  atTargets: (ReturnType<typeof parseRouteKey> & { key: string; src: RegExp; target: string })[]
-): RegExp[] | undefined {
-  const redirect = parseRouteKey(key);
-  const paths: RegExp[] = [];
-  for (const atTarget of atTargets) {
-    const comparison = compareRoutes(redirect.path, atTarget.path);
-    if (comparison !== "superset" && comparison !== "equal") {
-      continue;
-    }
-    if (atTarget.methods) {
-      if (redirect.methods?.every((method) => !atTarget.methods!.includes(method))) {
-        continue;
-      }
-      if (
-        atTarget.key !== key &&
-        (comparison === "equal" ||
-          !redirect.methods?.every((method) => atTarget.methods!.includes(method)))
-      ) {
-        return undefined;
-      }
-    } else if (comparison === "equal" && atTarget.key !== key) {
-      continue;
-    }
-    paths.push(new RegExp(`^(?=${atTarget.src.source.slice(1, -1)}$)${atTarget.target}$`));
   }
   return paths;
 }
