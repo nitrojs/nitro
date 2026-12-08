@@ -287,6 +287,8 @@ function generateBuildConfig(nitro: Nitro, o11Routes?: ObservabilityRoute[]) {
   // Determine which redirect rules can be offloaded to Vercel CDN redirects,
   // and the opted out paths and redirect targets to keep out of each
   const cdnRedirectPaths = new Map<string, RegExp[]>();
+  // CDN redirects that skip the paths at a redirect target, which keep the headers
+  const atTargetRedirects = new Set<string>();
   for (const [path, routeRules] of rules) {
     if (
       !routeRules.redirect ||
@@ -299,6 +301,9 @@ function generateBuildConfig(nitro: Nitro, o11Routes?: ObservabilityRoute[]) {
     const atTargetPaths = getAtTargetPaths(path, atTargets);
     if (optOutPaths && atTargetPaths) {
       cdnRedirectPaths.set(path, [...optOutPaths.map(routeSrc), ...atTargetPaths]);
+      if (atTargetPaths.length > 0) {
+        atTargetRedirects.add(path);
+      }
     }
   }
 
@@ -315,11 +320,14 @@ function generateBuildConfig(nitro: Nitro, o11Routes?: ObservabilityRoute[]) {
     },
     overrides: getPrerenderOverrides(nitro._prerenderedRoutes),
     routes: [
-      // Header-only rules (least specific first, so more specific headers override on `continue`)
+      // Header-only rules, and the headers of CDN redirects for the paths they skip
+      // (least specific first, so more specific headers override on `continue`)
       ...rules
         .filter(
           ([path, routeRules]) =>
-            hasHeaders(routeRules) && !cdnRedirectPaths.has(path) && !cdnProxyPaths.has(path)
+            hasHeaders(routeRules) &&
+            (!cdnRedirectPaths.has(path) || atTargetRedirects.has(path)) &&
+            !cdnProxyPaths.has(path)
         )
         .reverse()
         .map(([path, routeRules]) => {

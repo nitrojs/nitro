@@ -291,6 +291,25 @@ describe("vercel config with redirects that match their own target", () => {
     expect(firstMatch(routes, "/a")?.headers?.Location).toBe("/maintenance");
   });
 
+  it("keeps the headers of a redirect on requests at its target", async () => {
+    const routes = await buildRoutes({
+      routeRules: {
+        "/**": {
+          redirect: { to: "/maintenance", status: 307 },
+          headers: { "x-robots-tag": "noindex" },
+        },
+      },
+    } as Partial<NitroOptions>);
+    const headers = (path: string) =>
+      routes.find((r) => r.src && new RegExp(r.src).test(path) && r.headers?.["x-robots-tag"]);
+    expect(headers("/maintenance")).toMatchObject({ continue: true });
+    expect(firstMatch(routes, "/maintenance")?.headers?.Location).toBeUndefined();
+    expect(firstMatch(routes, "/a")?.headers).toEqual({
+      Location: "/maintenance",
+      "x-robots-tag": "noindex",
+    });
+  });
+
   it("leaves a redirect to the server function when its target is method-scoped", async () => {
     const routes = await buildRoutes({
       routeRules: {
