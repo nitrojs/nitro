@@ -258,7 +258,7 @@ Nitro automatically generates a `_routes.json` file that controls which routes g
 
 Route rule redirects are also written to a `_redirects` file, which Cloudflare applies to files (requests served by the Worker get redirected by the Nitro runtime instead). A path that a more specific route rule opts out of with `redirect: false` is written as a rewrite to itself before the redirect, so that files under it are served instead of redirected. This needs a rule without a method, in a path that `_redirects` can express: an opt-out with a method (`GET /blog/feed.xml`), a regex param or a single-segment `*` is not written, and the broader redirect still applies to its files.
 
-Like the runtime, a redirect does not apply to requests that are already at its target. When a redirect also matches its own target path (`/docs/**` to `/docs/v2/**`, or `/**` to `/maintenance`), the target is written as a rewrite to itself before the redirect, so that its files are served instead of redirected in a loop.
+The runtime does not redirect a request that is already at the target. When a redirect matches all of its own target (`/docs/**` to `/docs/v2/**`, or `/**` to `/maintenance`), the target is written as a rewrite to itself before the redirect, so that its files are served instead of redirected in a loop. This needs a target on the same site that is a plain path, optionally ending with `/**`: a target with params, a target the redirect only partly matches, and a `/**` target are not written.
 
 ### Local Preview
 
