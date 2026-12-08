@@ -234,6 +234,13 @@ describe("dev error page recovery", () => {
     expect(extractCspScriptNonce("default-src 'self' 'nonce-def'")).toBe("def");
     // script-src without a nonce overrides default-src and does not inherit its nonce
     expect(extractCspScriptNonce("default-src 'nonce-def'; script-src 'self'")).toBeUndefined();
+    // Multiple enforced policies: select a nonce accepted by every policy
+    expect(
+      extractCspScriptNonce("script-src 'nonce-YWFh' 'nonce-YmJi', script-src 'nonce-YmJi'")
+    ).toBe("YmJi");
+    expect(extractCspScriptNonce("script-src 'nonce-YWFh', script-src 'nonce-YmJi'")).toBeUndefined();
+    expect(extractCspScriptNonce("script-src 'nonce-YWFh', script-src 'self'")).toBeUndefined();
+    expect(extractCspScriptNonce("script-src 'nonce-YWFh', img-src 'self'")).toBe("YWFh");
   });
 
   it("attaches the response CSP script nonce to the appended recovery script", async () => {

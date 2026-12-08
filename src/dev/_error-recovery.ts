@@ -6,7 +6,8 @@ import { DEV_RELOAD_ROUTE } from "./_reload-signal.ts";
 const RETRY_DELAYS = [0, 250, 1000];
 // Without Web Locks, each tab checks at this interval instead of holding a connection.
 const CHECK_INTERVAL = 2000;
-const CSP_NONCE_RE = /(?:^|\s)'nonce-([A-Za-z0-9+/=_-]+)'(?=\s|$)/i;
+const CSP_NONCE_TOKEN_RE = /^'nonce-([A-Za-z0-9+/=_-]+)'$/i;
+const CSP_HASH_OR_STRICT_RE = /^'(?:sha(?:256|384|512)-[A-Za-z0-9+/=_-]+|strict-dynamic)'$/i;
 const SAFE_NONCE_RE = /^[A-Za-z0-9+/=_-]+$/;
 
 export interface DevErrorRecoveryOptions {
@@ -64,13 +65,15 @@ export function appendDevErrorRecovery(res: Response, opts: DevErrorRecoveryOpti
 }
 
 /**
- * Extracts a script CSP nonce from a `Content-Security-Policy` header value,
- * following CSP3 directive precedence (`script-src-elem` > `script-src` > `default-src`).
+ * Extracts a script CSP nonce accepted by every enforced policy in a
+ * `Content-Security-Policy` header, following CSP3 directive precedence
+ * (`script-src-elem` > `script-src` > `default-src`).
  */
 export function extractCspScriptNonce(csp: string | null): string | undefined {
   if (!csp) {
     return undefined;
   }
+  const policyNonceLists: string[][] = [];
   for (const policy of csp.split(",")) {
     let scriptSrcElem: string | undefined;
     let scriptSrc: string | undefined;
@@ -92,9 +95,37 @@ export function extractCspScriptNonce(csp: string | null): string | undefined {
     }
     const effective = scriptSrcElem ?? scriptSrc ?? defaultSrc;
     if (!effective) continue;
-    const match = effective.match(CSP_NONCE_RE);
-    if (match) {
-      return match[1];
+
+    const nonces: string[] = [];
+    let hasUnsafeInline = false;
+    let hasHashOrStrict = false;
+    for (const token of effective.trim().split(/\s+/)) {
+      const match = token.match(CSP_NONCE_TOKEN_RE);
+      if (match) {
+        nonces.push(match[1]);
+      } else if (token.toLowerCase() === "'unsafe-inline'") {
+        hasUnsafeInline = true;
+      } else if (CSP_HASH_OR_STRICT_RE.test(token)) {
+        hasHashOrStrict = true;
+      }
+    }
+
+    if (nonces.length > 0) {
+      policyNonceLists.push(nonces);
+    } else if (!hasUnsafeInline || hasHashOrStrict) {
+      // This enforced policy does not permit inline scripts via any nonce.
+      return undefined;
+    }
+  }
+
+  if (policyNonceLists.length === 0) {
+    return undefined;
+  }
+
+  const otherSets = policyNonceLists.slice(1).map((list) => new Set(list));
+  for (const candidate of policyNonceLists[0]) {
+    if (otherSets.every((set) => set.has(candidate))) {
+      return candidate;
     }
   }
   return undefined;
