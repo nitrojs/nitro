@@ -8,8 +8,7 @@ const tmpDir = fileURLToPath(new URL("./.tmp", import.meta.url));
 
 export async function prerenderFixture(
   name: string,
-  opts?: LoadConfigOptions,
-  config: NitroConfig = {}
+  { config, ...opts }: LoadConfigOptions & { config?: NitroConfig } = {}
 ) {
   const outDir = join(tmpDir, name);
   await rm(outDir, { recursive: true, force: true });
@@ -21,7 +20,7 @@ export async function prerenderFixture(
       preset: "static",
       output: { dir: outDir },
       ...config,
-      prerender: { crawlLinks: false, routes: ["/"], ...config.prerender },
+      prerender: { crawlLinks: false, routes: ["/"], ...config?.prerender },
     },
     opts
   );

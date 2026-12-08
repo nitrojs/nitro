@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "pathe";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -75,6 +75,40 @@ describe("writeWranglerConfig (cloudflare-module)", () => {
     expect(config.rules).toBeUndefined();
   });
 
+  it("merges bindings with the same name from config and the wrangler file", async () => {
+    const { root, nitro } = createNitroStub({
+      wrangler: {
+        d1_databases: [{ binding: "DB", database_name: "app", database_id: "from-config" }],
+        kv_namespaces: [{ binding: "KV", id: "kv-config" }],
+      },
+    });
+    cleanup.push(root);
+    writeFileSync(
+      join(root, "wrangler.json"),
+      JSON.stringify({
+        d1_databases: [
+          { binding: "DB", database_id: "from-file", migrations_dir: "migrations" },
+          { binding: "OTHER", database_id: "other" },
+        ],
+        kv_namespaces: [{ binding: "KV", id: "kv-file" }],
+        env: { staging: { d1_databases: [{ binding: "DB", database_id: "staging" }] } },
+      })
+    );
+    await writeWranglerConfig(nitro, "module");
+    const config = JSON.parse(readFileSync(join(root, ".output/server/wrangler.json"), "utf8"));
+    expect(config.d1_databases).toEqual([
+      {
+        binding: "DB",
+        database_name: "app",
+        database_id: "from-config",
+        migrations_dir: "migrations",
+      },
+      { binding: "OTHER", database_id: "other" },
+    ]);
+    expect(config.kv_namespaces).toEqual([{ binding: "KV", id: "kv-config" }]);
+    expect(config.env.staging.d1_databases).toEqual([{ binding: "DB", database_id: "staging" }]);
+  });
+
   it("reads a wrangler.jsonc with comments and trailing commas", async () => {
     const { root, nitro } = createNitroStub();
     cleanup.push(root);
@@ -90,6 +124,18 @@ describe("writeWranglerConfig (cloudflare-module)", () => {
     const config = JSON.parse(readFileSync(join(root, ".output/server/wrangler.json"), "utf8"));
     expect(config.name).toBe("my-worker");
     expect(config.vars).toEqual({ A: "1" });
+  });
+
+  it("generates a valid worker name from a scoped package name", async () => {
+    const { root, nitro } = createNitroStub();
+    cleanup.push(root);
+    writeFileSync(join(root, "package.json"), JSON.stringify({ name: "@acme/my-app" }));
+    mkdirSync(join(root, ".git"));
+    writeFileSync(join(root, ".git/config"), "[core]\n");
+    writeFileSync(join(root, "wrangler.json"), "{}");
+    await writeWranglerConfig(nitro, "module");
+    const config = JSON.parse(readFileSync(join(root, ".output/server/wrangler.json"), "utf8"));
+    expect(config.name).toBe("acme-my-app");
   });
 
   it.each([

@@ -31,6 +31,7 @@ import { NitroDevApp } from "../../dev/app.ts";
 import { nitroPreviewPlugin } from "./preview.ts";
 import { nitroAssetsImport } from "./_assets.ts";
 import { defu } from "defu";
+import { nitroAPI } from "./_api.ts";
 import type { Nitro, NitroConfig, NitroModule } from "nitro/types";
 import { nitroDevServiceProxy, SERVICE_MANIFEST_FILE, viteServiceLoader } from "./services.ts";
 import { checkServerEntry, findSSREntry, useSSRServiceRenderer } from "../services.ts";
@@ -54,6 +55,7 @@ export function nitro(pluginConfig: NitroPluginConfig = {}): VitePlugin[] {
   }
   const ctx: NitroPluginContext = createContext(pluginConfig);
   return [
+    nitroAPI(ctx),
     nitroInit(ctx),
     nitroEnv(ctx),
     nitroRootOutDir(),
@@ -306,11 +308,9 @@ function nitroMain(ctx: NitroPluginContext): VitePlugin {
         server: {
           port:
             Number.parseInt(process.env.PORT || "") ||
-            userConfig.server?.port ||
-            useNitro(ctx).options.devServer?.port ||
-            3000,
+            (userConfig.server?.port ?? useNitro(ctx).options.devServer?.port ?? 3000),
           // #3673, disable Vite's `cors` by default as Nitro handles all requests
-          cors: false,
+          ...(userConfig.server?.cors === undefined && { cors: false }),
         },
       };
     },

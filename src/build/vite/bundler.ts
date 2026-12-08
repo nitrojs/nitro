@@ -19,7 +19,10 @@ export const getBundlerConfig = async (
 }> => {
   const nitro = ctx.nitro!;
   const base = await baseBuildConfig(nitro);
-  const nitroPlugins = (await baseBuildPlugins(nitro, base)).filter(Boolean) as RollupPlugin[];
+  const nitroPlugins = (await baseBuildPlugins(nitro, base)).filter(
+    // Vitest externalizes dependencies itself and cannot load the `file://` ids of `nitro:externals` (#5109)
+    (plugin) => plugin && !(ctx._isVitest && plugin.name === "nitro:externals")
+  ) as RollupPlugin[];
   // Emitted files are read from the filesystem, which worker runtimes do not have.
   // Not in dev: the module runner evaluates modules from their original location.
   // `build.emitAssets` is enabled for them (`env.ts`): other assets are still dropped

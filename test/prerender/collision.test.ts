@@ -11,7 +11,6 @@ const tmpDir = fileURLToPath(new URL("./.tmp", import.meta.url));
 
 describe("prerender output collision", () => {
   afterAll(async () => {
-    // Other test files prerender into `.tmp` at the same time
     await cleanupFixtures(["output", "output-case"]);
   });
 
