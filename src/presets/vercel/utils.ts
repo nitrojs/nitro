@@ -956,12 +956,6 @@ function getAtTargetPaths(
   const paths: RegExp[] = [];
   for (const atTarget of atTargets) {
     const comparison = compareRoutes(redirect.path, atTarget.path);
-    if (comparison === "equal" && atTarget.key !== key) {
-      if (atTarget.methods) {
-        return undefined;
-      }
-      continue;
-    }
     if (comparison !== "superset" && comparison !== "equal") {
       continue;
     }
@@ -969,9 +963,15 @@ function getAtTargetPaths(
       if (redirect.methods?.every((method) => !atTarget.methods!.includes(method))) {
         continue;
       }
-      if (!redirect.methods?.every((method) => atTarget.methods!.includes(method))) {
+      if (
+        atTarget.key !== key &&
+        (comparison === "equal" ||
+          !redirect.methods?.every((method) => atTarget.methods!.includes(method)))
+      ) {
         return undefined;
       }
+    } else if (comparison === "equal" && atTarget.key !== key) {
+      continue;
     }
     paths.push(new RegExp(`^(?=${atTarget.src.source.slice(1, -1)}$)${atTarget.target}$`));
   }

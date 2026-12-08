@@ -47,6 +47,15 @@ async function buildRoutes(options: Partial<NitroOptions>): Promise<Route[]> {
 const firstMatch = (routes: Route[], path: string) =>
   routes.find((r) => r.src && !r.continue && new RegExp(r.src).test(path));
 
+const firstMethodMatch = (routes: Route[], path: string, method: string) =>
+  routes.find(
+    (r) =>
+      r.src &&
+      !r.continue &&
+      (!r.methods || r.methods.includes(method)) &&
+      new RegExp(r.src).test(path)
+  );
+
 describe("vercel config with a baseURL", () => {
   let routes: Route[];
 
@@ -289,18 +298,26 @@ describe("vercel config with redirects that match their own target", () => {
         "GET /g/**": { redirect: { to: "/g/new/**", status: 302 } },
       },
     } as Partial<NitroOptions>);
-    const match = (path: string, method: string) =>
-      routes.find(
-        (r) =>
-          r.src &&
-          !r.continue &&
-          (!r.methods || r.methods.includes(method)) &&
-          new RegExp(r.src).test(path)
-      );
+    const match = (path: string, method: string) => firstMethodMatch(routes, path, method);
     expect(match("/g/new/a", "GET")?.headers?.Location).toBeUndefined();
     expect(match("/g/new/a", "POST")).toMatchObject({ src: expect.any(String) });
     expect(match("/g/new/a", "POST")?.headers?.Location).toBeUndefined();
     expect(match("/g/a", "GET")?.headers?.Location).toBe("/g/new/$1");
+  });
+
+  it("keeps redirects of other methods with the same path at the CDN", async () => {
+    const routes = await buildRoutes({
+      routeRules: {
+        "GET /g/**": { redirect: { to: "/g/get/**", status: 302 } },
+        "POST /g/**": { redirect: { to: "/g/post/**", status: 307 } },
+      },
+    } as Partial<NitroOptions>);
+    const location = (path: string, method: string) =>
+      firstMethodMatch(routes, path, method)?.headers?.Location;
+    expect(location("/g/get/a", "GET")).toBeUndefined();
+    expect(location("/g/post/a", "GET")).toBe("/g/get/$1");
+    expect(location("/g/post/a", "POST")).toBeUndefined();
+    expect(location("/g/get/a", "POST")).toBe("/g/post/$1");
   });
 });
 
