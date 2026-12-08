@@ -6,6 +6,8 @@ import { DEV_RELOAD_ROUTE } from "./_reload-signal.ts";
 const RETRY_DELAYS = [0, 250, 1000];
 // Without Web Locks, each tab checks at this interval instead of holding a connection.
 const CHECK_INTERVAL = 2000;
+const CSP_NONCE_RE = /(?:^|\s)'nonce-([A-Za-z0-9+/=_-]+)'(?=\s|$)/i;
+const SAFE_NONCE_RE = /^[A-Za-z0-9+/=_-]+$/;
 
 export interface DevErrorRecoveryOptions {
   /** URL of the dev reload route (see `DevReloadSignal`). */
@@ -16,6 +18,8 @@ export interface DevErrorRecoveryOptions {
   v: number;
   /** Check that the page renders again before reloading, for servers that reload lazily (Vite). */
   poll?: boolean;
+  /** CSP nonce attribute to attach to the injected `<script>` tag. */
+  nonce?: string;
 }
 
 /**
@@ -42,7 +46,10 @@ export function withDevErrorRecovery(
 
 /** Reloads the error page once the server reloads, since it loads no client modules. */
 export function appendDevErrorRecovery(res: Response, opts: DevErrorRecoveryOptions): Response {
-  const script = new TextEncoder().encode(devErrorRecoveryScript(opts));
+  const nonce = opts.nonce ?? extractCspScriptNonce(res.headers.get("content-security-policy"));
+  const script = new TextEncoder().encode(
+    devErrorRecoveryScript(nonce ? { ...opts, nonce } : opts)
+  );
   const headers = new Headers(res.headers);
   headers.delete("content-length");
   // Appended once the page ends so a streamed body is forwarded as it arrives.
@@ -54,6 +61,43 @@ export function appendDevErrorRecovery(res: Response, opts: DevErrorRecoveryOpti
     })
   );
   return new Response(body, { status: res.status, statusText: res.statusText, headers });
+}
+
+/**
+ * Extracts a script CSP nonce from a `Content-Security-Policy` header value,
+ * following CSP3 directive precedence (`script-src-elem` > `script-src` > `default-src`).
+ */
+export function extractCspScriptNonce(csp: string | null): string | undefined {
+  if (!csp) {
+    return undefined;
+  }
+  for (const policy of csp.split(",")) {
+    let scriptSrcElem: string | undefined;
+    let scriptSrc: string | undefined;
+    let defaultSrc: string | undefined;
+    for (const rawDirective of policy.split(";")) {
+      const directive = rawDirective.trim();
+      if (!directive) continue;
+      const spaceIdx = directive.search(/\s/);
+      if (spaceIdx === -1) continue;
+      const name = directive.slice(0, spaceIdx).toLowerCase();
+      const value = directive.slice(spaceIdx + 1);
+      if (name === "script-src-elem" && scriptSrcElem === undefined) {
+        scriptSrcElem = value;
+      } else if (name === "script-src" && scriptSrc === undefined) {
+        scriptSrc = value;
+      } else if (name === "default-src" && defaultSrc === undefined) {
+        defaultSrc = value;
+      }
+    }
+    const effective = scriptSrcElem ?? scriptSrc ?? defaultSrc;
+    if (!effective) continue;
+    const match = effective.match(CSP_NONCE_RE);
+    if (match) {
+      return match[1];
+    }
+  }
+  return undefined;
 }
 
 export function isRecoverableDevErrorPage(method: string | undefined, res: Response): boolean {
@@ -85,7 +129,8 @@ export function devErrorRecoveryScript(opts: DevErrorRecoveryOptions): string {
     /[<\u007f-\uffff]/g,
     (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`
   );
-  return /* js */ `<script type="module">
+  const nonceAttr = opts.nonce && SAFE_NONCE_RE.test(opts.nonce) ? ` nonce="${opts.nonce}"` : "";
+  return /* js */ `<script type="module"${nonceAttr}>
 // Pages that load client modules of their own (hydrated framework error pages) recover through them.
 if (!document.querySelector("script[type=module][src]")) {
   const state = ${state};
