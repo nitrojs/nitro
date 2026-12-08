@@ -63,6 +63,10 @@ const ISR_SUFFIX = "-isr"; // Avoid using . as it can conflict with routing
 
 const SAFE_FS_CHAR_RE = /[^a-zA-Z0-9_.[\]/]/g;
 
+const TRAILING_CATCH_ALL_RE = /\/\*\*(?::[^/]+)?$/;
+
+const ROUTE_SPECIAL_CHARS_RE = /[*:?+(){}]/;
+
 // Vercel serves `<dir>/index.html` (and extensionless `<dir>/index`) at `<dir>`
 // using built-in directory indexes.
 const INDEX_FILE_RE = /(^|\/)index(\.html)?$/;
@@ -271,9 +275,18 @@ function generateBuildConfig(nitro: Nitro, o11Routes?: ObservabilityRoute[]) {
     .filter(([_, routeRules]) => routeRules.redirect === false)
     .map(([path]) => parseRouteKey(path));
 
+  // Paths at the target of a redirect, which the runtime does not redirect
+  const atTargets = rules.flatMap(([path, routeRules]) => {
+    const key = parseRouteKey(path);
+    const target =
+      routeRules.redirect &&
+      atTargetSrc(routeRules.redirect.to, joinURL(nitro.options.baseURL, key.path));
+    return target ? [{ ...key, key: path, src: routeSrc(key.path), target }] : [];
+  });
+
   // Determine which redirect rules can be offloaded to Vercel CDN redirects,
-  // and the opted out paths to keep out of each
-  const cdnRedirectPaths = new Map<string, string[]>();
+  // and the opted out paths and redirect targets to keep out of each
+  const cdnRedirectPaths = new Map<string, RegExp[]>();
   for (const [path, routeRules] of rules) {
     if (
       !routeRules.redirect ||
@@ -283,8 +296,9 @@ function generateBuildConfig(nitro: Nitro, o11Routes?: ObservabilityRoute[]) {
       continue;
     }
     const optOutPaths = getOptOutPaths(parseRouteKey(path), optOuts);
-    if (optOutPaths) {
-      cdnRedirectPaths.set(path, optOutPaths);
+    const atTargetPaths = getAtTargetPaths(path, atTargets);
+    if (optOutPaths && atTargetPaths) {
+      cdnRedirectPaths.set(path, [...optOutPaths.map(routeSrc), ...atTargetPaths]);
     }
   }
 
@@ -341,11 +355,11 @@ function generateBuildConfig(nitro: Nitro, o11Routes?: ObservabilityRoute[]) {
           }
           return [route];
         }
-        const optOutPaths = cdnRedirectPaths.get(path);
-        if (optOutPaths) {
+        const excludedPaths = cdnRedirectPaths.get(path);
+        if (excludedPaths) {
           const redirect = routeRules.redirect as RedirectRuleOptions;
           let route = {
-            src: excludePaths(src, optOutPaths.map(routeSrc)),
+            src: excludePaths(src, excludedPaths),
             ...(methods && { methods }),
             status: redirect.status,
             headers: {
@@ -925,6 +939,83 @@ function getOptOutPaths(
     return undefined;
   }
   return paths;
+}
+
+/**
+ * Paths that are already at the target of the redirect `key`, or of a more
+ * specific redirect, which the runtime does not redirect, as regexes to keep
+ * out of the redirect route. `undefined` when a more specific redirect covers
+ * only some of the methods of the redirect, which a route cannot express, so
+ * the redirect is left to the server function.
+ */
+function getAtTargetPaths(
+  key: string,
+  atTargets: (ReturnType<typeof parseRouteKey> & { key: string; src: RegExp; target: string })[]
+): RegExp[] | undefined {
+  const redirect = parseRouteKey(key);
+  const paths: RegExp[] = [];
+  for (const atTarget of atTargets) {
+    const comparison = compareRoutes(redirect.path, atTarget.path);
+    if (comparison === "equal" && atTarget.key !== key) {
+      if (atTarget.methods) {
+        return undefined;
+      }
+      continue;
+    }
+    if (comparison !== "superset" && comparison !== "equal") {
+      continue;
+    }
+    if (atTarget.methods) {
+      if (redirect.methods?.every((method) => !atTarget.methods!.includes(method))) {
+        continue;
+      }
+      if (!redirect.methods?.every((method) => atTarget.methods!.includes(method))) {
+        return undefined;
+      }
+    }
+    paths.push(new RegExp(`^(?=${atTarget.src.source.slice(1, -1)}$)${atTarget.target}$`));
+  }
+  return paths;
+}
+
+/**
+ * Regex source of the paths that h3 treats as already at the target of a
+ * redirect from `route`, where it does not redirect: the target path, or for a
+ * `**` target, the paths it can resolve to. Targets on another host, `/**`
+ * and targets that `route` cannot match have none.
+ */
+function atTargetSrc(to: string, route: string): string | undefined {
+  if (!to.startsWith("/") || to[1] === "/" || to[1] === "\\") {
+    return;
+  }
+  const path = to.replace(/[?#][\s\S]*$/, "");
+  const catchAll = TRAILING_CATCH_ALL_RE.test(route);
+  // Assume an overlap when the target is not a plain route pattern
+  if (
+    path.split("/").every((segment) => segment === "**" || !ROUTE_SPECIAL_CHARS_RE.test(segment)) &&
+    compareRoutes(route, path) === "disjoint"
+  ) {
+    return;
+  }
+  if (path.endsWith("/**") && (to.endsWith("/**") || catchAll)) {
+    const prefix = servedPath(path.slice(0, -3));
+    return prefix ? `${escapeRegExp(prefix)}(?:/.*)?` : undefined;
+  }
+  const index = catchAll ? path.indexOf("**") : -1;
+  if (index === -1) {
+    return escapeRegExp(servedPath(path));
+  }
+  if (!path.endsWith("/", index)) {
+    return;
+  }
+  const prefix = servedPath(path.slice(0, index));
+  const suffix = servedPath("/" + path.slice(path.lastIndexOf("**") + 2)).slice(1);
+  return prefix === "/" && !suffix ? undefined : `${escapeRegExp(prefix)}.*${escapeRegExp(suffix)}`;
+}
+
+/** A path as a request URL has it, percent-encoded. */
+function servedPath(path: string): string {
+  return path && new URL(`http://localhost${path}`).pathname;
 }
 
 /**
