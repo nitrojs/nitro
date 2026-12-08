@@ -163,6 +163,14 @@ for (const mode of ["nitro", "vite", "build", "vite-build"] as const) {
       }
     });
 
+    // The `/_nitro/tasks` routes only accept local requests (`fetchPath` has no client IP in nitro mode)
+    it.runIf(mode === "vite")("runs dev tasks with the cloudflare context", async () => {
+      const response = await fetchPath("/_nitro/tasks/env");
+      const body = await response.text();
+      expect(response.status, body).toBe(200);
+      expect(JSON.parse(body)).toEqual({ result: { variable: "configured" } });
+    });
+
     it.runIf(mode === "nitro")("keeps binding state across reloads", async () => {
       await reload!();
       const response = await fetchPath("/kv");
