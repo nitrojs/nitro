@@ -308,9 +308,7 @@ function nitroMain(ctx: NitroPluginContext): VitePlugin {
         server: {
           port:
             Number.parseInt(process.env.PORT || "") ||
-            userConfig.server?.port ||
-            useNitro(ctx).options.devServer?.port ||
-            3000,
+            (userConfig.server?.port ?? useNitro(ctx).options.devServer?.port ?? 3000),
           // #3673, disable Vite's `cors` by default as Nitro handles all requests
           ...(userConfig.server?.cors === undefined && { cors: false }),
         },
