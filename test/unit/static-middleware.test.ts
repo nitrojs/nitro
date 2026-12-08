@@ -491,6 +491,24 @@ describe("runtime static middleware", () => {
       expect(event.res.headers.get("Last-Modified")).toBe(new Date(MTIME).toUTCString());
     }
   });
+
+  it("cancels a streamed asset on HEAD requests and keeps it for GET", async () => {
+    setAssets({
+      "/big.bin": { etag: '"big"', mtime: MTIME, type: "application/octet-stream", size: 5 },
+    });
+    isPublicAssetURL.mockReturnValue(true);
+
+    const cancel = vi.fn();
+    readAsset.mockResolvedValue(new ReadableStream({ cancel }));
+    const head = mockEvent("http://localhost/big.bin", { method: "HEAD" });
+    await handler(head);
+    expect(cancel).toHaveBeenCalledTimes(1);
+
+    cancel.mockClear();
+    readAsset.mockResolvedValue(new ReadableStream({ cancel }));
+    await handler(mockEvent("http://localhost/big.bin"));
+    expect(cancel).not.toHaveBeenCalled();
+  });
 });
 
 function catchError(fn: () => unknown): unknown {

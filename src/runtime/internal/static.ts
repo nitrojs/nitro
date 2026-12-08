@@ -115,6 +115,10 @@ export default defineHandler((event) => {
 
   const toBody = (data: unknown) => {
     assertAssetData(data);
+    // h3 drops HEAD bodies without reading them: release a stream so its file handle is not leaked
+    if (event.req.method === "HEAD" && data instanceof ReadableStream) {
+      data.cancel().catch(() => {});
+    }
     if (!range) {
       return data;
     }
