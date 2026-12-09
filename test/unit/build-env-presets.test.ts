@@ -34,6 +34,16 @@ describe("build env precedence with presets", () => {
     }
   );
 
+  it("deno-server aliases builtins imported by their bare id to their `node:` id", async () => {
+    const { nitro, env } = await setup({ preset: "deno-server" });
+    expect(nitro.options.alias.zlib).toBeUndefined();
+    expect(env.alias.zlib).toBe("node:zlib");
+    expect(env.alias["fs/promises"]).toBe("node:fs/promises");
+    // Builtins that Node.js only lists with the prefix are npm packages without it
+    expect(env.alias.sqlite).toBeUndefined();
+    expect(env.alias.test).toBeUndefined();
+  });
+
   it("legacy `unenv` config overrides preset entries", async () => {
     const { env } = await setup({
       preset: "netlify-edge",

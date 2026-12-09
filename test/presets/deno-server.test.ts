@@ -5,6 +5,7 @@ import { setupTest, testNitro } from "../tests.ts";
 import { testCloseHook } from "./_close-hook.ts";
 import { waitForServer } from "./_wait-for-server.ts";
 import { testUnixSocket } from "./_unix-socket.ts";
+import { testBuiltinImports } from "./_builtin-imports.ts";
 
 const hasDeno = execaSync("deno", ["--version"], { stdio: "ignore", reject: false }).exitCode === 0;
 
@@ -33,6 +34,8 @@ describe.runIf(hasDeno)("nitro:preset:deno-server", async () => {
       return res;
     };
   });
+
+  testBuiltinImports(ctx);
 
   testCloseHook(ctx, { command: "deno", args: (entry) => ["run", "-A", entry] });
 
