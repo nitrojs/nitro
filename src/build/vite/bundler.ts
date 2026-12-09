@@ -1,9 +1,11 @@
 import { defu } from "defu";
+import { resolve } from "pathe";
 import { baseBuildConfig, type BaseBuildConfig } from "../config.ts";
 import { getChunkName, libChunksGroup, libManualChunks } from "../chunks.ts";
 import { baseBuildPlugins, withBuildPlugins } from "../plugins.ts";
 import { assetUrls } from "../plugins/asset-urls.ts";
 import { builtinExternals } from "../plugins/builtins.ts";
+import { serviceSourcemap } from "../plugins/service-sourcemap.ts";
 import { excludeSourcemapSources } from "../plugins/sourcemap.ts";
 
 import type { RolldownConfig, RollupConfig } from "nitro/types";
@@ -28,6 +30,10 @@ export const getBundlerConfig = async (
   // `build.emitAssets` is enabled for them (`env.ts`): other assets are still dropped
   if (nitro.options.node && !nitro.options.dev) {
     nitroPlugins.push(await assetUrls(nitro, { dropOtherAssets: true }));
+  }
+
+  if (nitro.options.sourcemap && !nitro.options.dev) {
+    nitroPlugins.push(serviceSourcemap(resolve(nitro.options.buildDir, "vite/services")));
   }
 
   const commonConfig = {
