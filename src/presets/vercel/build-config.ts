@@ -1,5 +1,7 @@
+import { existsSync } from "node:fs";
 import { defu } from "defu";
 import mime from "mime";
+import { resolve } from "pathe";
 import type { Nitro, PrerenderRoute } from "nitro/types";
 import { withoutLeadingSlash } from "ufo";
 import type { VercelBuildConfigV3 } from "./types.ts";
@@ -29,13 +31,23 @@ export function generateBuildConfig(nitro: Nitro, o11Routes?: ObservabilityRoute
     routeRules: nitro.options.routeRules,
   });
 
+  // Whether the static 404 route is actually installed. Only then is the root
+  // 404.html kept under its own name for that route to serve: a static site
+  // build returns before the route is emitted, and an ISR catch-all route takes
+  // over the fallback.
+  const useStatic404 =
+    nitro.options.vercel?.staticNotFound &&
+    !nitro.options.static &&
+    !nitro.options.routeRules["/**"]?.isr &&
+    existsSync(resolve(nitro.options.output.publicDir, "404.html"));
+
   const config = defu(nitro.options.vercel?.config, {
     version: 3,
     framework: {
       name: nitro.options.framework.name,
       version: nitro.options.framework.version,
     },
-    overrides: getPrerenderOverrides(nitro._prerenderedRoutes),
+    overrides: getPrerenderOverrides(nitro._prerenderedRoutes, useStatic404),
     routes: [
       // Header-only rules, and the headers of CDN redirects for the paths they skip
       // (least specific first, so more specific headers override on `continue`)
@@ -71,9 +83,11 @@ export function generateBuildConfig(nitro: Nitro, o11Routes?: ObservabilityRoute
     ...getISRRoutes(ctx),
     // Route function config routes
     ...getFunctionRuleRoutes(nitro, ctx),
-    // Observability routes
+    // Observability routes, including any catch-all handler the app registers
+    // explicitly. The SSR renderer is not one of them: it is reached through
+    // the generated fallback route below, which the static 404 route replaces.
     ...getObservabilityFunctionRoutes(o11Routes, ctx),
-    ...getFallbackRoutes(nitro)
+    ...getFallbackRoutes(nitro, useStatic404)
   );
 
   return config;
@@ -143,8 +157,15 @@ const INDEX_FILE_RE = /(^|\/)index(\.html)?$/;
  * Files that Vercel already serves at the route using its built-in directory
  * indexes keep their path, and only get an entry when their content type
  * cannot be inferred from the file name.
+ *
+ * When `preserve404` is true, the root `404.html` file is not re-keyed even if
+ * the route is `/404`. This ensures the catch-all static 404 route can reference
+ * the file by its original name.
  */
-export function getPrerenderOverrides(prerenderedRoutes: PrerenderRoute[] = []) {
+export function getPrerenderOverrides(
+  prerenderedRoutes: PrerenderRoute[] = [],
+  preserve404 = false
+) {
   const overrides: Record<string, { path?: string; contentType?: string }> = {};
 
   for (const { route, fileName, contentType } of prerenderedRoutes) {
@@ -159,7 +180,11 @@ export function getPrerenderOverrides(prerenderedRoutes: PrerenderRoute[] = []) 
     // serves `<dir>/index.*` at `<dir>` via its built-in directory index, and
     // re-keying a file onto its own path would delete it, since Vercel drops
     // the original entry.
-    if (file !== path && file.replace(INDEX_FILE_RE, "") !== path) {
+    //
+    // When preserve404 is true, skip re-keying for root 404.html so the
+    // catch-all static 404 route can reference it by its original name.
+    const isRoot404 = preserve404 && file === "404.html";
+    if (!isRoot404 && file !== path && file.replace(INDEX_FILE_RE, "") !== path) {
       override.path = path;
     }
 

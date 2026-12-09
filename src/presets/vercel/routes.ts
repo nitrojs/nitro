@@ -323,15 +323,23 @@ export function getObservabilityFunctionRoutes(
   }));
 }
 
-export function getFallbackRoutes(nitro: Nitro) {
+export function getFallbackRoutes(nitro: Nitro, useStatic404 = false) {
   // If we are using an ISR function as a fallback
   // then we do not need to output the below fallback route as well
   return nitro.options.routeRules["/**"]?.isr
     ? []
-    : [
-        {
-          src: "/(.*)",
-          dest: FALLBACK_ROUTE,
-        },
-      ];
+    : useStatic404
+      ? [
+          {
+            src: "/(.*)",
+            status: 404,
+            dest: withLeadingSlash(joinURL(nitro.options.baseURL, "404.html")),
+          },
+        ]
+      : [
+          {
+            src: "/(.*)",
+            dest: FALLBACK_ROUTE,
+          },
+        ];
 }
