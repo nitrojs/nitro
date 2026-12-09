@@ -427,3 +427,99 @@ describe("vercel config with method-scoped rules", () => {
     expect(matches("/hg", "GET")[0]?.headers?.Location).toBe("/g");
   });
 });
+
+describe("vercel config with staticNotFound", () => {
+  it("uses fallback function by default", async () => {
+    const routes = await buildRoutes({});
+    expect(firstMatch(routes, "/unknown")).toEqual({ src: "/(.*)", dest: "/__server" });
+  });
+
+  it("uses fallback function when staticNotFound is enabled but 404.html does not exist", async () => {
+    const routes = await buildRoutes({
+      vercel: { staticNotFound: true },
+    } as Partial<NitroOptions>);
+    expect(firstMatch(routes, "/unknown")).toEqual({ src: "/(.*)", dest: "/__server" });
+  });
+
+  it("uses static 404 route when staticNotFound is enabled and 404.html exists", async () => {
+    const { writeFile, mkdir } = await import("node:fs/promises");
+    const dir = await mkdtemp(join(tmpdir(), "nitro-vercel-static-404-"));
+    dirs.push(dir);
+    const publicDir = join(dir, "static");
+    await mkdir(publicDir, { recursive: true });
+    await writeFile(join(publicDir, "404.html"), "<html>404</html>");
+
+    const nitro = {
+      _prerenderedRoutes: [],
+      options: {
+        baseURL: "/",
+        static: false,
+        framework: { name: "nitro", version: "3.x" },
+        experimental: {},
+        publicAssets: [],
+        output: { dir, serverDir: join(dir, "functions/__server.func"), publicDir },
+        routeRules: {},
+        vercel: { staticNotFound: true },
+      },
+    } as unknown as Nitro;
+
+    const { generateStaticFiles } = await import("../../src/presets/vercel/utils.ts");
+    await generateStaticFiles(nitro);
+    const config = JSON.parse(await readFile(join(dir, "config.json"), "utf8"));
+
+    expect(firstMatch(config.routes, "/unknown")).toMatchObject({
+      src: "/(.*)",
+      status: 404,
+      dest: "/404.html",
+    });
+  });
+
+  it("uses correct dest with baseURL when staticNotFound is enabled", async () => {
+    const { writeFile, mkdir } = await import("node:fs/promises");
+    const dir = await mkdtemp(join(tmpdir(), "nitro-vercel-static-404-baseurl-"));
+    dirs.push(dir);
+    const publicDir = join(dir, "static/base");
+    await mkdir(publicDir, { recursive: true });
+    await writeFile(join(publicDir, "404.html"), "<html>404</html>");
+
+    const nitro = {
+      _prerenderedRoutes: [],
+      options: {
+        baseURL: "/base/",
+        static: false,
+        framework: { name: "nitro", version: "3.x" },
+        experimental: {},
+        publicAssets: [],
+        output: { dir, serverDir: join(dir, "functions/__server.func"), publicDir },
+        routeRules: {},
+        vercel: { staticNotFound: true },
+      },
+    } as unknown as Nitro;
+
+    const { generateStaticFiles } = await import("../../src/presets/vercel/utils.ts");
+    await generateStaticFiles(nitro);
+    const config = JSON.parse(await readFile(join(dir, "config.json"), "utf8"));
+
+    expect(firstMatch(config.routes, "/base/unknown")).toMatchObject({
+      src: "/(.*)",
+      status: 404,
+      dest: "/base/404.html",
+    });
+  });
+
+  it("preserves 404.html override when staticNotFound is enabled", async () => {
+    const { writeFile } = await import("node:fs/promises");
+    const { getPrerenderOverrides } = await import("../../src/presets/vercel/utils.ts");
+
+    // Without preserve404, 404.html at root gets rekeyed
+    const overridesWithout = getPrerenderOverrides(
+      [{ route: "/404", fileName: "404.html" }],
+      false
+    );
+    expect(overridesWithout["404.html"]).toEqual({ path: "404" });
+
+    // With preserve404, 404.html at root is not rekeyed
+    const overridesWith = getPrerenderOverrides([{ route: "/404", fileName: "404.html" }], true);
+    expect(overridesWith["404.html"]).toBeUndefined();
+  });
+});

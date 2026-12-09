@@ -187,6 +187,25 @@ export interface VercelOptions {
    */
   immutableStaticFiles?: boolean;
 
+  /**
+   * Serve `404.html` statically for unmatched routes instead of invoking the fallback function.
+   *
+   * When enabled and a `404.html` exists in the public output directory, Nitro generates a catch-all
+   * route that serves the static file with status 404, avoiding function invocations for missing paths.
+   * This is useful for fully prerendered sites where the fallback function would only render a 404 page.
+   *
+   * The `404.html` file can be:
+   * - Prerendered at route `/404` (output as `404.html` at the public root)
+   * - Copied from `public/404.html` via `copyPublicAssets`
+   *
+   * When `baseURL` is set, the file is expected at `${baseURL}/404.html` and the catch-all route
+   * serves it at that path.
+   *
+   * @default false
+   * @see https://vercel.com/docs/build-output-api/v3/configuration#routes
+   */
+  staticNotFound?: boolean;
+
   functions?: VercelServerlessFunctionConfig;
 
   /**

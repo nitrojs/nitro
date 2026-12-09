@@ -1265,6 +1265,58 @@ describe.skip("nitro:preset:vercel:bun-verceljson", async () => {
   });
 });
 
+describe("nitro:preset:vercel:static-404", async () => {
+  const ctx = await setupTest("vercel", {
+    outDirSuffix: "-static-404",
+    config: {
+      vercel: {
+        staticNotFound: true,
+      },
+    },
+  });
+
+  testNitro(
+    ctx,
+    async () => {
+      const { fetch: fetchHandler } = await import(
+        resolve(ctx.outDir, "functions/__server.func/index.mjs")
+      ).then((r) => r.default || r);
+      return async ({ url, ...options }) => {
+        const req = new Request(new URL(url, "https://example.com"), options);
+        const res = await fetchHandler(req, {
+          waitUntil: vi.fn(),
+        });
+        return res;
+      };
+    },
+    () => {
+      it("should use static 404 route when staticNotFound is enabled and 404.html exists", async () => {
+        const config = await fsp
+          .readFile(resolve(ctx.outDir, "config.json"), "utf8")
+          .then((r) => JSON.parse(r));
+
+        // Find the catch-all route
+        const catchAllRoute = config.routes.find((r: any) => r.src === "/(.*)" && !r.continue);
+
+        expect(catchAllRoute).toMatchObject({
+          src: "/(.*)",
+          status: 404,
+          dest: "/404.html",
+        });
+      });
+
+      it("should not rekey 404.html override when staticNotFound is enabled", async () => {
+        const config = await fsp
+          .readFile(resolve(ctx.outDir, "config.json"), "utf8")
+          .then((r) => JSON.parse(r));
+
+        // 404.html from public/ should not be rekeyed
+        expect(config.overrides["404.html"]).toBeUndefined();
+      });
+    }
+  );
+});
+
 async function testVercelWebSocketUpgrade(
   handleUpgrade: (req: IncomingMessage, socket: Socket, head: Buffer) => Promise<void>
 ) {
