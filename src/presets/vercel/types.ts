@@ -195,11 +195,13 @@ export interface VercelOptions {
    * This is useful for fully prerendered sites where the fallback function would only render a 404 page.
    *
    * The `404.html` file can be:
-   * - Prerendered at route `/404` (output as `404.html` at the public root)
-   * - Copied from `public/404.html` via `copyPublicAssets`
+   * - Prerendered at the `/404.html` route.
+   * - Prerendered at the `/404` route with `prerender.autoSubfolderIndex` set to `false`
+   *   (the default `true` writes it to `404/index.html`).
+   * - Copied from `public/404.html` via `copyPublicAssets`.
    *
-   * When `baseURL` is set, the file is expected at `${baseURL}/404.html` and the catch-all route
-   * serves it at that path.
+   * When `baseURL` is set, the public output directory is `static/<baseURL>`: the file is still
+   * `404.html` inside it and the catch-all route rewrites unmatched requests to `<baseURL>/404.html`.
    *
    * @default false
    * @see https://vercel.com/docs/build-output-api/v3/configuration#routes
