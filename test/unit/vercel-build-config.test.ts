@@ -2,8 +2,9 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "pathe";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { Nitro, NitroOptions } from "nitro/types";
+import type { Nitro, NitroOptions, NormalizedRouteRules, PrerenderRoute } from "nitro/types";
 
+import type { VercelBuildConfigV3 } from "../../src/presets/vercel/types.ts";
 import {
   generateBuildConfig,
   generateStaticFiles,
@@ -521,57 +522,91 @@ describe("vercel config with staticNotFound", () => {
   });
 });
 
-describe("vercel config with a static 404 page and an SSR catch-all", () => {
-  async function buildOrderedRoutes(
-    has404: boolean,
-    o11Routes: { route: string; dest: string }[]
-  ): Promise<Route[]> {
+describe("vercel config with a static 404 page and an SSR fallback", () => {
+  async function buildConfig(
+    opts: {
+      has404?: boolean;
+      o11Routes?: { route: string; dest: string }[];
+      static?: boolean;
+      routeRules?: Record<string, NormalizedRouteRules>;
+      prerenderedRoutes?: PrerenderRoute[];
+    } = {}
+  ): Promise<VercelBuildConfigV3> {
     const dir = await mkdtemp(join(tmpdir(), "nitro-vercel-static-404-order-"));
     dirs.push(dir);
     const publicDir = join(dir, "static");
     await mkdir(publicDir, { recursive: true });
-    if (has404) {
+    if (opts.has404 !== false) {
       await writeFile(join(publicDir, "404.html"), "<html>404</html>");
     }
 
     const nitro = {
-      _prerenderedRoutes: [],
+      _prerenderedRoutes: opts.prerenderedRoutes || [],
       options: {
         baseURL: "/",
-        static: false,
+        static: opts.static || false,
         framework: { name: "nitro", version: "3.x" },
         experimental: {},
         publicAssets: [],
         output: { dir, serverDir: join(dir, "functions/__server.func"), publicDir },
-        routeRules: {},
+        routeRules: opts.routeRules || {},
         vercel: { staticNotFound: true },
       },
     } as unknown as Nitro;
 
-    return generateBuildConfig(nitro, o11Routes).routes as Route[];
+    return generateBuildConfig(nitro, opts.o11Routes);
   }
 
-  it("replaces the SSR catch-all with the static 404 route", async () => {
-    const routes = await buildOrderedRoutes(true, [
-      { route: "/**", dest: "/[...]" },
-      { route: "/api/hello", dest: "/api/hello" },
-      { route: "/_vercel/insights", dest: "/_vercel/insights" },
-    ]);
-
-    // Unknown paths reach the static file, not the SSR catch-all function
+  it("replaces the renderer fallback route with the static 404 route", async () => {
+    const routes = (await buildConfig()).routes as Route[];
     expect(firstMatch(routes, "/unknown")).toMatchObject({
+      src: "/(.*)",
       status: 404,
       dest: "/404.html",
     });
-    expect(firstMatch(routes, "/unknown")?.dest).not.toBe("/[...]");
-
-    // Explicit dynamic routes and observability endpoints still reach functions
-    expect(firstMatch(routes, "/api/hello")?.dest).toBe("/api/hello");
-    expect(firstMatch(routes, "/_vercel/insights")?.dest).toBe("/_vercel/insights");
   });
 
-  it("keeps the SSR catch-all when no 404.html is found", async () => {
-    const routes = await buildOrderedRoutes(false, [{ route: "/**", dest: "/[...]" }]);
+  it("keeps an explicit catch-all handler as a function route", async () => {
+    const routes = (
+      await buildConfig({
+        o11Routes: [
+          { route: "/api/hello", dest: "/api/hello" },
+          { route: "/**", dest: "/[...]" },
+        ],
+      })
+    ).routes as Route[];
+
+    // A catch-all the app registers itself is not the renderer fallback
     expect(firstMatch(routes, "/unknown")?.dest).toBe("/[...]");
+    expect(firstMatch(routes, "/api/hello")?.dest).toBe("/api/hello");
+  });
+
+  it("keeps the renderer fallback route when no 404.html is found", async () => {
+    const routes = (await buildConfig({ has404: false })).routes as Route[];
+    expect(firstMatch(routes, "/unknown")?.dest).toBe("/__server");
+  });
+
+  // The static site preset returns before emitting a fallback route, so
+  // preserving 404.html under its own name would drop the `/404` route.
+  it("re-keys the prerendered 404.html for a static site build", async () => {
+    const config = await buildConfig({
+      static: true,
+      prerenderedRoutes: [{ route: "/404", fileName: "404.html" }],
+    });
+
+    expect(config.overrides?.["404.html"]).toEqual({ path: "404" });
+    expect((config.routes as Route[]).some((route) => route.dest === "/404.html")).toBe(false);
+  });
+
+  // An ISR catch-all route takes over the fallback, so the static 404 route is
+  // not installed and 404.html keeps its `/404` route.
+  it("re-keys the prerendered 404.html when an ISR catch-all takes over", async () => {
+    const config = await buildConfig({
+      routeRules: { "/**": { isr: 60 } },
+      prerenderedRoutes: [{ route: "/404", fileName: "404.html" }],
+    });
+
+    expect(config.overrides?.["404.html"]).toEqual({ path: "404" });
+    expect((config.routes as Route[]).some((route) => route.dest === "/404.html")).toBe(false);
   });
 });

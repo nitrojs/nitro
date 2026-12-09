@@ -312,9 +312,14 @@ export function generateBuildConfig(nitro: Nitro, o11Routes?: ObservabilityRoute
     routeRules: nitro.options.routeRules,
   });
 
-  // Determine if we should preserve root 404.html for the static 404 catch-all route
+  // Whether the static 404 route is actually installed. Only then is the root
+  // 404.html kept under its own name for that route to serve: a static site
+  // build returns before the route is emitted, and an ISR catch-all route takes
+  // over the fallback.
   const useStatic404 =
     nitro.options.vercel?.staticNotFound &&
+    !nitro.options.static &&
+    !nitro.options.routeRules["/**"]?.isr &&
     existsSync(resolve(nitro.options.output.publicDir, "404.html"));
 
   const config = defu(nitro.options.vercel?.config, {
@@ -494,15 +499,13 @@ export function generateBuildConfig(nitro: Nitro, o11Routes?: ObservabilityRoute
           dest: withLeadingSlash(normalizeRouteDest(pattern)),
         }))
       : []),
-    // Observability routes. The catch-all renderer route is the SSR fallback,
-    // so a static 404 page replaces it instead of being appended behind it,
-    // where it could never be reached. Explicit dynamic routes are kept.
-    ...(o11Routes || [])
-      .filter((route) => !(useStatic404 && isCatchAllSsrRoute(route.route)))
-      .map((route) => ({
-        src: routeSrc(route.route).source,
-        dest: withLeadingSlash(route.dest),
-      })),
+    // Observability routes, including any catch-all handler the app registers
+    // explicitly. The SSR renderer is not one of them: it is reached through
+    // the generated fallback route below, which the static 404 route replaces.
+    ...(o11Routes || []).map((route) => ({
+      src: routeSrc(route.route).source,
+      dest: withLeadingSlash(route.dest),
+    })),
     // If we are using an ISR function as a fallback
     // then we do not need to output the below fallback route as well
     ...(nitro.options.routeRules["/**"]?.isr
@@ -524,12 +527,6 @@ export function generateBuildConfig(nitro: Nitro, o11Routes?: ObservabilityRoute
   );
 
   return config;
-}
-
-// The SSR renderer is registered as a catch-all handler (`/**`, or `/**:<param>`),
-// the same pattern the dev server treats as its fallback.
-function isCatchAllSsrRoute(route: string) {
-  return route === "/**" || route.startsWith("/**:");
 }
 
 /**
