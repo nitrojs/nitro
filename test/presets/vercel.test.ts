@@ -2,7 +2,7 @@ import { promises as fsp } from "node:fs";
 import { Server, type IncomingMessage, type ServerResponse } from "node:http";
 import type { Socket } from "node:net";
 import { resolve, join, basename } from "pathe";
-import { joinURL } from "ufo";
+import { joinURL, withoutLeadingSlash } from "ufo";
 import { routeToRegExp } from "rou3";
 import { describe, expect, it, vi, beforeAll, afterAll } from "vitest";
 import { isBun } from "std-env";
@@ -1269,6 +1269,17 @@ describe("nitro:preset:vercel:static-404", async () => {
   const ctx = await setupTest("vercel", {
     outDirSuffix: "-static-404",
     config: {
+      // A `/404` route that renders HTML, written to `404.html` so the static
+      // catch-all route can serve it. Isolated from the shared fixture.
+      handlers: [
+        {
+          route: "/404",
+          handler: resolve(presetFixturesDir, "static-404.ts"),
+        },
+      ],
+      prerender: {
+        autoSubfolderIndex: false,
+      },
       vercel: {
         staticNotFound: true,
       },
@@ -1305,13 +1316,25 @@ describe("nitro:preset:vercel:static-404", async () => {
         });
       });
 
-      it("should not rekey 404.html override when staticNotFound is enabled", async () => {
+      it("should preserve the prerendered 404.html for the static catch-all route", async () => {
         const config = await fsp
           .readFile(resolve(ctx.outDir, "config.json"), "utf8")
           .then((r) => JSON.parse(r));
 
-        // 404.html from public/ should not be rekeyed
-        expect(config.overrides["404.html"]).toBeUndefined();
+        // `/404` is prerendered to `404.html` with `autoSubfolderIndex: false`,
+        // so without `preserve404` `getPrerenderOverrides` would re-key it to
+        // `/404` and the catch-all destination would no longer resolve.
+        const prerendered404 = ctx.nitro!._prerenderedRoutes?.find(
+          (route) => route.fileName && withoutLeadingSlash(route.fileName) === "404.html"
+        );
+        expect(prerendered404?.route).toBe("/404");
+        expect(config.overrides?.["404.html"]).toBeUndefined();
+
+        const catchAll = config.routes.find((r: any) => r.src === "/(.*)" && !r.continue);
+        expect(catchAll).toMatchObject({ status: 404, dest: "/404.html" });
+        await expect(
+          fsp.access(resolve(ctx.nitro!.options.output.publicDir, "404.html"))
+        ).resolves.toBeUndefined();
       });
     }
   );

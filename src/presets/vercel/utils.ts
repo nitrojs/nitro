@@ -255,7 +255,7 @@ export async function generateStaticFiles(nitro: Nitro) {
   await writeFile(buildConfigPath, JSON.stringify(buildConfig, null, 2));
 }
 
-function generateBuildConfig(nitro: Nitro, o11Routes?: ObservabilityRoute[]) {
+export function generateBuildConfig(nitro: Nitro, o11Routes?: ObservabilityRoute[]) {
   const rules = sortRoutes(Object.keys(nitro.options.routeRules)).map(
     (path) => [path, nitro.options.routeRules[path]] as [string, NormalizedRouteRules]
   );
@@ -494,11 +494,15 @@ function generateBuildConfig(nitro: Nitro, o11Routes?: ObservabilityRoute[]) {
           dest: withLeadingSlash(normalizeRouteDest(pattern)),
         }))
       : []),
-    // Observability routes
-    ...(o11Routes || []).map((route) => ({
-      src: routeSrc(route.route).source,
-      dest: withLeadingSlash(route.dest),
-    })),
+    // Observability routes. The catch-all renderer route is the SSR fallback,
+    // so a static 404 page replaces it instead of being appended behind it,
+    // where it could never be reached. Explicit dynamic routes are kept.
+    ...(o11Routes || [])
+      .filter((route) => !(useStatic404 && isCatchAllSsrRoute(route.route)))
+      .map((route) => ({
+        src: routeSrc(route.route).source,
+        dest: withLeadingSlash(route.dest),
+      })),
     // If we are using an ISR function as a fallback
     // then we do not need to output the below fallback route as well
     ...(nitro.options.routeRules["/**"]?.isr
@@ -520,6 +524,12 @@ function generateBuildConfig(nitro: Nitro, o11Routes?: ObservabilityRoute[]) {
   );
 
   return config;
+}
+
+// The SSR renderer is registered as a catch-all handler (`/**`, or `/**:<param>`),
+// the same pattern the dev server treats as its fallback.
+function isCatchAllSsrRoute(route: string) {
+  return route === "/**" || route.startsWith("/**:");
 }
 
 /**

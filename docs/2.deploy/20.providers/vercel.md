@@ -440,10 +440,11 @@ export default defineConfig({
 When enabled, Nitro checks for a `404.html` file in the public output directory. If found, it generates a catch-all route that serves the static file with a `404` status code instead of routing to the server function.
 
 The `404.html` file can be:
-- Prerendered at route `/404` (output as `404.html` at the public root)
+- Prerendered at the `/404.html` route
+- Prerendered at the `/404` route with [`prerender.autoSubfolderIndex`](/docs/prerendering) set to `false` (the default `true` writes it to `404/index.html`)
 - Copied from `public/404.html` via `copyPublicAssets`
 
-When using a non-root `baseURL`, the file is expected at `${baseURL}/404.html` and the catch-all route serves it at that path.
+When using a non-root `baseURL`, the public output directory is `static/<baseURL>`, so the file is still `404.html` inside it and unmatched requests are rewritten to `<baseURL>/404.html`.
 
 ::note
 This option is particularly useful for fully prerendered sites where the fallback function would only render a 404 page. For hybrid sites with dynamic routes, keep the default behavior (option disabled) to ensure unmatched routes are handled by the server function.
