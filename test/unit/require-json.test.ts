@@ -8,7 +8,8 @@ type TransformHook = Extract<NonNullable<Plugin["transform"]>, { handler: unknow
 const nitro = { options: { rootDir: process.cwd() } } as Nitro;
 
 const ctx = {
-  resolve: async (id: string) => (id.includes("missing") ? null : { id }),
+  resolve: async (id: string) =>
+    id.includes("missing") ? null : { id, external: id.startsWith("external-pkg/") },
   warn: () => {},
 } as unknown as TransformPluginContext;
 
@@ -32,9 +33,9 @@ describe("require-json plugin", () => {
       ].join("\n")
     );
     expect(code).toMatchInlineSnapshot(`
-      "import __nitro_require_json_0 from "../data/patch.json" with { type: "json" };
-      import __nitro_require_json_1 from "mdn-data/css/syntaxes.json" with { type: "json" };
-      import __nitro_require_json_2 from "../package.json" with { type: "json" };
+      "import __nitro_require_json_0 from "../data/patch.json";
+      import __nitro_require_json_1 from "mdn-data/css/syntaxes.json";
+      import __nitro_require_json_2 from "../package.json";
       import { createRequire } from "module";
 
       const patch = __nitro_require_json_0;
@@ -68,6 +69,7 @@ describe("require-json plugin", () => {
         "export const dynamic = require(`./${name}.json`);",
         `export const variable = require(name);`,
         `export const missing = require("./missing.json");`,
+        `export const external = require("external-pkg/data.json");`,
         `export const path = require.resolve("./other.json");`,
       ].join("\n")
     );
@@ -79,6 +81,7 @@ describe("require-json plugin", () => {
       "require(`./${name}.json`)",
       `require(name)`,
       `require("./missing.json")`,
+      `require("external-pkg/data.json")`,
       `require.resolve("./other.json")`,
     ]) {
       expect(code).toContain(call);
@@ -102,6 +105,51 @@ describe("require-json plugin", () => {
       ].join("\n")
     );
     expect(result).toBeUndefined();
+  });
+
+  it.each([
+    [
+      `import { createRequire } from "node:module";`,
+      `createRequire(import.meta.url)`,
+      "createRequire",
+    ],
+    [`import * as mod from "node:module";`, `mod.createRequire(import.meta.url)`, "mod"],
+  ])("leaves direct calls of a shadowed `%s` untouched", async (importLine, call, name) => {
+    const result = await transform(
+      [importLine, `export function f(${name}) {`, `  return ${call}("./data.json");`, `}`].join(
+        "\n"
+      )
+    );
+    expect(result).toBeUndefined();
+  });
+
+  it("inlines calls of a binding named `meta`", async () => {
+    const code = await transform(
+      [
+        `import { createRequire } from "node:module";`,
+        `const meta = createRequire(import.meta.url);`,
+        `export const data = meta("./data.json");`,
+      ].join("\n")
+    );
+    expect(code).toContain(`export const data = __nitro_require_json_0;`);
+  });
+
+  it("adds imports after the hashbang and directives", async () => {
+    const code = await transform(
+      [
+        `#!/usr/bin/env node`,
+        `"use strict";`,
+        `import { createRequire } from "node:module";`,
+        `export const data = createRequire(import.meta.url)("./data.json");`,
+      ].join("\n")
+    );
+    expect(code).toMatchInlineSnapshot(`
+      "#!/usr/bin/env node
+      "use strict";
+      import __nitro_require_json_0 from "./data.json";
+      import { createRequire } from "node:module";
+      export const data = __nitro_require_json_0;"
+    `);
   });
 
   it("ignores `createRequire` not imported from `module`", async () => {

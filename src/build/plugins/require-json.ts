@@ -4,8 +4,7 @@ import type { Plugin as VitePlugin } from "vite";
 import type * as ESTree from "oxbox";
 import MagicString from "magic-string";
 import { viteDepPaths } from "../vite/_import.ts";
-import { importOXC, walkAST } from "../../utils/oxc.ts";
-import { isImportMetaURL } from "./asset-urls.ts";
+import { importOXC, isImportMetaURL, walkAST } from "../../utils/oxc.ts";
 import { RESOLVED_RE as RAW_RE } from "./raw.ts";
 
 // Packages such as `css-tree` and `csso` load JSON files relative to their own module
@@ -15,6 +14,8 @@ import { RESOLVED_RE as RAW_RE } from "./raw.ts";
 
 // Evaluated by the bundler before calling into JS, so only modules holding a reference are parsed
 const CREATE_REQUIRE_RE = /\bcreateRequire\b[\s\S]*?\bimport\.meta\.url\b/;
+
+const JSON_LITERAL_RE = /\.json["']/;
 
 const JS_ID_RE = /\.[cm]?[jt]sx?(\?.*)?$/;
 
@@ -58,6 +59,9 @@ export async function requireJSON(
         ) {
           return; // In case the builder does not support filters
         }
+        if (!JSON_LITERAL_RE.test(code)) {
+          return;
+        }
         const filename = id.split("?")[0]!;
         const { program, errors } = oxc.parseSync(filename, code);
         if (errors.length > 0) {
@@ -76,12 +80,14 @@ export async function requireJSON(
           return;
         }
 
-        // Missing files (optional `require` in a `try` block) are left to fail at runtime
+        // Missing files (optional `require` in a `try` block) are left to fail at runtime, and
+        // external ones keep resolving from the traced `node_modules`
         const resolved = new Map<string, boolean>();
         for (const call of calls) {
           const specifier = jsonSpecifier(call);
           if (specifier !== undefined && !resolved.has(specifier)) {
-            resolved.set(specifier, !!(await this.resolve(specifier, id)));
+            const resolution = await this.resolve(specifier, id);
+            resolved.set(specifier, !!resolution && !resolution.external);
           }
         }
 
@@ -126,15 +132,14 @@ export async function requireJSON(
         if (imports.size === 0) {
           return;
         }
-        // JSON modules have no side effects, so hoisting them does not change the evaluation order.
-        // The attribute is required by Node.js when the import is kept external.
+        // JSON modules have no side effects, so hoisting them does not change the evaluation order
+        const first = program.body.find(
+          (statement) => statement.type !== "ExpressionStatement" || !statement.directive
+        )!;
         s.appendLeft(
-          program.body[0]!.start,
+          first.start,
           [...imports]
-            .map(
-              ([specifier, name]) =>
-                `import ${name} from ${JSON.stringify(specifier)} with { type: "json" };\n`
-            )
+            .map(([specifier, name]) => `import ${name} from ${JSON.stringify(specifier)};\n`)
             .join("")
         );
 
@@ -153,6 +158,9 @@ function findRequires(program: ESTree.Program): {
 } {
   const bindings = new Map<string, RequireBinding>();
   const directCalls: ESTree.CallExpression[] = [];
+  const directCallNames = new Map<ESTree.CallExpression, string>();
+  // Names of `createRequire` (or of the `module` namespace) that might be another binding
+  const shadowed = new Set<string>();
 
   // import { createRequire } from "node:module" / import * as module from "node:module"
   const factories = new Set<string>();
@@ -179,26 +187,29 @@ function findRequires(program: ESTree.Program): {
     return { bindings, directCalls };
   }
 
-  const isCreateRequire = (node: ESTree.Node): boolean => {
+  // Local name of the `createRequire` import (or of the namespace) the node calls
+  const createRequireName = (node: ESTree.Node): string | undefined => {
     if (
       node.type !== "CallExpression" ||
       node.arguments.length !== 1 ||
       !isImportMetaURL(node.arguments[0]!)
     ) {
-      return false;
+      return;
     }
     const callee = node.callee;
     if (callee.type === "Identifier") {
-      return factories.has(callee.name);
+      return factories.has(callee.name) ? callee.name : undefined;
     }
-    return (
+    if (
       callee.type === "MemberExpression" &&
       !callee.computed &&
       callee.object.type === "Identifier" &&
       namespaces.has(callee.object.name) &&
       callee.property.type === "Identifier" &&
       callee.property.name === "createRequire"
-    );
+    ) {
+      return callee.object.name;
+    }
   };
 
   // const require = createRequire(import.meta.url) (top-level only)
@@ -210,7 +221,7 @@ function findRequires(program: ESTree.Program): {
       if (
         declarator.id.type === "Identifier" &&
         declarator.init &&
-        isCreateRequire(declarator.init)
+        createRequireName(declarator.init)
       ) {
         bindings.set(declarator.id.name, {
           declaration: statement,
@@ -225,12 +236,24 @@ function findRequires(program: ESTree.Program): {
 
   walkAST<ESTree.Node>(program, (node, parent, key) => {
     // createRequire(import.meta.url)("./file.json")
-    if (node.type === "CallExpression" && isCreateRequire(node.callee)) {
-      directCalls.push(node);
+    if (node.type === "CallExpression") {
+      const name = createRequireName(node.callee);
+      if (name) {
+        directCallNames.set(node, name);
+      }
       return;
     }
     if (node.type !== "Identifier") {
       return;
+    }
+    if (
+      (factories.has(node.name) || namespaces.has(node.name)) &&
+      !isNotReference(parent, key) &&
+      !parent?.type.startsWith("Import") &&
+      !(parent?.type === "CallExpression" && key === "callee") &&
+      !(parent?.type === "MemberExpression" && key === "object")
+    ) {
+      shadowed.add(node.name);
     }
     const binding = bindings.get(node.name);
     if (!binding || node === binding.declarator.id || isNotReference(parent, key)) {
@@ -244,6 +267,12 @@ function findRequires(program: ESTree.Program): {
       binding.escapes = true;
     }
   });
+
+  for (const [call, name] of directCallNames) {
+    if (!shadowed.has(name)) {
+      directCalls.push(call);
+    }
+  }
 
   return { bindings, directCalls };
 }
@@ -280,6 +309,9 @@ function isNotReference(parent: ESTree.Node | undefined, key: string | undefined
     }
     case "ExportSpecifier": {
       return key === "exported";
+    }
+    case "MetaProperty": {
+      return true;
     }
     case "LabeledStatement":
     case "BreakStatement":

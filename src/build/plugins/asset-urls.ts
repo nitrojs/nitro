@@ -5,7 +5,7 @@ import { readFileSync, statSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { basename } from "pathe";
 import MagicString from "magic-string";
-import { importOXC, walkAST } from "../../utils/oxc.ts";
+import { importOXC, isImportMetaURL, walkAST } from "../../utils/oxc.ts";
 import { RESOLVED_RE as RAW_RE } from "./raw.ts";
 
 // Packages built with emscripten or wasm-bindgen locate their runtime files relative to their
@@ -171,16 +171,4 @@ function resolveAssetPath(url: string, importer: string): string | undefined {
     return;
   }
   return path;
-}
-
-export function isImportMetaURL(node: ESTree.Node): boolean {
-  return (
-    node.type === "MemberExpression" &&
-    !node.computed &&
-    node.object.type === "MetaProperty" &&
-    node.object.meta.name === "import" &&
-    node.object.property.name === "meta" &&
-    node.property.type === "Identifier" &&
-    node.property.name === "url"
-  );
 }

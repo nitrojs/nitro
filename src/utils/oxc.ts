@@ -3,6 +3,7 @@ import { resolveModulePath } from "exsolve";
 import type { OXCOptions } from "nitro/types";
 import { resolveFromDepPath } from "./_dep-path.ts";
 import type { parseSync, transformSync } from "oxbox";
+import type * as ESTree from "oxbox";
 import type { minifySync } from "rolldown/utils";
 
 export interface OXC {
@@ -91,4 +92,17 @@ function _resolveRolldownUtils(dir: string, paths?: Record<string, string>): str
     from: vite ? [dir, vite, import.meta.url] : [dir, import.meta.url],
     try: true,
   });
+}
+
+/** `import.meta.url` */
+export function isImportMetaURL(node: ESTree.Node): boolean {
+  return (
+    node.type === "MemberExpression" &&
+    !node.computed &&
+    node.object.type === "MetaProperty" &&
+    node.object.meta.name === "import" &&
+    node.object.property.name === "meta" &&
+    node.property.type === "Identifier" &&
+    node.property.name === "url"
+  );
 }
