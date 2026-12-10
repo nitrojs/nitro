@@ -2,6 +2,7 @@ import * as nodeFsp from "node:fs/promises";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { Readable } from "node:stream";
+import { etag as createEtag } from "etag";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { dirname, join, normalize, resolve } from "pathe";
 import { afterEach, describe, expect, it } from "vitest";
@@ -115,6 +116,33 @@ describe("virtual/public-assets node reader", () => {
     );
 
     await expect(readAsset("/index.html")).rejects.toThrow("EACCES");
+  });
+
+  // `fsp.readFile` refuses files over 2 GiB, so large files are streamed in full
+  it("streams a large file when no range is requested", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "nitro-read-stream-"));
+    try {
+      await mkdir(join(dir, "public"));
+      await writeFile(join(dir, "public/file.bin"), "0123456789");
+      const { readAsset } = loadReadAsset(nodeReaderTemplate(), undefined, {
+        fs: nodeFsp,
+        main: pathToFileURL(join(dir, "server/index.mjs")).href,
+        assets: {
+          "/file.bin": { path: "../public/file.bin", size: 2 ** 31 },
+          "/small.bin": { path: "../public/file.bin", size: 10 },
+          "/gone.bin": { path: "../gone", size: 2 ** 31 },
+        },
+      });
+
+      const stream = await readAsset("/file.bin");
+      expect(stream).toBeInstanceOf(ReadableStream);
+      expect(await new Response(stream as ReadableStream).text()).toBe("0123456789");
+      // Small files are still read into a buffer
+      expect(await readAsset("/small.bin")).toBeInstanceOf(Uint8Array);
+      await expect(readAsset("/gone.bin")).resolves.toBeUndefined();
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 
   it("streams only the requested range of a file", async () => {
@@ -341,4 +369,33 @@ describe("public assets manifest", () => {
     expect((await asset(false)).mtime).toBe("");
     expect((await asset(new Date(0))).mtime).toBe("1970-01-01T00:00:00.000Z");
   });
+
+  it.each([true, "inline"] as const)(
+    "computes the etag of the content with `serveStatic: %s`",
+    async (serveStatic) => {
+      const outDir = await mkdtemp(join(tmpdir(), "nitro-public-assets-"));
+      tempDirs.push(outDir);
+      const publicDir = join(outDir, "public");
+      await mkdir(publicDir, { recursive: true });
+      const content = Buffer.from("etag me\n".repeat(50_000));
+      await writeFile(join(publicDir, "a.txt"), content);
+      const nitro = {
+        options: {
+          dev: false,
+          baseURL: "/",
+          serveStatic,
+          publicAssets: [],
+          output: { publicDir, serverDir: join(outDir, "server") },
+        },
+      } as unknown as Nitro;
+      const template = publicAssets(nitro).find(
+        (t) => t.id === "#nitro/virtual/public-assets-data"
+      )!.template as () => Promise<string>;
+      const asset = JSON.parse((await template()).replace(/^export default |;$/g, ""))["/a.txt"];
+
+      expect(asset.etag).toBe(createEtag(content));
+      expect(asset.size).toBe(content.byteLength);
+      expect(asset.data).toBe(serveStatic === "inline" ? content.toString("base64") : undefined);
+    }
+  );
 });
