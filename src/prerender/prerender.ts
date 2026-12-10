@@ -394,7 +394,7 @@ export async function prerender(nitro: Nitro) {
         route: safeDecodeURI(route),
         generateTimeMS: Date.now() - start,
         error: {
-          status: (error as Partial<HTTPError>)?.status || 500,
+          status: (error as Partial<HTTPError>)?.status,
           statusText: (error as Partial<HTTPError>)?.statusText,
           message: error instanceof Error ? error.message : String(error),
         },

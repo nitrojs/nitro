@@ -54,7 +54,7 @@ describe("prerender failOnError", () => {
   it("fails the build when generating a route throws", async () => {
     const { error, nitro, failedRoutes } = await prerenderRoutes(
       ["/", "/about"],
-      { failOnError: true },
+      { failOnError: true, ignoreStatusCodes: [500] },
       {
         "prerender:generate"(route) {
           if (route.route === "/about") {
@@ -64,10 +64,10 @@ describe("prerender failOnError", () => {
       }
     );
     expect(error).toMatchObject({ message: "Exiting due to prerender errors." });
-    expect((error as Error).cause).toContain("/about (500)");
+    expect((error as Error).cause).toContain("  - /about\n");
     expect(nitro._prerenderedRoutes!.map((r) => r.route)).toEqual(["/"]);
     expect(failedRoutes.map((r) => [r.route, r.error?.status, r.error?.message])).toEqual([
-      ["/about", 500, "boom"],
+      ["/about", undefined, "boom"],
     ]);
   }, 120_000);
 });
