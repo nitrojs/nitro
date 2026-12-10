@@ -2,6 +2,7 @@
 import type { NitroConfig } from "nitro/types";
 import type { ServerRequestContext } from "srvx";
 import { toRequest, type H3EventContext } from "h3";
+import { inheritRequest, type ParentRequest } from "./internal/sub-request.ts";
 
 export function defineConfig(config: Omit<NitroConfig, "rootDir">): Omit<NitroConfig, "rootDir"> {
   return config;
@@ -28,10 +29,17 @@ export type { H3Event, EventHandlerRequest, EventHandlerWithFetch } from "h3";
 export type { FastResponse } from "srvx";
 
 // Runtime
+/**
+ * Call a route of the Nitro app in-process.
+ *
+ * @param parent Request to inherit `runtime` (without `runtime.node`), `waitUntil` and `ip` from,
+ *   such as `event.req`. Ignored when `resource` is a `Request` passed without `init`.
+ */
 export function serverFetch(
   resource: string | URL | Request,
   init?: RequestInit,
-  context?: ServerRequestContext | H3EventContext
+  context?: ServerRequestContext | H3EventContext,
+  parent?: ParentRequest
 ): Promise<Response> {
   const nitro =
     globalThis.__nitro__?.default ||
@@ -42,6 +50,7 @@ export function serverFetch(
   }
   const req = toRequest(resource, init);
   req.context = { ...req.context, ...context } as ServerRequestContext;
+  inheritRequest(req, resource, parent);
   try {
     return Promise.resolve(nitro.fetch(req));
   } catch (error) {
@@ -49,13 +58,20 @@ export function serverFetch(
   }
 }
 
+/**
+ * Call a route of the Nitro app in-process for paths starting with `/`, or use global `fetch` otherwise.
+ *
+ * @param parent Request to inherit `runtime` (without `runtime.node`), `waitUntil` and `ip` from
+ *   for in-process calls, such as `event.req`.
+ */
 export function fetch(
   resource: string | URL | Request,
   init?: RequestInit,
-  context?: ServerRequestContext | H3EventContext
+  context?: ServerRequestContext | H3EventContext,
+  parent?: ParentRequest
 ): Promise<Response> {
   if (typeof resource === "string" && resource.charCodeAt(0) === 47) {
-    return serverFetch(resource, init, context);
+    return serverFetch(resource, init, context, parent);
   }
   resource = (resource as any)._request || resource; // unwrap srvx request
   return globalThis.fetch(resource, init);

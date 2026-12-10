@@ -6,6 +6,7 @@ import { composeMiddleware, HTTPError, toRequest } from "h3";
 import { HookableCore } from "hookable";
 import type { MatchedRouteRules } from "h3/rules";
 import { createMatcherFromFind, memoizeRouteRulesMatcher } from "h3/rules";
+import { inheritRequest, type ParentRequest } from "./sub-request.ts";
 
 // IMPORTANT: virtual imports and user code should be imported last to avoid initialization order issues
 import { findRouteRules } from "#nitro/virtual/routing";
@@ -40,13 +41,21 @@ export function useNitroHooks(): NonNullable<NitroApp["hooks"]> {
   return (nitroApp.hooks = new HookableCore<NitroRuntimeHooks>());
 }
 
+/**
+ * Call a route of the Nitro app in-process.
+ *
+ * @param parent Request to inherit `runtime` (without `runtime.node`), `waitUntil` and `ip` from,
+ *   such as `event.req`. Ignored when `resource` is a `Request` passed without `init`.
+ */
 export function serverFetch(
   resource: string | URL | Request,
   init?: RequestInit,
-  context?: ServerRequestContext | H3EventContext
+  context?: ServerRequestContext | H3EventContext,
+  parent?: ParentRequest
 ): Promise<Response> {
   const req = toRequest(resource, init);
   req.context = { ...req.context, ...context } as ServerRequestContext;
+  inheritRequest(req, resource, parent);
   const appHandler = useNitroApp().fetch;
   try {
     return Promise.resolve(appHandler(req));
@@ -75,13 +84,20 @@ export async function resolveWebsocketHooks(req: ServerRequest): Promise<Partial
   return { upgrade: () => res };
 }
 
+/**
+ * Call a route of the Nitro app in-process for paths starting with `/`, or use global `fetch` otherwise.
+ *
+ * @param parent Request to inherit `runtime` (without `runtime.node`), `waitUntil` and `ip` from
+ *   for in-process calls, such as `event.req`.
+ */
 export function fetch(
   resource: string | URL | Request,
   init?: RequestInit,
-  context?: ServerRequestContext | H3EventContext
+  context?: ServerRequestContext | H3EventContext,
+  parent?: ParentRequest
 ): Promise<Response> {
   if (typeof resource === "string" && resource.charCodeAt(0) === 47) {
-    return serverFetch(resource, init, context);
+    return serverFetch(resource, init, context, parent);
   }
   resource = (resource as any)._request || resource; // unwrap srvx request
   return globalThis.fetch(resource, init);
