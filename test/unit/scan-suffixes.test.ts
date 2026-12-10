@@ -90,10 +90,31 @@ describe("scan suffixes", () => {
     ]);
   });
 
-  it("reserves env suffixes in plugins and tasks", async () => {
-    write("plugins/log.dev.ts", "tasks/db/seed.prod.ts");
-    await expect(scanPlugins(nitro())).rejects.toThrow("not supported in `plugins/`");
-    await expect(scanTasks(nitro())).rejects.toThrow("not supported in `tasks/`");
+  it("filters plugins and tasks by env suffix", async () => {
+    write(
+      "plugins/a.ts",
+      "plugins/b.dev.ts",
+      "plugins/c.prod.ts",
+      "plugins/d.prerender.ts",
+      "tasks/db/seed.dev.ts",
+      "tasks/db/migrate.prod.ts"
+    );
+    const plugins = async (n: Nitro) => (await scanPlugins(n)).map((p) => p.slice(dir.length + 1));
+    const tasks = async (n: Nitro) => (await scanTasks(n)).map((t) => t.name);
+    expect(await plugins(nitro({ dev: true }))).toEqual(["plugins/a.ts", "plugins/b.dev.ts"]);
+    expect(await plugins(nitro())).toEqual(["plugins/a.ts", "plugins/c.prod.ts"]);
+    expect(await plugins(nitro({ preset: "nitro-prerender" }))).toEqual([
+      "plugins/a.ts",
+      "plugins/c.prod.ts",
+      "plugins/d.prerender.ts",
+    ]);
+    expect(await tasks(nitro({ dev: true }))).toEqual(["db:seed"]);
+    expect(await tasks(nitro())).toEqual(["db:migrate"]);
+  });
+
+  it("parses env suffixes in middleware", async () => {
+    write("middleware/auth.ts", "middleware/log.dev.ts");
+    expect((await scanMiddleware(nitro())).map((m) => m.env)).toEqual([undefined, "dev"]);
   });
 
   it("keeps names after a numeric order prefix", async () => {
@@ -121,8 +142,8 @@ describe("scan suffixes", () => {
     }
   );
 
-  it.each(["1.dev", "1.get"])("reserves method and env words in middleware/%s.ts", async (name) => {
-    write(`middleware/${name}.ts`);
+  it("reserves method words in middleware", async () => {
+    write("middleware/1.get.ts");
     await expect(scanMiddleware(nitro())).rejects.toThrow("not supported in `middleware/`");
   });
 

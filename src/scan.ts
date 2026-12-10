@@ -151,12 +151,13 @@ export async function scanHandlers(nitro: Nitro) {
 }
 
 export async function scanMiddleware(nitro: Nitro) {
-  const files = await scanFiles(nitro, "middleware");
+  const files = await scanFiles(nitro, "middleware", { suffixes: { env: true } });
   return files.map((file) => {
     return {
       route: "/**",
       middleware: true,
       handler: file.fullPath,
+      env: file.env,
     };
   });
 }
@@ -195,19 +196,15 @@ export async function scanServerRoutes(nitro: Nitro, dir: string, prefix = "/") 
 }
 
 export async function scanPlugins(nitro: Nitro) {
-  const files = await scanFiles(nitro, "plugins");
-  return files.map((f) => f.fullPath);
+  const files = await scanFiles(nitro, "plugins", { suffixes: { env: true } });
+  return files.filter((f) => matchesEnv(nitro, f.env)).map((f) => f.fullPath);
 }
 
 export async function scanTasks(nitro: Nitro) {
-  const files = await scanFiles(nitro, "tasks");
-  return files.map((f) => {
-    const name = f.path
-      .replace(/\/index$/, "")
-      .replace(/\.[A-Za-z]+$/, "")
-      .replace(/\//g, ":");
-    return { name, handler: f.fullPath };
-  });
+  const files = await scanFiles(nitro, "tasks", { suffixes: { env: true } });
+  return files
+    .filter((f) => matchesEnv(nitro, f.env))
+    .map((f) => ({ name: f.name.replace(/\//g, ":"), handler: f.fullPath }));
 }
 
 export async function scanModules(nitro: Nitro) {
@@ -258,4 +255,21 @@ async function scanDir(
       };
     })
     .sort((a, b) => a.path.localeCompare(b.path));
+}
+
+function matchesEnv(nitro: Nitro, env: ParsedScanPath["env"]) {
+  switch (env) {
+    case "dev": {
+      return !!nitro.options.dev;
+    }
+    case "prod": {
+      return !nitro.options.dev;
+    }
+    case "prerender": {
+      return nitro.options.preset === "nitro-prerender";
+    }
+    default: {
+      return true;
+    }
+  }
 }
