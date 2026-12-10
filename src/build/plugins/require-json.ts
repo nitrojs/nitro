@@ -12,8 +12,9 @@ import { RESOLVED_RE as RAW_RE } from "./raw.ts";
 // to the output chunk, so the calls are rewritten to JSON imports, which are bundled.
 // https://github.com/nitrojs/nitro/issues/5257
 
-// Evaluated by the bundler before calling into JS, so only modules holding a reference are parsed
-const CREATE_REQUIRE_RE = /\bcreateRequire\b[\s\S]*?\bimport\.meta\.url\b/;
+// Evaluated by the bundler before calling into JS, so only modules holding a reference are parsed.
+// No `\b`: word boundaries make Rolldown's (Rust) code filter several times slower.
+const CREATE_REQUIRE_RE = /createRequire[\s\S]*?import\.meta\.url/;
 
 const JSON_LITERAL_RE = /\.json["']/;
 
