@@ -600,6 +600,17 @@ export function testNitro(
     }
   );
 
+  it("inlines JSON files loaded with `createRequire(import.meta.url)`", async () => {
+    const { data, status } = await callHandler({ url: "/require-json" });
+    expect(status).toBe(200);
+    expect(data).toMatchObject({
+      version: "1.2.3",
+      patch: { patched: true },
+      data: { name: "nitro-require-json-data" },
+      direct: { patched: true },
+    });
+  });
+
   if (ctx.nitro!.options.serveStatic) {
     it("serve static asset /favicon.ico", async () => {
       const { status, headers } = await callHandler({ url: "/favicon.ico" });

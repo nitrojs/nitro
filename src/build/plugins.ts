@@ -12,6 +12,7 @@ import { sourcemap } from "./plugins/sourcemap.ts";
 import { raw } from "./plugins/raw.ts";
 import { replace } from "./plugins/replace.ts";
 import { importAttributes } from "./plugins/import-attributes.ts";
+import { requireJSON } from "./plugins/require-json.ts";
 import { externals } from "./plugins/externals.ts";
 import { unenv } from "./plugins/unenv.ts";
 import { runtimeDeps } from "./plugins/runtime-deps.ts";
@@ -48,6 +49,9 @@ export async function baseBuildPlugins(nitro: Nitro, base: BaseBuildConfig) {
 
   // Raw Imports
   plugins.push(await importAttributes(nitro), raw());
+
+  // JSON files loaded with `createRequire(import.meta.url)`
+  plugins.push(await requireJSON(nitro));
 
   // Route meta
   if (nitro.options.experimental.openAPI) {

@@ -173,7 +173,7 @@ function resolveAssetPath(url: string, importer: string): string | undefined {
   return path;
 }
 
-function isImportMetaURL(node: ESTree.Node): boolean {
+export function isImportMetaURL(node: ESTree.Node): boolean {
   return (
     node.type === "MemberExpression" &&
     !node.computed &&

@@ -51,11 +51,16 @@ export function importOXC(
   return (_last = oxc);
 }
 
-/** Call `visit` for every node of an ESTree AST, depth first. */
-export function walkAST<T extends { type: string }>(node: unknown, visit: (node: T) => void): void {
+/** Call `visit` for every node of an ESTree AST, depth first, with its parent node and key. */
+export function walkAST<T extends { type: string }>(
+  node: unknown,
+  visit: (node: T, parent: T | undefined, key: string | undefined) => void,
+  parent?: T,
+  parentKey?: string
+): void {
   if (Array.isArray(node)) {
     for (const child of node) {
-      walkAST(child, visit);
+      walkAST(child, visit, parent, parentKey);
     }
     return;
   }
@@ -63,12 +68,13 @@ export function walkAST<T extends { type: string }>(node: unknown, visit: (node:
     return;
   }
   const record = node as Record<string, unknown>;
-  if (typeof record.type === "string") {
-    visit(node as T);
+  const isNode = typeof record.type === "string";
+  if (isNode) {
+    visit(node as T, parent, parentKey);
   }
   for (const key in record) {
     if (key !== "parent") {
-      walkAST(record[key], visit);
+      walkAST(record[key], visit, isNode ? (node as T) : parent, isNode ? key : parentKey);
     }
   }
 }

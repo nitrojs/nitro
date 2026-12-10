@@ -395,6 +395,10 @@ describe("nitro:preset:vercel:web", async () => {
                 "src": "^\\/rules(?:\\/(?<slug>(?:[\\s\\S]*[^/])?\\/*?))?\\/?$",
               },
               {
+                "dest": "/require-json",
+                "src": "^\\/require-json\\/?$",
+              },
+              {
                 "dest": "/replace",
                 "src": "^\\/replace\\/?$",
               },
@@ -867,6 +871,7 @@ describe("nitro:preset:vercel:web", async () => {
             "functions/node-compat.func (symlink)",
             "functions/raw.func (symlink)",
             "functions/replace.func (symlink)",
+            "functions/require-json.func (symlink)",
             "functions/route-group.func (symlink)",
             "functions/rules/[...slug].func (symlink)",
             "functions/rules/_/cached/[...]-isr.func (symlink)",
