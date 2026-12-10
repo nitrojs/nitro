@@ -9,15 +9,18 @@ export function serviceSourcemap(servicesDir: string): Plugin {
   const prefix = `${servicesDir}/`;
   return {
     name: "nitro:service-sourcemap",
-    async load(id) {
-      if (!id.startsWith(prefix)) {
-        return;
-      }
-      const map = await readFile(`${id}.map`, "utf8").catch(() => undefined);
-      if (!map) {
-        return;
-      }
-      return { code: await readFile(id, "utf8"), map };
+    load: {
+      filter: { id: /\/vite\/services\// },
+      async handler(id) {
+        if (!id.startsWith(prefix)) {
+          return;
+        }
+        const map = await readFile(`${id}.map`, "utf8").catch(() => undefined);
+        if (!map) {
+          return;
+        }
+        return { code: await readFile(id, "utf8"), map };
+      },
     },
   };
 }
