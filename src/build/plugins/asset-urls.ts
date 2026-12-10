@@ -13,8 +13,9 @@ import { RESOLVED_RE as RAW_RE } from "./raw.ts";
 // the output chunk, so the referenced files are emitted as assets and the URLs rewritten to them.
 // https://github.com/nitrojs/nitro/issues/4930
 
-// Evaluated by the bundler before calling into JS, so only modules holding a reference are parsed
-const NEW_URL_RE = /\bnew\s+URL\s*\([\s\S]*?import\.meta\.url\b/;
+// Evaluated by the bundler before calling into JS, so only modules holding a reference are parsed.
+// No `\b`: word boundaries make Rolldown's (Rust) code filter several times slower.
+const NEW_URL_RE = /new\s+URL\s*\([\s\S]*?import\.meta\.url/;
 
 // Only JavaScript modules are parsed (with Vite, the hook also sees `.vue`, `.json`, ... sources)
 const JS_ID_RE = /\.[cm]?[jt]sx?(\?.*)?$/;
