@@ -568,6 +568,30 @@ A few things differ from `wrangler dev`:
 - Static assets are served by Nitro. Local Durable Objects, Workflows and `WorkerEntrypoint`s exported from [`server.ts`](#durable-objects) are available; bindings to other workers (`services`, `tail_consumers`, external Durable Objects and Workflows) and queue consumers are not available.
 - When `cloudflare.wrangler` is set, it is merged with the nearest Wrangler config file.
 
+#### Miniflare options
+
+Bindings the dev runner cannot emulate from the Wrangler config alone are dropped with a warning during local development. Pass them through the `cloudflare.miniflareOptions` option to opt in. These options are given directly to the Miniflare constructor and take precedence over options derived from the Wrangler config:
+
+```ts [nitro.config.ts]
+import { defineConfig } from "nitro";
+
+export default defineConfig({
+  preset: 'cloudflare_module',
+  cloudflare: {
+    wrangler: {
+      durable_objects: {
+        bindings: [{ class_name: "RoomObject", name: "ROOM", script_name: "realtime-worker" }]
+      }
+    },
+    miniflareOptions: {
+      durableObjects: {
+        ROOM: { className: "RoomObject", scriptName: "realtime-worker" }
+      }
+    }
+  }
+})
+```
+
 #### Wrangler environments
 
 If you have multiple Wrangler environments, you can specify which one to use during local dev emulation with the `cloudflare.wranglerEnv` option:

@@ -38,6 +38,13 @@ export interface CloudflareOptions {
   wranglerEnv?: string;
 
   /**
+   * Options passed directly to the Miniflare constructor during local development.
+   *
+   * These take precedence over options derived from the Wrangler config, so bindings the dev runner cannot emulate from the Wrangler config alone (for example Durable Objects whose `script_name` names another Worker) can be enabled by passing them here.
+   */
+  miniflareOptions?: Record<string, unknown>;
+
+  /**
    * Automatically generate `.wrangler/deploy/config.json`.
    *
    * Enabled by default.
