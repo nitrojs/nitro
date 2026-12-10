@@ -39,11 +39,14 @@ export function createSourceMapper(): (frame: StackFrame) => Promise<void> {
       return;
     }
     const root = sourceMap.sourceRoot ? sourceMap.sourceRoot.replace(/\/?$/, "/") : "";
-    frame.file = /^[a-z]:[\\/]/i.test(entry.originalSource)
-      ? entry.originalSource
-      : globalThis.process
-          .getBuiltinModule("node:url")
-          .fileURLToPath(new URL(escapeURLPath(root + entry.originalSource), sourceMap.url));
+    const url = /^[a-z]:[\\/]/i.test(entry.originalSource)
+      ? undefined
+      : new URL(escapeURLPath(root + entry.originalSource), sourceMap.url);
+    // Sources with a non-file scheme (e.g. `virtual:` of Rspack) are kept as-is
+    frame.file =
+      url?.protocol === "file:"
+        ? globalThis.process.getBuiltinModule("node:url").fileURLToPath(url)
+        : entry.originalSource;
     frame.line = entry.originalLine + 1;
     frame.col = entry.originalColumn + 1;
     const content = sourceMap.sourcesContent[sourceMap.sources.indexOf(entry.originalSource)];

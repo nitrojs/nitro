@@ -63,6 +63,10 @@ const ISR_SUFFIX = "-isr"; // Avoid using . as it can conflict with routing
 
 const SAFE_FS_CHAR_RE = /[^a-zA-Z0-9_.[\]/]/g;
 
+const TRAILING_CATCH_ALL_RE = /\/\*\*(?::[^/]+)?$/;
+
+const ROUTE_SPECIAL_CHARS_RE = /[*:?+(){}]/;
+
 // Vercel serves `<dir>/index.html` (and extensionless `<dir>/index`) at `<dir>`
 // using built-in directory indexes.
 const INDEX_FILE_RE = /(^|\/)index(\.html)?$/;
@@ -267,13 +271,28 @@ function generateBuildConfig(nitro: Nitro, o11Routes?: ObservabilityRoute[]) {
   );
 
   // `redirect: false` paths opt out of broader CDN redirects
-  const optOuts = rules
+  const optOuts: OptOut[] = rules
     .filter(([_, routeRules]) => routeRules.redirect === false)
-    .map(([path]) => parseRouteKey(path));
+    .map(([path]) => {
+      const key = parseRouteKey(path);
+      return { ...key, key: path, src: routeSrc(key.path) };
+    });
+  // So do the paths that a redirect matches at its own target, which the runtime
+  // does not redirect
+  for (const [path, routeRules] of rules) {
+    const key = parseRouteKey(path);
+    const target =
+      routeRules.redirect &&
+      atTargetSrc(routeRules.redirect.to, joinURL(nitro.options.baseURL, key.path));
+    if (target) {
+      const src = new RegExp(`^(?=${routeSrc(key.path).source.slice(1, -1)}$)${target}$`);
+      optOuts.push({ ...key, key: path, src, atTarget: true });
+    }
+  }
 
   // Determine which redirect rules can be offloaded to Vercel CDN redirects,
   // and the opted out paths to keep out of each
-  const cdnRedirectPaths = new Map<string, string[]>();
+  const cdnRedirectPaths = new Map<string, OptOut[]>();
   for (const [path, routeRules] of rules) {
     if (
       !routeRules.redirect ||
@@ -282,7 +301,7 @@ function generateBuildConfig(nitro: Nitro, o11Routes?: ObservabilityRoute[]) {
     ) {
       continue;
     }
-    const optOutPaths = getOptOutPaths(parseRouteKey(path), optOuts);
+    const optOutPaths = getOptOutPaths(path, optOuts);
     if (optOutPaths) {
       cdnRedirectPaths.set(path, optOutPaths);
     }
@@ -301,11 +320,14 @@ function generateBuildConfig(nitro: Nitro, o11Routes?: ObservabilityRoute[]) {
     },
     overrides: getPrerenderOverrides(nitro._prerenderedRoutes),
     routes: [
-      // Header-only rules (least specific first, so more specific headers override on `continue`)
+      // Header-only rules, and the headers of CDN redirects for the paths they skip
+      // (least specific first, so more specific headers override on `continue`)
       ...rules
         .filter(
           ([path, routeRules]) =>
-            hasHeaders(routeRules) && !cdnRedirectPaths.has(path) && !cdnProxyPaths.has(path)
+            hasHeaders(routeRules) &&
+            !cdnProxyPaths.has(path) &&
+            (cdnRedirectPaths.get(path)?.some((optOut) => optOut.atTarget) ?? true)
         )
         .reverse()
         .map(([path, routeRules]) => {
@@ -345,7 +367,10 @@ function generateBuildConfig(nitro: Nitro, o11Routes?: ObservabilityRoute[]) {
         if (optOutPaths) {
           const redirect = routeRules.redirect as RedirectRuleOptions;
           let route = {
-            src: excludePaths(src, optOutPaths.map(routeSrc)),
+            src: excludePaths(
+              src,
+              optOutPaths.map((optOut) => optOut.src)
+            ),
             ...(methods && { methods }),
             status: redirect.status,
             headers: {
@@ -891,24 +916,31 @@ function matchPattern<T>(router: RouterContext<{ route: string; data: T }>, patt
     .map(({ data }) => data.data);
 }
 
+/** Paths of a rule that the runtime does not redirect, as `src` matches them. */
+type OptOut = ReturnType<typeof parseRouteKey> & { key: string; src: RegExp; atTarget?: true };
+
 /**
- * Paths of the `redirect: false` rules that keep a CDN redirect from matching,
- * or `undefined` when one opts out only some of the methods of the redirect,
- * which a route cannot express, so the redirect is left to the server function.
+ * Opted out paths that keep the CDN redirect `key` from matching: the paths of
+ * more specific `redirect: false` rules and redirect targets, and of its own
+ * target. `undefined` when one opts out only some of the methods of the
+ * redirect, which a route cannot express, so the redirect is left to the
+ * server function.
  */
-function getOptOutPaths(
-  redirect: ReturnType<typeof parseRouteKey>,
-  optOuts: ReturnType<typeof parseRouteKey>[]
-): string[] | undefined {
-  const paths: string[] = [];
+function getOptOutPaths(key: string, optOuts: OptOut[]): OptOut[] | undefined {
+  const redirect = parseRouteKey(key);
+  const paths: OptOut[] = [];
   for (const optOut of optOuts) {
+    if (optOut.key === key) {
+      paths.push(optOut);
+      continue;
+    }
     const comparison = compareRoutes(redirect.path, optOut.path);
     if (comparison !== "superset" && comparison !== "equal") {
       continue;
     }
     if (!optOut.methods) {
       if (comparison === "superset") {
-        paths.push(optOut.path);
+        paths.push(optOut);
       }
       continue;
     }
@@ -919,12 +951,52 @@ function getOptOutPaths(
       comparison === "superset" &&
       redirect.methods?.every((method) => optOut.methods!.includes(method))
     ) {
-      paths.push(optOut.path);
+      paths.push(optOut);
       continue;
     }
     return undefined;
   }
   return paths;
+}
+
+/**
+ * Regex source of the paths that h3 treats as already at the target of a
+ * redirect from `route`, where it does not redirect: the target path, or for a
+ * `**` target, the paths it can resolve to. Targets on another host, `/**`
+ * and targets that `route` cannot match have none.
+ */
+function atTargetSrc(to: string, route: string): string | undefined {
+  if (!to.startsWith("/") || to[1] === "/" || to[1] === "\\") {
+    return;
+  }
+  const path = to.replace(/[?#][\s\S]*$/, "");
+  const catchAll = TRAILING_CATCH_ALL_RE.test(route);
+  // Assume an overlap when the target is not a plain route pattern
+  if (
+    path.split("/").every((segment) => segment === "**" || !ROUTE_SPECIAL_CHARS_RE.test(segment)) &&
+    compareRoutes(route, path) === "disjoint"
+  ) {
+    return;
+  }
+  if (path.endsWith("/**") && (to.endsWith("/**") || catchAll)) {
+    const prefix = servedPath(path.slice(0, -3));
+    return prefix ? `${escapeRegExp(prefix)}(?:/.*)?` : undefined;
+  }
+  const index = catchAll ? path.indexOf("**") : -1;
+  if (index === -1) {
+    return escapeRegExp(servedPath(path));
+  }
+  if (!path.endsWith("/", index)) {
+    return;
+  }
+  const prefix = servedPath(path.slice(0, index));
+  const suffix = servedPath("/" + path.slice(path.lastIndexOf("**") + 2)).slice(1);
+  return prefix === "/" && !suffix ? undefined : `${escapeRegExp(prefix)}.*${escapeRegExp(suffix)}`;
+}
+
+/** A path as a request URL has it, percent-encoded. */
+function servedPath(path: string): string {
+  return path && new URL(`http://localhost${path}`).pathname;
 }
 
 /**

@@ -14,8 +14,9 @@ import {
 
 const METHODS = new Set(["HEAD", "GET"] as HTTPMethod[]);
 
-// Must match `_exts` of the `#nitro/virtual/public-assets` template: others are never served
-const EncodingMap = { gzip: ".gz", br: ".br", zstd: ".zst" } as const;
+// Must match `_exts` of the `#nitro/virtual/public-assets` template: others are never served.
+// Ordered by our own preference on equal client weights.
+const Encodings = { br: ".br", gzip: ".gz", zstd: ".zst", identity: "" } as const;
 
 // Clients send only a few distinct `Accept-Encoding` values
 const encodingsCache = new Map<string, readonly string[]>();
@@ -194,7 +195,7 @@ function isModifiedSince(mtime: string, header: string | null): boolean | undefi
   return Math.floor(modified / 1000) * 1000 > since;
 }
 
-// Accepted encoding extensions, most preferred first, ending with the identity
+// Accepted encoding extensions, most preferred first, always including the identity (RFC 9110 12.5.3)
 function getEncodings(header: string): readonly string[] {
   let encodings = encodingsCache.get(header);
   if (!encodings) {
@@ -211,28 +212,27 @@ function getEncodings(header: string): readonly string[] {
 }
 
 function parseAcceptEncoding(header: string): string[] {
-  return [
-    ...header
-      .split(",")
-      .map((entry) => {
-        const [name, ...parameters] = entry.split(";");
-        const quality = parameters
-          .map((parameter) => parameter.trim().split("="))
-          .find(([key]) => key.toLowerCase() === "q")?.[1];
-        const weight = quality === undefined ? 1 : Number.parseFloat(quality);
-        return {
-          ext: EncodingMap[name.trim().toLowerCase() as keyof typeof EncodingMap],
-          // An unparsable weight is an invalid parameter, not a rejection
-          weight: Number.isNaN(weight) ? 1 : weight,
-        };
-      })
-      // `q=0` means "not acceptable" (RFC 9110 12.4.2)
-      .filter((entry) => entry.ext && entry.weight > 0)
-      // Highest client weight wins, then our own (alphabetical) preference
-      .sort((a, b) => b.weight - a.weight || (a.ext < b.ext ? -1 : a.ext > b.ext ? 1 : 0))
-      .map((entry) => entry.ext),
-    "",
-  ];
+  const weights = new Map<string, number>();
+  for (const entry of header.split(",")) {
+    const [name, ...parameters] = entry.split(";");
+    const quality = parameters
+      .map((parameter) => parameter.trim().split("="))
+      .find(([key]) => key.trim().toLowerCase() === "q")?.[1];
+    const weight = quality === undefined ? 1 : Number.parseFloat(quality);
+    const token = name.trim().toLowerCase();
+    // An unparsable weight is an invalid parameter, not a rejection
+    weights.set(token, Math.max(weights.get(token) ?? 0, Number.isNaN(weight) ? 1 : weight));
+  }
+  const encodings = Object.entries(Encodings)
+    // Unlisted encodings take the weight of `*` (RFC 9110 12.5.3)
+    .map(([name, ext]) => ({ ext, weight: weights.get(name) ?? weights.get("*") ?? 0 }))
+    // `q=0` means "not acceptable" (RFC 9110 12.4.2)
+    .filter((entry) => entry.weight > 0)
+    // Highest client weight wins, then our own preference (the sort is stable)
+    .sort((a, b) => b.weight - a.weight)
+    .map((entry) => entry.ext);
+  // The identity stays the last resort: a rejected one is served rather than a 406 (RFC 9110 12.5.3)
+  return encodings.includes("") ? encodings : [...encodings, ""];
 }
 
 type ByteRange = { start: number; end: number };

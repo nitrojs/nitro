@@ -18,6 +18,20 @@ export interface NitroRsbuildPluginConfig extends NitroConfig {
 }
 
 /**
+ * API exposed by the `nitro` Rsbuild plugin, for frameworks building on Nitro:
+ * `api.useExposed<NitroRsbuildPluginAPI>("nitro")`.
+ */
+export interface NitroRsbuildPluginAPI {
+  /**
+   * The Nitro instance, available once the `modifyRsbuildConfig` hook of Nitro has run.
+   *
+   * In development, `nitro.routing.hasRoute(method, url)` also matches dev handlers, dev proxies
+   * and public asset dirs without fallthrough.
+   */
+  readonly nitro: Nitro | undefined;
+}
+
+/**
  * Rsbuild plugin adding a `nitro` environment to the Rsbuild app, building the Nitro server with
  * the (experimental) `rspack` builder config.
  */
@@ -34,6 +48,12 @@ export function nitro(pluginConfig: NitroRsbuildPluginConfig = {}): RsbuildPlugi
         clientEnvs: [],
         runtimeIds: new Set(),
       };
+
+      api.expose<NitroRsbuildPluginAPI>("nitro", {
+        get nitro() {
+          return ctx.nitro;
+        },
+      });
 
       // Nitro is initialized first, so that other plugins see the base URL
       api.modifyRsbuildConfig({

@@ -181,4 +181,30 @@ describe("initNitroRouting", () => {
     expect(handlers("GET")).toEqual(["./a.ts", "./b.ts"]);
     expect(handlers("HEAD")).toEqual(["./a.ts"]);
   });
+
+  it("`hasRoute` matches explicit routes, not root catch-alls", () => {
+    const nitro = createNitro([
+      { route: "/api/items", method: "GET", handler: "./items.ts" },
+      { route: "/api/photos/**", handler: "./photos.ts" },
+      { route: "/b", method: "GET", handler: "./b.ts", head: false },
+      { route: "/**", handler: "./renderer.ts" },
+      { route: "/:slug(.*)", handler: "./slug.ts" },
+    ]);
+    const { hasRoute } = nitro.routing;
+    expect(hasRoute("GET", "/api/items?x=1")).toBe(true);
+    expect(hasRoute("get", "/api/items")).toBe(true);
+    expect(hasRoute("HEAD", "/api/items")).toBe(true);
+    expect(hasRoute("POST", "/api/items")).toBe(false);
+    expect(hasRoute("GET", "/api/photos/a/b")).toBe(true);
+    expect(hasRoute("HEAD", "/b")).toBe(true);
+    expect(hasRoute("GET", "/")).toBe(false);
+    expect(hasRoute("GET", "/some/page")).toBe(false);
+  });
+
+  it("`hasRoute` defers to the dev server matcher", () => {
+    const nitro = createNitro([{ route: "/api/items", handler: "./items.ts" }]);
+    nitro._devHasRoute = (_method, url) => url === "/_dev";
+    expect(nitro.routing.hasRoute("GET", "/_dev")).toBe(true);
+    expect(nitro.routing.hasRoute("GET", "/api/items")).toBe(false);
+  });
 });
