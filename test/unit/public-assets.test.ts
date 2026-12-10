@@ -369,6 +369,7 @@ describe("public assets manifest", () => {
     expect((await asset(false)).mtime).toBe("");
     expect((await asset(new Date(0))).mtime).toBe("1970-01-01T00:00:00.000Z");
   });
+
   it.each([true, "inline"] as const)(
     "computes the etag of the content with `serveStatic: %s`",
     async (serveStatic) => {

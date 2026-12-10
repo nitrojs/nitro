@@ -96,8 +96,7 @@ export default function publicAssets(nitro: Nitro) {
                     ).toJSON(),
               size: stat.size,
               path: relative(nitro.options.output.serverDir, fullPath),
-              data:
-                nitro.options.serveStatic === "inline" ? assetData?.toString("base64") : undefined,
+              data: assetData?.toString("base64"),
             };
           },
           { concurrency: 25 }
