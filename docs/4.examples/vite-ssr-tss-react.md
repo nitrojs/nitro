@@ -21,9 +21,9 @@ icon: i-simple-icons-tanstack
     "start": "node .output/server/index.mjs"
   },
   "dependencies": {
-    "@tanstack/react-router": "^1.170.46",
-    "@tanstack/react-router-devtools": "^1.167.4",
-    "@tanstack/react-start": "^1.170.0",
+    "@tanstack/react-router": "^1.171.0",
+    "@tanstack/react-router-devtools": "^1.167.5",
+    "@tanstack/react-start": "^1.170.1",
     "nitro": "latest",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

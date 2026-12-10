@@ -37,7 +37,7 @@ icon: i-material-symbols-html
     "preview": "rsbuild preview"
   },
   "devDependencies": {
-    "@rsbuild/core": "^2.3.8",
+    "@rsbuild/core": "^2.3.9",
     "nitro": "latest"
   }
 }
