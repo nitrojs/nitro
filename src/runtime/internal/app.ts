@@ -1,12 +1,12 @@
 import type { NitroApp, NitroRuntimeHooks, ResolvedRouteRules } from "nitro/types";
-import type { ServerRequest, ServerRequestContext } from "srvx";
-import type { ComposedMiddleware, H3EventContext, H3Route, Middleware, WebSocketHooks } from "h3";
+import type { ServerRequest } from "srvx";
+import type { ComposedMiddleware, H3Route, Middleware, WebSocketHooks } from "h3";
 import type { MatchedRoute } from "rou3";
-import { composeMiddleware, HTTPError, toRequest } from "h3";
+import { composeMiddleware, HTTPError } from "h3";
 import { HookableCore } from "hookable";
 import type { MatchedRouteRules } from "h3/rules";
 import { createMatcherFromFind, memoizeRouteRulesMatcher } from "h3/rules";
-import { inheritRequest, type ParentRequest } from "./sub-request.ts";
+import { createSubRequest, type FetchContext } from "./sub-request.ts";
 
 // IMPORTANT: virtual imports and user code should be imported last to avoid initialization order issues
 import { findRouteRules } from "#nitro/virtual/routing";
@@ -44,18 +44,16 @@ export function useNitroHooks(): NonNullable<NitroApp["hooks"]> {
 /**
  * Call a route of the Nitro app in-process.
  *
- * @param parent Request to inherit `runtime` (without `runtime.node`), `waitUntil` and `ip` from,
- *   such as `event.req`. Ignored when `resource` is a `Request` passed without `init`.
+ * @param context Context of the request, or the current request (`event.req`) or event to inherit
+ *   its context, `runtime` (without `runtime.node`), `waitUntil` and `ip` from. Only the context is
+ *   inherited when `resource` is a `Request` passed without `init`.
  */
 export function serverFetch(
   resource: string | URL | Request,
   init?: RequestInit,
-  context?: ServerRequestContext | H3EventContext,
-  parent?: ParentRequest
+  context?: FetchContext
 ): Promise<Response> {
-  const req = toRequest(resource, init);
-  req.context = { ...req.context, ...context } as ServerRequestContext;
-  inheritRequest(req, resource, parent);
+  const req = createSubRequest(resource, init, context);
   const appHandler = useNitroApp().fetch;
   try {
     return Promise.resolve(appHandler(req));
@@ -87,17 +85,16 @@ export async function resolveWebsocketHooks(req: ServerRequest): Promise<Partial
 /**
  * Call a route of the Nitro app in-process for paths starting with `/`, or use global `fetch` otherwise.
  *
- * @param parent Request to inherit `runtime` (without `runtime.node`), `waitUntil` and `ip` from
- *   for in-process calls, such as `event.req`.
+ * @param context Context of an in-process request, or the current request (`event.req`) or event to
+ *   inherit its context, `runtime` (without `runtime.node`), `waitUntil` and `ip` from.
  */
 export function fetch(
   resource: string | URL | Request,
   init?: RequestInit,
-  context?: ServerRequestContext | H3EventContext,
-  parent?: ParentRequest
+  context?: FetchContext
 ): Promise<Response> {
   if (typeof resource === "string" && resource.charCodeAt(0) === 47) {
-    return serverFetch(resource, init, context, parent);
+    return serverFetch(resource, init, context);
   }
   resource = (resource as any)._request || resource; // unwrap srvx request
   return globalThis.fetch(resource, init);

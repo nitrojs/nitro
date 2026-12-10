@@ -82,9 +82,10 @@ export const rendererTemplate = () => new HTTPResponse(${JSON.stringify(html)}, 
 import { HTTPError } from "h3";
 import { renderToResponse } from "#nitro/runtime/rendu";
 import { fetch as _fetch, serverFetch as _serverFetch } from "nitro/app";
+import { extendFetchContext } from "#nitro/runtime/sub-request";
 ${contextImports.map((i) => `import { ${i.name} } from ${JSON.stringify(i.from)};`).join("\n")}
-const fetch = (resource, init, context, parent) => _fetch(resource, init, { ...context, rendererTemplate: true }, parent);
-const serverFetch = (resource, init, context, parent) => _serverFetch(resource, init, { ...context, rendererTemplate: true }, parent);
+const fetch = (resource, init, context) => _fetch(resource, init, extendFetchContext(context, { rendererTemplate: true }));
+const serverFetch = (resource, init, context) => _serverFetch(resource, init, extendFetchContext(context, { rendererTemplate: true }));
 const context = { fetch, serverFetch${contextImports.map((i) => `, ${i.name}`).join("")} };
 const template = ${template};
 export const rendererTemplate = (request) => {

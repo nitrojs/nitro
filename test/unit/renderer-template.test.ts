@@ -11,8 +11,9 @@ vi.mock("nitro/app", () => ({ fetch: appFetch, serverFetch: appFetch }));
 vi.mock("#nitro/runtime/rendu", () => ({
   renderToResponse: (_template: unknown, { request, context }: any) =>
     Promise.all([
-      context.fetch("/a", undefined, { foo: 1 }, request),
-      context.serverFetch("/b", undefined, { foo: 2 }, request),
+      context.fetch("/a", undefined, request),
+      context.serverFetch("/b", undefined, { req: request, context: { foo: 2 } }),
+      context.fetch("/c", undefined, { foo: 3 }),
     ]),
 }));
 
@@ -86,11 +87,14 @@ describe("renderer template", () => {
     const { rendererTemplate } = await import(file).finally(() =>
       rm(dir, { recursive: true, force: true })
     );
-    const request = { ip: "203.0.113.7" };
+    const request = new Request("http://localhost/") as Request & { context?: object };
+    request.context = { foo: 1 };
     await rendererTemplate(request);
     expect(appFetch.mock.calls).toEqual([
-      ["/a", undefined, { foo: 1, rendererTemplate: true }, request],
-      ["/b", undefined, { foo: 2, rendererTemplate: true }, request],
+      ["/a", undefined, { req: request, context: { foo: 1, rendererTemplate: true } }],
+      ["/b", undefined, { req: request, context: { foo: 2, rendererTemplate: true } }],
+      ["/c", undefined, { foo: 3, rendererTemplate: true }],
     ]);
+    expect(appFetch.mock.calls[0][2].req).toBe(request);
   });
 });
