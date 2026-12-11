@@ -72,7 +72,10 @@ export default function publicAssets(nitro: Nitro) {
               ? createEtag(assetData)
               : await getFileEtag(fullPath, { size: stat.size });
 
-            const assetId = joinURL(nitro.options.baseURL, id.split("/").map(decode).join("/"));
+            const assetId = joinURL(
+              nitro.options.baseURL,
+              id.replace(/(?:%[\da-f]{2})+/gi, (escapes) => decode(escapes))
+            );
 
             let encoding;
             if (id.endsWith(".gz")) {

@@ -612,7 +612,7 @@ export function testNitro(
       const { status, data } = await callHandler({ url: "/100%25.txt" });
       expect(status).toBe(200);
       expect(data).toContain("one hundred percent");
-      const nested = await callHandler({ url: "/space%20dir/100%25.txt" });
+      const nested = await callHandler({ url: "/space%20dir/one%20hundred%25.txt" });
       expect(nested.status).toBe(200);
       expect(nested.data).toContain("percent in a folder with an escape");
     });
