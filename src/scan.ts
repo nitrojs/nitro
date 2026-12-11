@@ -13,6 +13,12 @@ const GLOB_SCAN_IGNORE = [
   "**/*.d.{ts,mts,cts}",
 ];
 
+// Ignore patterns pointing outside the scan dir (e.g. `../../../../vendor`, as
+// passed by Nuxt) can never match scanned files, but handing them to the globber
+// makes it crawl parent directories up to the filesystem root. Drop them, like
+// `getIncludePatterns` in build/assets.ts does for public assets.
+const PARENT_DIR_GLOB_RE = /!?\.\.\//;
+
 // Modules are only auto-registered from `modules/*` and `modules/*/index` (any supported
 // extension) so that a module's own nested files are not registered as modules themselves.
 const GLOB_MODULES_SCAN_PATTERN = [
@@ -241,7 +247,9 @@ async function scanDir(
   const fileNames = await glob(patterns, {
     cwd: dir,
     dot: true,
-    ignore: [...GLOB_SCAN_IGNORE, ...(nitro.options.ignore || [])],
+    ignore: [...GLOB_SCAN_IGNORE, ...(nitro.options.ignore || [])].filter(
+      (pattern) => !PARENT_DIR_GLOB_RE.test(pattern)
+    ),
     absolute: true,
   }).catch((error) => {
     if (error?.code === "ENOTDIR") {
