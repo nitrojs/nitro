@@ -223,9 +223,9 @@ describe("dev error page recovery", () => {
   it("extracts script nonces from Content-Security-Policy headers", () => {
     expect(extractCspScriptNonce(null)).toBeUndefined();
     expect(extractCspScriptNonce("default-src 'self'")).toBeUndefined();
-    expect(
-      extractCspScriptNonce("default-src 'self'; script-src 'self' 'nonce-abc123+/_='")
-    ).toBe("abc123+/_=");
+    expect(extractCspScriptNonce("default-src 'self'; script-src 'self' 'nonce-abc123+/_='")).toBe(
+      "abc123+/_="
+    );
     expect(
       extractCspScriptNonce(
         "default-src 'nonce-def'; script-src 'nonce-scr'; script-src-elem 'nonce-elem'"
@@ -238,7 +238,9 @@ describe("dev error page recovery", () => {
     expect(
       extractCspScriptNonce("script-src 'nonce-YWFh' 'nonce-YmJi', script-src 'nonce-YmJi'")
     ).toBe("YmJi");
-    expect(extractCspScriptNonce("script-src 'nonce-YWFh', script-src 'nonce-YmJi'")).toBeUndefined();
+    expect(
+      extractCspScriptNonce("script-src 'nonce-YWFh', script-src 'nonce-YmJi'")
+    ).toBeUndefined();
     expect(extractCspScriptNonce("script-src 'nonce-YWFh', script-src 'self'")).toBeUndefined();
     expect(extractCspScriptNonce("script-src 'nonce-YWFh', img-src 'self'")).toBe("YWFh");
   });
