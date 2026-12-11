@@ -337,6 +337,25 @@ If your hook throws, the message is retried locally. Retries honor `retryAfterSe
 
 You can provide additional [build output configuration](https://vercel.com/docs/build-output-api/v3) using the `vercel.config` key inside `nitro.config`. It will be merged with the built-in auto-generated config.
 
+## Static 404 fallback
+
+For a mostly prerendered site with a static `404.html`, you can prevent unmatched requests from invoking the server fallback function:
+
+```ts [nitro.config.ts]
+import { defineConfig } from "nitro";
+
+export default defineConfig({
+  vercel: {
+    staticNotFound: true,
+  },
+  prerender: {
+    routes: ["/404.html"],
+  },
+});
+```
+
+Nitro adds a 404 route after the filesystem handler, so explicit routes and existing files continue to take precedence. Make sure `/404.html` is prerendered. A wildcard ISR rule still takes precedence. With this option enabled, other unmatched paths do not reach the server fallback; keep it disabled if your app relies on runtime catch-all routes.
+
 ## Public asset caching
 
 Public asset directories that do not fall through (the default for any non-root `baseURL`) are served by Vercel's CDN straight from the filesystem, with a `Cache-Control` header built from the directory's `maxAge`. Directories without an explicit `maxAge` are cached for one year, which is a Vercel-specific default kept for backwards compatibility.
