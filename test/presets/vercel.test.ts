@@ -75,6 +75,39 @@ describe("nitro:preset:vercel:web", async () => {
     process.env.VERCEL_HASH_SALT = prevHashSalt;
   }
 
+  const staticNotFoundCtx = await setupTest("vercel", {
+    outDirSuffix: "-static-not-found",
+    config: {
+      handlers: [
+        {
+          route: "/404.html",
+          handler: resolve(presetFixturesDir, "vercel-static-404.ts"),
+        },
+      ],
+      prerender: { routes: ["/404.html"] },
+      vercel: { staticNotFound: true },
+    },
+  });
+
+  it("routes unmatched paths to a prerendered 404 when enabled", async () => {
+    const config = await fsp
+      .readFile(resolve(staticNotFoundCtx.outDir, "config.json"), "utf8")
+      .then((r) => JSON.parse(r));
+    const notFoundRoute = config.routes.at(-1);
+
+    expect(notFoundRoute).toEqual({
+      src: "/(.*)",
+      status: 404,
+      dest: "/404.html",
+    });
+    expect(
+      config.routes.findIndex((route: { handle?: string }) => route.handle === "filesystem")
+    ).toBeLessThan(config.routes.indexOf(notFoundRoute));
+    await expect(
+      fsp.readFile(resolve(staticNotFoundCtx.outDir, "static/404.html"), "utf8")
+    ).resolves.toContain("Static not found");
+  });
+
   testNitro(
     ctx,
     async () => {

@@ -499,10 +499,16 @@ function generateBuildConfig(nitro: Nitro, o11Routes?: ObservabilityRoute[]) {
     ...(nitro.options.routeRules["/**"]?.isr
       ? []
       : [
-          {
-            src: "/(.*)",
-            dest: FALLBACK_ROUTE,
-          },
+          nitro.options.vercel?.staticNotFound
+            ? {
+                src: "/(.*)",
+                status: 404,
+                dest: joinURL(nitro.options.baseURL, "404.html"),
+              }
+            : {
+                src: "/(.*)",
+                dest: FALLBACK_ROUTE,
+              },
         ])
   );
 
