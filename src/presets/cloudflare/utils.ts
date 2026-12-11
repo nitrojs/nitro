@@ -2,13 +2,13 @@ import type { Nitro } from "nitro/types";
 import type { WranglerConfig, CloudflarePagesRoutes } from "./types.ts";
 import { existsSync } from "node:fs";
 import { readFile, rename } from "node:fs/promises";
-import { relative, dirname, extname } from "node:path";
+import { dirname, extname } from "node:path";
 import { writeFile } from "../_utils/fs.ts";
 import { parseTOML, parseJSONC } from "confbox";
 import { readGitConfig, readPackageJSON, findNearestFile } from "pkg-types";
 import { createDefu, defu } from "defu";
 import { glob } from "tinyglobby";
-import { join, resolve } from "pathe";
+import { join, relative, resolve } from "pathe";
 import {
   joinURL,
   withLeadingSlash,
@@ -444,6 +444,22 @@ export async function writeWranglerConfig(nitro: Nitro, cfTarget: "pages" | "mod
     }),
     nitro.logger
   );
+}
+
+// https://github.com/nitrojs/nitro/issues/5147
+// Point the deploy command at the generated `wrangler.json` instead of relying on the
+// `.wrangler/deploy/config.json` redirect, which is only applied next to the user's own
+// config and breaks when a parent directory provides one or `.output` is deployed alone.
+// The preview command keeps the redirect so that `.dev.vars` and `.wrangler/state` stay in `rootDir`.
+export function setupWranglerCommands(nitro: Nitro) {
+  if (!nitro.options.cloudflare?.deployConfig) {
+    return;
+  }
+  // `./` resolves to `output.dir` when deploy commands run
+  if (nitro.options.commands.deploy === "npx wrangler --cwd ./ deploy") {
+    const configPath = join(nitro.options.output.serverDir, "wrangler.json");
+    nitro.options.commands.deploy = `npx wrangler deploy --config ./${relative(nitro.options.output.dir, configPath)}`;
+  }
 }
 
 // Wrangler rejects two bindings with the same name, so binding lists are merged by
