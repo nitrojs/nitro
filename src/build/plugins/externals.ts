@@ -2,11 +2,12 @@ import type { Plugin, RenderedChunk } from "rollup";
 import type { PackageJson } from "pkg-types";
 import type { ExternalsTraceOptions, TracedLayout } from "nf3";
 
+import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { createRequire } from "node:module";
 import { dirname, isAbsolute, join, normalize, relative } from "pathe";
 import MagicString from "magic-string";
-import { resolveModulePath } from "exsolve";
+import { getPackageScope, resolveModulePath } from "exsolve";
 import consola from "consola";
 
 import { escapeRegExp, toPathRegExp } from "../../utils/regex.ts";
@@ -75,6 +76,8 @@ export function externals(opts: ExternalsOptions): Plugin {
   // during resolution, never wholesale (see `resolveTraceDeps`).
   const forcedTraceIncludes = new Set<string>(resolved?.traceInclude);
 
+  const nodeImports = new Map<string, boolean>();
+
   if (opts.trace && !resolved?.includePattern) {
     return {
       name: PLUGIN_NAME,
@@ -105,7 +108,8 @@ export function externals(opts: ExternalsOptions): Plugin {
         }
 
         // Resolve by other resolvers
-        let resolved = await this.resolve(id, importer, rOpts);
+        const rawResolved = await this.resolve(id, importer, rOpts);
+        let resolved = rawResolved;
 
         // Skip rolldown-plugin-commonjs resolver for externals
         const cjsResolved = resolved?.meta?.commonjs?.resolved;
@@ -176,6 +180,11 @@ export function externals(opts: ExternalsOptions): Plugin {
             external: true,
             id: placeholder,
           };
+        }
+
+        // Bundle files Node.js cannot import natively
+        if (isAbsolute(resolvedPath) && !isNodeImport(resolvedPath, nodeImports)) {
+          return rawResolved;
         }
 
         // Resolve as absolute path external
@@ -517,4 +526,45 @@ function flattenExports(
     }
     return typeof value === "object" ? flattenExports(value, _subPath) : [];
   });
+}
+
+const ESM_SYNTAX_RE =
+  /(?:[\s;]|^)(?:import[\s\w*,{}]*from|import\s*["'*{]|export\b\s*(?:[*{]|default|class|type|function|const|var|let|async function)|import\.meta\b)/m;
+
+const CJS_SYNTAX_RE = /\bmodule\.exports\b|\bexports\.\w|\brequire\s*\(/;
+
+/**
+ * Whether Node.js can import a resolved file natively (cached by path).
+ *
+ * A `.js` file with ESM syntax outside of a `"type": "module"` scope is written for
+ * bundlers (e.g. `dayjs/esm`, with extensionless relative imports) and must be bundled.
+ * Files with CommonJS syntax are left to Node.js.
+ */
+function isNodeImport(path: string, cache: Map<string, boolean>): boolean {
+  if (!path.endsWith(".js")) {
+    return true;
+  }
+  let result = cache.get(path);
+  if (result === undefined) {
+    result = isModuleScope(path);
+    if (!result) {
+      let code = "";
+      try {
+        code = readFileSync(path, "utf8");
+      } catch {
+        /* ignore */
+      }
+      result = !ESM_SYNTAX_RE.test(code) || CJS_SYNTAX_RE.test(code);
+    }
+    cache.set(path, result);
+  }
+  return result;
+}
+
+function isModuleScope(path: string): boolean {
+  try {
+    return getPackageScope(path)?.type === "module";
+  } catch {
+    return false;
+  }
 }

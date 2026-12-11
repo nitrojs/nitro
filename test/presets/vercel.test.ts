@@ -483,6 +483,10 @@ describe("nitro:preset:vercel:web", async () => {
                 "src": "^\\/cjs-builtins\\/?$",
               },
               {
+                "dest": "/bundler-esm",
+                "src": "^\\/bundler-esm\\/?$",
+              },
+              {
                 "dest": "/build-plugins",
                 "src": "^\\/build-plugins\\/?$",
               },
@@ -845,6 +849,7 @@ describe("nitro:preset:vercel:web", async () => {
             "functions/assets/all.func (symlink)",
             "functions/assets/md.func (symlink)",
             "functions/build-plugins.func (symlink)",
+            "functions/bundler-esm.func (symlink)",
             "functions/cjs-builtins.func (symlink)",
             "functions/config.func (symlink)",
             "functions/context.func (symlink)",
