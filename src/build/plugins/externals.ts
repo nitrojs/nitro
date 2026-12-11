@@ -3,7 +3,6 @@ import type { PackageJson } from "pkg-types";
 import type { ExternalsTraceOptions, TracedLayout } from "nf3";
 
 import { readFileSync } from "node:fs";
-import { readFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 import { createRequire } from "node:module";
 import { basename, dirname, isAbsolute, join, normalize, relative } from "pathe";
@@ -77,7 +76,7 @@ export function externals(opts: ExternalsOptions): Plugin {
   // during resolution, never wholesale (see `resolveTraceDeps`).
   const forcedTraceIncludes = new Set<string>(resolved?.traceInclude);
 
-  const isNodeImport = createNodeImportCheck();
+  const nodeImports = new Map<string, boolean>();
 
   if (opts.trace && !resolved?.includePattern) {
     return {
@@ -184,7 +183,7 @@ export function externals(opts: ExternalsOptions): Plugin {
         }
 
         // Bundle files Node.js cannot import natively
-        if (isAbsolute(resolvedPath) && !(await isNodeImport(resolvedPath))) {
+        if (isAbsolute(resolvedPath) && !isNodeImport(resolvedPath, nodeImports)) {
           return rawResolved;
         }
 
@@ -535,44 +534,38 @@ const ESM_SYNTAX_RE =
 const CJS_SYNTAX_RE = /\bmodule\.exports\b|\bexports\.\w|\brequire\s*\(/;
 
 /**
- * Creates a check for whether Node.js can import a resolved file natively.
+ * Whether Node.js can import a resolved file natively (cached by path).
  *
  * A `.js` file with ESM syntax outside of a `"type": "module"` scope is written for
  * bundlers (e.g. `dayjs/esm`, with extensionless relative imports) and must be bundled.
  * Files with CommonJS syntax are left to Node.js.
  */
-function createNodeImportCheck(): (path: string) => Promise<boolean> {
-  const results = new Map<string, Promise<boolean>>();
-  const moduleScopes = new Map<string, boolean>();
-
-  const isModuleScope = (dir: string): boolean => {
-    let isModule = moduleScopes.get(dir);
-    if (isModule === undefined) {
-      try {
-        isModule = JSON.parse(readFileSync(join(dir, "package.json"), "utf8")).type === "module";
-      } catch {
-        const parent = dirname(dir);
-        isModule = parent !== dir && basename(dir) !== "node_modules" && isModuleScope(parent);
-      }
-      moduleScopes.set(dir, isModule);
-    }
-    return isModule;
-  };
-
-  return (path) => {
-    if (!path.endsWith(".js")) {
-      return Promise.resolve(true);
-    }
-    let result = results.get(path);
+function isNodeImport(path: string, cache: Map<string, boolean>): boolean {
+  if (!path.endsWith(".js")) {
+    return true;
+  }
+  let result = cache.get(path);
+  if (result === undefined) {
+    result = isModuleScope(dirname(path));
     if (!result) {
-      result = isModuleScope(dirname(path))
-        ? Promise.resolve(true)
-        : readFile(path, "utf8").then(
-            (code) => !ESM_SYNTAX_RE.test(code) || CJS_SYNTAX_RE.test(code),
-            () => true
-          );
-      results.set(path, result);
+      let code = "";
+      try {
+        code = readFileSync(path, "utf8");
+      } catch {
+        /* ignore */
+      }
+      result = !ESM_SYNTAX_RE.test(code) || CJS_SYNTAX_RE.test(code);
     }
-    return result;
-  };
+    cache.set(path, result);
+  }
+  return result;
+}
+
+function isModuleScope(dir: string): boolean {
+  const pkg = getPkgJSON(join(dir, "/"));
+  if (pkg) {
+    return pkg.type === "module";
+  }
+  const parent = dirname(dir);
+  return parent !== dir && basename(dir) !== "node_modules" && isModuleScope(parent);
 }
