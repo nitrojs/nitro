@@ -8,6 +8,7 @@ import { join, resolve } from "node:path";
 import { runtimeDependencies, runtimeDir } from "#nitro/meta";
 import { resolveModulePath } from "exsolve";
 import { isAbsolute } from "pathe";
+import { hostRuntimeCondition } from "../../config/resolvers/export-conditions.ts";
 import { resolveRunnerDeps } from "../../dev/runner-deps.ts";
 import { builtins } from "../plugins/builtins.ts";
 import { OPTIONAL_RUNTIME_DEPS_RE } from "../plugins/runtime-deps.ts";
@@ -239,12 +240,7 @@ function _resolveConditions(ctx: NitroPluginContext): string[] {
   if (!ctx.nitro!.options.dev || _devRunner(ctx) !== "node-worker") {
     return exportConditions;
   }
-  const runtimeCondition =
-    typeof (globalThis as any).Bun !== "undefined"
-      ? "bun"
-      : typeof (globalThis as any).Deno !== "undefined"
-        ? "deno"
-        : undefined;
+  const runtimeCondition = hostRuntimeCondition();
   return runtimeCondition && !exportConditions.includes(runtimeCondition)
     ? [runtimeCondition, ...exportConditions]
     : exportConditions;

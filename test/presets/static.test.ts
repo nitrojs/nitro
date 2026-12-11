@@ -1,5 +1,10 @@
 import fsp from "node:fs/promises";
-import { resolve } from "pathe";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { pathToFileURL } from "node:url";
+import { copyPublicAssets, createNitro, prepare, prerender } from "nitro/builder";
+import { join, resolve } from "pathe";
+import { isBun } from "std-env";
 import { describe, expect, it } from "vitest";
 import { setupTest } from "../tests.ts";
 
@@ -73,4 +78,45 @@ describe.each([false, true])("prerender headers (crawlLinks: %s)", async (crawlL
       expect(processed.has(`/api/param/body-${prefix}-${type}`)).toBe(false);
     }
   });
+});
+
+describe("prerender fastResponse", () => {
+  it("prerenders when a route loads a second srvx Node adapter copy", async () => {
+    const rootDir = await fsp.mkdtemp(join(tmpdir(), "nitro-prerender-fast-response-"));
+    const outDir = join(rootDir, ".output");
+    const handlerPath = join(rootDir, "check.mjs");
+    const srvxNodeUrl = pathToFileURL(createRequire(import.meta.url).resolve("srvx/node")).href;
+
+    await fsp.writeFile(
+      handlerPath,
+      `export default async () => {
+  const url = ${JSON.stringify(srvxNodeUrl)} + "?second=1";
+  const { FastResponse } = await import(/* @vite-ignore */ /* webpackIgnore: true */ url);
+  return new FastResponse(
+    JSON.stringify({ fast: typeof Reflect.get(new Response("ok"), "_toNodeResponse") === "function" }),
+    { headers: { "content-type": "application/json" } }
+  );
+};
+`
+    );
+
+    const nitro = await createNitro({
+      rootDir,
+      preset: "static",
+      output: { dir: outDir },
+      handlers: [{ route: "/check.json", handler: handlerPath }],
+      prerender: { crawlLinks: false, routes: ["/check.json"] },
+    });
+
+    try {
+      await prepare(nitro);
+      await copyPublicAssets(nitro);
+      await prerender(nitro);
+      const output = JSON.parse(await fsp.readFile(join(outDir, "public/check.json"), "utf8"));
+      expect(output).toEqual({ fast: !isBun });
+    } finally {
+      await nitro.close();
+      await fsp.rm(rootDir, { recursive: true, force: true });
+    }
+  }, 120_000);
 });

@@ -274,6 +274,7 @@ export function testNitro(
       // srvx `FastResponse` is the native `Response` outside of Node.js
       fast:
         ctx.nitro!.options.node &&
+        !isBun &&
         !["bun", "deno-server", "standard"].includes(ctx.preset) &&
         !ctx.nitro!.options.exportConditions?.includes("bun"),
       statics: true,
