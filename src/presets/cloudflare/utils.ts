@@ -237,7 +237,6 @@ export async function writeCFPagesRedirects(nitro: Nitro) {
     }
     const code = redirect.status;
     const from = joinURL(nitro.options.baseURL, routeToSplat(key));
-    // The runtime does not redirect a request that is already at the target
     const target = findSelfRedirectTarget(joinURL(nitro.options.baseURL, key), redirect.to);
     if (target) {
       rewriteToSelf(routeToSplat(target));

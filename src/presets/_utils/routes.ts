@@ -20,6 +20,7 @@ const HTTP_METHODS = new Set([
 const NAMED_PARAM_RE = /^:[A-Za-z]\w*$/;
 const SPECIAL_CHARS_RE = /[*:?+(){}]/;
 const SPLAT_SEGMENT_RE = /^[^*:?+(){}]*\*[^*:?+(){}]*$/;
+const TRAILING_CATCH_ALL_RE = /\/\*\*$/;
 
 type PlatformRouteFile = "_redirects" | "_headers";
 
@@ -118,7 +119,7 @@ export function findSelfRedirectTarget(route: string, to: string): string | unde
     return;
   }
   const target = parseURL(to).pathname;
-  const scope = target.replace(/\/\*\*$/, "");
+  const scope = target.replace(TRAILING_CATCH_ALL_RE, "");
   // The runtime has no such check for a `/**` target
   if (!scope || SPECIAL_CHARS_RE.test(scope)) {
     return;
