@@ -608,6 +608,12 @@ export function testNitro(
       expect(headers["content-type"]).toBe("image/vnd.microsoft.icon");
     });
 
+    it("serve static asset with a percent sign in its name", async () => {
+      const { status, data } = await callHandler({ url: "/100%25.txt" });
+      expect(status).toBe(200);
+      expect(data).toContain("one hundred percent");
+    });
+
     it("serve static asset /build/test.txt", async () => {
       const { status, headers } = await callHandler({ url: "/build/test.txt" });
       expect(status).toBe(200);

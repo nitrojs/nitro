@@ -47,6 +47,7 @@ describe.skipIf(isWindows)("nitro:preset:cloudflare-pages", async () => {
           "/_openapi.json.zst",
           "/_scalar",
           "/_swagger",
+          "/100%.txt",
           "/favicon.ico",
           "/foo.css",
           "/foo.js",
