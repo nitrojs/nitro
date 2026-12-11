@@ -512,6 +512,71 @@ describe("cloudflare pages _redirects and _headers", () => {
     expect(nitro.logger.warn).toHaveBeenCalledTimes(1);
     expect(nitro.logger.warn).toHaveBeenCalledWith(expect.stringMatching(/`GET \/api\/\*\*`/));
   });
+
+  // The runtime does not redirect a request that is already at the target
+  it("rewrites a redirect target that the redirect also matches to itself", async () => {
+    const { dir, nitro } = await createNitro({
+      routeRules: {
+        "/docs/**": { redirect: { to: "/docs/v2/**", status: 302 } },
+        "/guide/**": { redirect: { to: "/guide/v2/**?ref=old", status: 301 } },
+        "/**": { redirect: { to: "/maintenance", status: 307 } },
+      },
+    });
+    await writeCFPagesRedirects(nitro);
+    expect(await readFile(join(dir, "_redirects"), "utf8")).toBe(
+      "/guide/v2\t/guide/v2\t200\n/guide/v2/*\t/guide/v2/:splat\t200\n/guide/*\t/guide/v2/:splat?ref=old\t301\n/docs/v2\t/docs/v2\t200\n/docs/v2/*\t/docs/v2/:splat\t200\n/docs/*\t/docs/v2/:splat\t302\n/maintenance\t/maintenance\t200\n/*\t/maintenance\t307\n"
+    );
+  });
+
+  it("does not rewrite redirect targets that the redirect does not fully match", async () => {
+    const { dir, nitro } = await createNitro({
+      routeRules: {
+        "/old/**": { redirect: { to: "/new/**", status: 302 } },
+        // Nothing loops when the target is broader than the redirect
+        "/docs/v2/old/**": { redirect: { to: "/docs/v2/**", status: 302 } },
+        "/:lang/docs/**": { redirect: { to: "/en/**", status: 302 } },
+        "/blog/**": { redirect: { to: "https://blog.example.com/**", status: 302 } },
+        "/shop/**": { redirect: { to: "//shop.example.com/**", status: 302 } },
+        "/u/**": { redirect: { to: "/u/:id/profile", status: 302 } },
+        // The runtime redirects these again too
+        "/**": { redirect: { to: "/**?utm=x", status: 302 } },
+      },
+    });
+    await writeCFPagesRedirects(nitro);
+    expect(await readFile(join(dir, "_redirects"), "utf8")).toBe(
+      "/u/*\t/u/:id/profile\t302\n/shop/*\t//shop.example.com/:splat\t302\n/blog/*\thttps://blog.example.com/:splat\t302\n/docs/v2/old/*\t/docs/v2/:splat\t302\n/old/*\t/new/:splat\t302\n/:lang/docs/*\t/en/:splat\t302\n/*\t/:splat?utm=x\t302\n"
+    );
+  });
+
+  it("rewrites redirect targets under the baseURL in static builds", async () => {
+    const { dir, nitro } = await createNitro({
+      static: true,
+      baseURL: "/base/",
+      routeRules: {
+        "/docs/**": { redirect: { to: "/base/docs/v2/**", status: 302 } },
+        // Targets are not prefixed with the baseURL: this one is outside of it
+        "/api/**": { redirect: { to: "/api/v2/**", status: 302 } },
+      },
+    });
+    await writeCFPagesRedirects(nitro);
+    expect(await readFile(join(dir, "_redirects"), "utf8")).toBe(
+      "/base/api/*\t/api/v2/:splat\t302\n/base/docs/v2\t/base/docs/v2\t200\n/base/docs/v2/*\t/base/docs/v2/:splat\t200\n/base/docs/*\t/base/docs/v2/:splat\t302\n"
+    );
+  });
+
+  it("writes each rewrite once", async () => {
+    const { dir, nitro } = await createNitro({
+      routeRules: {
+        "/docs/**": { redirect: { to: "/docs/v2/**", status: 302 } },
+        "/docs/v2/**": { redirect: false },
+        "/**": { redirect: { to: "/docs/v2", status: 307 } },
+      },
+    });
+    await writeCFPagesRedirects(nitro);
+    expect(await readFile(join(dir, "_redirects"), "utf8")).toBe(
+      "/docs/v2\t/docs/v2\t200\n/docs/v2/*\t/docs/v2/:splat\t200\n/docs/*\t/docs/v2/:splat\t302\n/*\t/docs/v2\t307\n"
+    );
+  });
 });
 
 describe("cloudflare workers _headers and _redirects", () => {

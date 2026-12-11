@@ -19,6 +19,7 @@ import {
 import { unenvCfNodeCompat } from "./unenv/preset.ts";
 import { getPublicAssetCorsHeaders } from "../_utils/cors.ts";
 import {
+  findSelfRedirectTarget,
   findShadowedRoute,
   hasHeaders,
   isSplatExpressible,
@@ -197,6 +198,20 @@ export async function writeCFPagesRedirects(nitro: Nitro) {
     : "";
   const contents: string[] = [];
 
+  // Cloudflare also applies `_redirects` to static files, and a splat rule cannot
+  // exclude a path: a path rewritten to itself matches before a broader redirect.
+  const rewritten = new Set<string>();
+  const rewriteToSelf = (from: string) => {
+    // A `/**` route also matches its base path, which a `/*` splat does not
+    const paths = from.endsWith("/*") && from !== "/*" ? [from.slice(0, -2), from] : [from];
+    for (const path of paths) {
+      if (!rewritten.has(path)) {
+        rewritten.add(path);
+        contents.push(`${path}\t${path.replace("*", ":splat")}\t200`);
+      }
+    }
+  };
+
   // Most specific first, as the first matching rule wins
   const routes = sortRoutes(Object.keys(nitro.options.routeRules));
   const redirects = routes.filter((key) => nitro.options.routeRules[key].redirect);
@@ -204,21 +219,13 @@ export async function writeCFPagesRedirects(nitro: Nitro) {
   for (const key of routes) {
     const redirect = nitro.options.routeRules[key].redirect;
     if (redirect === false) {
-      // Cloudflare also applies `_redirects` to static files, and a splat rule cannot
-      // exclude a path: rewrite an opted out path to itself, so that it matches first.
       // A single-segment `*` is left out, as a `_redirects` splat matches any depth.
       if (
         isWritableRoute(key) &&
         !parseRouteKey(key).path.split("/").includes("*") &&
         writtenRedirects.some((route) => findShadowedRoute(route, [key]))
       ) {
-        const from = joinURL(nitro.options.baseURL, routeToSplat(key));
-        // A `/**` route also matches its base path, which a `/*` splat does not
-        if (from.endsWith("/*") && from !== "/*") {
-          const base = from.slice(0, -2);
-          contents.push(`${base}\t${base}\t200`);
-        }
-        contents.push(`${from}\t${from.replace("*", ":splat")}\t200`);
+        rewriteToSelf(joinURL(nitro.options.baseURL, routeToSplat(key)));
       }
       continue;
     }
@@ -230,6 +237,10 @@ export async function writeCFPagesRedirects(nitro: Nitro) {
     }
     const code = redirect.status;
     const from = joinURL(nitro.options.baseURL, routeToSplat(key));
+    const target = findSelfRedirectTarget(joinURL(nitro.options.baseURL, key), redirect.to);
+    if (target) {
+      rewriteToSelf(routeToSplat(target));
+    }
     const to = redirect.to.replaceAll("**", ":splat");
     contents.push(`${from}\t${to}\t${code}`);
   }
