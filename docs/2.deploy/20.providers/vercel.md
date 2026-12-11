@@ -421,6 +421,35 @@ This works out of the box with the **Nitro + Vite** integration: Nitro's Vercel 
 Client build setups and frameworks must apply `nitro.options.buildAssetsDir` themselves. Use it as the client bundler's asset output directory (base) so generated asset URLs are emitted under that path. Without this, assets are still emitted at their default location and the immutable manifest will not match.
 ::
 
+## Static 404 page
+
+When your site has a prerendered or static `404.html` page, you can serve it for all unmatched routes instead of invoking the fallback server function. This reduces function invocations and improves performance for fully static sites.
+
+Enable this feature with the `vercel.staticNotFound` option:
+
+```ts [nitro.config.ts]
+import { defineConfig } from "nitro";
+
+export default defineConfig({
+  vercel: {
+    staticNotFound: true
+  }
+})
+```
+
+When enabled, Nitro checks for a `404.html` file in the public output directory. If found, it generates a catch-all route that serves the static file with a `404` status code instead of routing to the server function. This only replaces the fallback function in non-static builds without a root ISR catch-all: fully static builds return before fallback generation, and a truthy `routeRules["/**"].isr` keeps the ISR fallback instead.
+
+The `404.html` file can be:
+- Prerendered at the `/404.html` route
+- Prerendered at the `/404` route with [`prerender.autoSubfolderIndex`](/docs/prerendering) set to `false` (the default `true` writes it to `404/index.html`)
+- Copied from `public/404.html` via `copyPublicAssets`
+
+When using a non-root `baseURL`, the public output directory is `static/<baseURL>`, so the file is still `404.html` inside it and unmatched requests are rewritten to `<baseURL>/404.html`.
+
+::note
+This option is particularly useful for fully prerendered sites where the fallback function would only render a 404 page. For hybrid sites with dynamic routes, keep the default behavior (option disabled) to ensure unmatched routes are handled by the server function.
+::
+
 ## Other preset options
 
 Additional options are available under the `vercel` key in your Nitro config:
@@ -429,6 +458,7 @@ Additional options are available under the `vercel` key in your Nitro config:
 - `skewProtection`: Set to `false` to disable the Nitro [skew protection](https://vercel.com/docs/skew-protection) integration (enabled by default when skew protection is enabled in the Vercel dashboard).
 - `cronHandlerRoute`: Route path for the Vercel cron handler endpoint used with `scheduledTasks` (default: `"/_vercel/cron"`).
 - `schedules` (experimental): Run `scheduledTasks` with [Vercel Schedules](#vercel-schedules) instead of Cron Jobs, `"private"` or `"public"` (default: the `NITRO_VERCEL_SCHEDULES` environment variable).
+- `staticNotFound`: When `true` and a `404.html` file exists in the public output directory, serve it statically for unmatched routes instead of invoking the fallback function, in non-static builds without a root ISR catch-all (`routeRules["/**"].isr`) (default: `false`). See [Static 404 page](#static-404-page).
 
 ## On-demand incremental static regeneration (ISR)
 
