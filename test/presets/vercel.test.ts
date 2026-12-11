@@ -1025,6 +1025,10 @@ describe("nitro:preset:vercel:node", async () => {
           route: "/_ws",
           handler: resolve(presetFixturesDir, "websocket.ts"),
         },
+        {
+          route: "/_request-info",
+          handler: resolve(presetFixturesDir, "request-info.ts"),
+        },
       ],
       vercel: { entryFormat: "node", schedules: "private" },
     },
@@ -1068,7 +1072,7 @@ describe("nitro:preset:vercel:node", async () => {
         expect(waitUntil.mock.calls[0][0]).toBeInstanceOf(Promise);
       });
 
-      it.skipIf(isBun)("should handle multiple requests on a keep-alive socket", async () => {
+      it.skipIf(isBun)("should resolve forwarded url and ip on a keep-alive socket", async () => {
         const nodeHandler = await import(
           resolve(ctx.outDir, "functions/__server.func/index.mjs")
         ).then((r) => r.default || r);
@@ -1094,8 +1098,12 @@ describe("nitro:preset:vercel:node", async () => {
                 agent,
                 port,
                 host: "127.0.0.1",
-                path: "/wait-until",
-                headers: { "x-forwarded-for": ip },
+                path: "/_request-info?q=1",
+                headers: {
+                  "x-forwarded-for": ip,
+                  "x-forwarded-proto": "https",
+                  "x-forwarded-host": "app.vercel.app",
+                },
               },
               (res) => {
                 let body = "";
@@ -1109,7 +1117,12 @@ describe("nitro:preset:vercel:node", async () => {
           });
         try {
           for (const ip of ["203.0.113.1", "203.0.113.2", "203.0.113.3"]) {
-            expect(await get(ip)).toEqual({ status: 200, body: "done" });
+            const res = await get(ip);
+            expect(res.status).toBe(200);
+            expect(JSON.parse(res.body)).toEqual({
+              url: "https://app.vercel.app/_request-info?q=1",
+              ip,
+            });
           }
           expect(errors).toEqual([]);
           expect(connections).toBe(1);
