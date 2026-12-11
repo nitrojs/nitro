@@ -1,6 +1,6 @@
 {
   "name": "nitro",
-  "version": "3.0.261103-rc",
+  "version": "3.0.261211-rc",
   "description": "Build and Deploy Universal JavaScript Servers",
   "keywords": [
     "api-routes",
