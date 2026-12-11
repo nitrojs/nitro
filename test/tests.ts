@@ -763,6 +763,11 @@ export function testNitro(
     });
   });
 
+  it("inlines bundler-only ESM in packages without `type: module`", async () => {
+    const { data } = await callHandler({ url: "/bundler-esm" });
+    expect(data).toBe("@fixture/nitro-bundler-esm");
+  });
+
   it("requires builtins from bundled CommonJS", async () => {
     const { data } = await callHandler({ url: "/cjs-builtins" });
     expect(data).toBe("ok");

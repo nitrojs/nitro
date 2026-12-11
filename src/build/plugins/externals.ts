@@ -11,6 +11,7 @@ import consola from "consola";
 
 import { escapeRegExp, toPathRegExp } from "../../utils/regex.ts";
 import { isNodeBuiltin } from "./builtins.ts";
+import { createNodeImportCheck } from "./_node-import.ts";
 import { NodeNativePackages, NonBundleablePackages, FullTracePackages } from "nf3/db";
 
 export type ExternalsOptions = {
@@ -75,6 +76,8 @@ export function externals(opts: ExternalsOptions): Plugin {
   // during resolution, never wholesale (see `resolveTraceDeps`).
   const forcedTraceIncludes = new Set<string>(resolved?.traceInclude);
 
+  const isNodeImport = createNodeImportCheck();
+
   if (opts.trace && !resolved?.includePattern) {
     return {
       name: PLUGIN_NAME,
@@ -105,7 +108,8 @@ export function externals(opts: ExternalsOptions): Plugin {
         }
 
         // Resolve by other resolvers
-        let resolved = await this.resolve(id, importer, rOpts);
+        const rawResolved = await this.resolve(id, importer, rOpts);
+        let resolved = rawResolved;
 
         // Skip rolldown-plugin-commonjs resolver for externals
         const cjsResolved = resolved?.meta?.commonjs?.resolved;
@@ -176,6 +180,11 @@ export function externals(opts: ExternalsOptions): Plugin {
             external: true,
             id: placeholder,
           };
+        }
+
+        // Bundle files Node.js cannot import natively
+        if (isAbsolute(resolvedPath) && !(await isNodeImport(resolvedPath))) {
+          return rawResolved;
         }
 
         // Resolve as absolute path external
