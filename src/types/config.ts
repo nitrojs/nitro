@@ -406,12 +406,6 @@ export interface NitroOptions extends PresetOptions {
      */
     entriesAwareLibChunks?: false;
     /**
-     * Allow env expansion in runtime config
-     *
-     * @see https://github.com/nitrojs/nitro/pull/2043
-     */
-    envExpansion?: boolean;
-    /**
      * Enable WebSocket upgrade support
      *
      * @deprecated Use `features.websocket` instead.
@@ -1548,6 +1542,12 @@ export type DatabaseConnectionConfigs = Record<DatabaseConnectionName, DatabaseC
 export interface NitroRuntimeConfig {
   nitro?: {
     envPrefix?: string;
+    /**
+     * Expand `{{VAR}}` placeholders from `process.env` at runtime in runtime config values and in
+     * `database` and `kv` options (default: `true`, or `NITRO_ENV_EXPANSION`).
+     *
+     * @see https://nitro.build/docs/configuration#env-expansion
+     */
     envExpansion?: boolean;
     routeRules?: {
       [path: string]: RouteRuleConfig;

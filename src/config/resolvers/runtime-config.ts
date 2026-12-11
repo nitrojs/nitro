@@ -15,7 +15,6 @@ export function normalizeRuntimeConfig(config: NitroConfig) {
         baseURL: config.baseURL,
       },
       nitro: {
-        envExpansion: config.experimental?.envExpansion,
         openAPI: config.openAPI,
       },
     } as NitroRuntimeConfig
