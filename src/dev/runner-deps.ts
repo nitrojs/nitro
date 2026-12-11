@@ -1,11 +1,13 @@
 import type { RunnerName } from "env-runner";
 import type { MiniflareEnvRunnerOptions } from "env-runner/runners/miniflare";
 import type { Nitro } from "nitro/types";
+import type { WranglerConfig } from "../presets/cloudflare/types.ts";
 
 import { pathToFileURL } from "node:url";
 import { resolveModulePath } from "exsolve";
 import { resolve } from "pathe";
 import { findNearestFile } from "pkg-types";
+import { readWranglerConfig } from "../presets/cloudflare/utils.ts";
 import { ensureDep } from "../utils/dep.ts";
 
 type MiniflareRunnerDeps = Pick<
@@ -55,9 +57,21 @@ async function resolveMiniflareDeps(nitro: Nitro): Promise<MiniflareRunnerDeps> 
     deps: nitro.options.deps,
   });
   const inline = nitro.options.cloudflare?.wrangler;
-  const configPath = await findNearestFile(["wrangler.json", "wrangler.jsonc", "wrangler.toml"], {
-    startingFrom: rootDir,
-  }).catch(() => undefined);
+  const wranglerEnv = nitro.options.cloudflare?.wranglerEnv;
+  const { configPath, config: userConfig } = await readWranglerConfig(nitro).catch(async () => ({
+    configPath: await findNearestFile(["wrangler.json", "wrangler.jsonc", "wrangler.toml"], {
+      startingFrom: rootDir,
+    }).catch(() => undefined),
+    config: undefined,
+  }));
+  const envName = wranglerEnv ?? process.env.CLOUDFLARE_ENV;
+  const hasWranglerCompatDate =
+    _hasWranglerCompatDate(inline, envName) || _hasWranglerCompatDate(userConfig, envName);
+  const compatibilityDate = hasWranglerCompatDate
+    ? undefined
+    : nitro.options.compatibilityDate?.cloudflare ||
+      nitro.options.compatibilityDate?.default ||
+      "latest";
   return {
     miniflare: miniflare ? pathToFileURL(miniflare) : undefined,
     // Optional: without it, a built-in minimal reader handles plain JSON
@@ -65,16 +79,30 @@ async function resolveMiniflareDeps(nitro: Nitro): Promise<MiniflareRunnerDeps> 
     wranglerModule: _resolve("wrangler", rootDir),
     wrangler: inline && Object.keys(inline).length > 0 ? inline : Boolean(configPath),
     wranglerConfigPath: configPath,
-    wranglerEnv: nitro.options.cloudflare?.wranglerEnv,
-    // The dev bundle imports Node.js built-ins that workerd only provides at recent dates
-    compatibilityDate: "latest",
+    wranglerEnv,
+    compatibilityDate,
     miniflareOptions: {
       defaultPersistRoot: resolve(rootDir, ".wrangler/state/v3"),
+      // The dev bundle uses `node:fs` and `process.on` (default on in workerd from 2025-09-01 / 2025-09-15)
+      compatibilityFlags: ["enable_nodejs_fs_module", "enable_nodejs_process_v2"],
     },
     // WebSocket upgrades go to the same Durable Object as with the `cloudflare-module` entry
     // when its binding is declared (`presets/cloudflare/runtime/_durable.ts`)
     crossws: { bindingName: "$DurableObject", instanceName: "server" },
   };
+}
+
+function _hasWranglerCompatDate(config: WranglerConfig | undefined, env?: string): boolean {
+  if (!config) {
+    return false;
+  }
+  if (typeof config.compatibility_date === "string" && config.compatibility_date) {
+    return true;
+  }
+  const envConfig = env ? config.env?.[env] : undefined;
+  return Boolean(
+    envConfig && typeof envConfig.compatibility_date === "string" && envConfig.compatibility_date
+  );
 }
 
 function _resolve(id: string, dir: string): URL | undefined {

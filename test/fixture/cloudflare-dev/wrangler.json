@@ -1,6 +1,6 @@
 {
   "name": "nitro-dev-bindings-test",
-  "compatibility_date": "2025-04-01",
+  "compatibility_date": "2026-07-01",
   "vars": { "TEST_VAR": "default" },
   "env": {
     "test": {
