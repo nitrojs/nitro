@@ -111,8 +111,8 @@ icon: i-simple-icons-trpc
     "preview": "vite preview"
   },
   "devDependencies": {
-    "@trpc/client": "^11.36.2",
-    "@trpc/server": "^11.36.2",
+    "@trpc/client": "^11.36.9",
+    "@trpc/server": "^11.36.9",
     "nitro": "latest",
     "vite": "latest",
     "zod": "^4.6.7"
