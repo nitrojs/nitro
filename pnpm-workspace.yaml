@@ -22,7 +22,6 @@ trustPolicy: no-downgrade
 trustPolicyExcludePrune: true
 trustPolicyExclude:
   - "@vercel/*"
-  - "semver@6.3.1"
 
 blockExoticSubdeps: true
 strictDepBuilds: true
