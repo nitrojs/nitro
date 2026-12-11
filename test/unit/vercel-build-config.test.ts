@@ -4,7 +4,10 @@ import { join } from "pathe";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Nitro, NitroOptions, NormalizedRouteRules, PrerenderRoute } from "nitro/types";
 
-import { generateBuildConfig, getPrerenderOverrides } from "../../src/presets/vercel/build-config.ts";
+import {
+  generateBuildConfig,
+  getPrerenderOverrides,
+} from "../../src/presets/vercel/build-config.ts";
 import { generateStaticFiles } from "../../src/presets/vercel/build-output.ts";
 import type { VercelBuildConfigV3 } from "../../src/presets/vercel/types.ts";
 

@@ -192,6 +192,7 @@ export interface VercelOptions {
    *
    * When enabled and a `404.html` exists in the public output directory, Nitro generates a catch-all
    * route that serves the static file with status 404, avoiding function invocations for missing paths.
+   * This applies only to non-static builds without a root ISR catch-all (`routeRules["/**"].isr`).
    * This is useful for fully prerendered sites where the fallback function would only render a 404 page.
    *
    * The `404.html` file can be:
