@@ -83,7 +83,7 @@ importers:
         version: 2.3.7(@swc/helpers@0.5.24)
       '@scalar/api-reference':
         specifier: ^1.87.1
-        version: 1.87.1(@oxc-project/types@0.162.0)(@rsbuild/core@2.3.10)(@rspack/core@2.3.7)(esbuild@0.28.2)(lightningcss@1.33.0)(oxc-parser@shims+oxc-parser)(rolldown@1.5.0)(rollup@4.70.2)(supports-color@10.2.2)(tailwindcss@4.3.5)(typescript@7.0.2)(vite@8.4.2)(zod@4.6.7)
+        version: 1.87.1(@oxc-project/types@0.162.0)(@rsbuild/core@2.3.10)(@rspack/core@2.3.7)(esbuild@0.28.2)(lightningcss@1.33.0)(rolldown@1.5.0)(rollup@4.70.2)(supports-color@10.2.2)(tailwindcss@4.3.5)(typescript@7.0.2)(vite@8.4.2)(zod@4.6.7)
       '@scalar/openapi-types':
         specifier: ^0.9.10
         version: 0.9.10
@@ -119,7 +119,7 @@ importers:
         version: 0.4.3(magicast@0.5.5)
       c12:
         specifier: 4.0.0-rc.4
-        version: 4.0.0-rc.4(dotenv@18.0.10)(giget@3.3.1)(jiti@2.7.0)(magicast@0.5.5)
+        version: 4.0.0-rc.4(dotenv@18.0.10)(giget@3.3.2)(jiti@2.7.0)(magicast@0.5.5)
       changelogen:
         specifier: ^0.6.2
         version: 0.6.2(magicast@0.5.5)
@@ -175,8 +175,8 @@ importers:
         specifier: ^4.14.7
         version: 4.14.7
       giget:
-        specifier: ^3.3.1
-        version: 3.3.1
+        specifier: ^3.3.2
+        version: 3.3.2
       gzip-size:
         specifier: ^7.0.0
         version: 7.0.0
@@ -215,7 +215,7 @@ importers:
         version: 0.6.12
       obuild:
         specifier: ^0.4.45
-        version: 0.4.45(dotenv@18.0.10)(giget@3.3.1)(jiti@2.7.0)(magicast@0.5.5)(typescript@7.0.2)
+        version: 0.4.45(dotenv@18.0.10)(giget@3.3.2)(jiti@2.7.0)(magicast@0.5.5)(typescript@7.0.2)
       oxbox:
         specifier: ^0.1.0
         version: 0.1.0
@@ -278,7 +278,7 @@ importers:
         version: 1.7.0
       unctx:
         specifier: ^3.0.1
-        version: 3.0.1(magic-string@1.4.5)(oxc-parser@shims+oxc-parser)(rolldown@1.5.0)(unplugin@3.7.0)
+        version: 3.0.1(magic-string@1.4.5)(rolldown@1.5.0)(unplugin@3.7.0)
       unenv:
         specifier: ^2.0.0-rc.25
         version: 2.0.0-rc.25
@@ -5159,8 +5159,8 @@ packages:
     resolution: {integrity: sha512-X6fBC0pmImC70gvX2zm56go9hx0MyoGVdG0tUCkg/D+Xnh5TJsOZ7iDbOdI3PvmtrDxnu1YdDufpK2QJX1Meqw==}
     engines: {node: '>=20.20.0'}
 
-  giget@3.3.1:
-    resolution: {integrity: sha512-r+mvuDjrjMpsdw46Kmeydb8bdHm7wOKw8wNBtTndkjbPjgAp5oUJUxRE76wZFknxIPokfWvep2qSXK37aXE6zg==}
+  giget@3.3.2:
+    resolution: {integrity: sha512-QvDrtEcSjwEUx0vzeY8TINwz3PVwAKs0xHYtHGSZfQ3V3ZMtUFFzW+ecUB4zB6a2ffHbXclNDafr/p/Z/kMUag==}
     hasBin: true
 
   github-from-package@0.0.0:
@@ -9474,7 +9474,7 @@ snapshots:
       - tailwindcss
       - typescript
 
-  '@scalar/api-reference@1.87.1(@oxc-project/types@0.162.0)(@rsbuild/core@2.3.10)(@rspack/core@2.3.7)(esbuild@0.28.2)(lightningcss@1.33.0)(oxc-parser@shims+oxc-parser)(rolldown@1.5.0)(rollup@4.70.2)(supports-color@10.2.2)(tailwindcss@4.3.5)(typescript@7.0.2)(vite@8.4.2)(zod@4.6.7)':
+  '@scalar/api-reference@1.87.1(@oxc-project/types@0.162.0)(@rsbuild/core@2.3.10)(@rspack/core@2.3.7)(esbuild@0.28.2)(lightningcss@1.33.0)(rolldown@1.5.0)(rollup@4.70.2)(supports-color@10.2.2)(tailwindcss@4.3.5)(typescript@7.0.2)(vite@8.4.2)(zod@4.6.7)':
     dependencies:
       '@headlessui/vue': 1.7.23(vue@3.5.47)
       '@scalar/agent-chat': 0.12.65(supports-color@10.2.2)(tailwindcss@4.3.5)(typescript@7.0.2)(zod@4.6.7)
@@ -9496,7 +9496,7 @@ snapshots:
       '@scalar/use-toasts': 0.11.0(typescript@7.0.2)
       '@scalar/validation': 0.6.9
       '@scalar/workspace-store': 0.79.4(typescript@7.0.2)
-      '@unhead/vue': 3.5.5(@oxc-project/types@0.162.0)(@rsbuild/core@2.3.10)(@rspack/core@2.3.7)(esbuild@0.28.2)(lightningcss@1.33.0)(oxc-parser@shims+oxc-parser)(rolldown@1.5.0)(rollup@4.70.2)(vite@8.4.2)(vue@3.5.47)
+      '@unhead/vue': 3.5.5(@oxc-project/types@0.162.0)(@rsbuild/core@2.3.10)(@rspack/core@2.3.7)(esbuild@0.28.2)(lightningcss@1.33.0)(rolldown@1.5.0)(rollup@4.70.2)(vite@8.4.2)(vue@3.5.47)
       '@vueuse/core': 15.1.0(vue@3.5.47)
       fuse.js: 7.5.0
       microdiff: 1.6.0
@@ -9518,7 +9518,6 @@ snapshots:
       - esbuild
       - lightningcss
       - nuxt
-      - oxc-parser
       - rolldown
       - rollup
       - supports-color
@@ -10550,16 +10549,16 @@ snapshots:
 
   '@ungap/structured-clone@1.4.0': {}
 
-  '@unhead/bundler@3.5.5(@oxc-project/types@0.162.0)(@rsbuild/core@2.3.10)(@rspack/core@2.3.7)(esbuild@0.28.2)(lightningcss@1.33.0)(oxc-parser@shims+oxc-parser)(rolldown@1.5.0)(rollup@4.70.2)(unhead@3.5.5)(vite@8.4.2)':
+  '@unhead/bundler@3.5.5(@oxc-project/types@0.162.0)(@rsbuild/core@2.3.10)(@rspack/core@2.3.7)(esbuild@0.28.2)(lightningcss@1.33.0)(rolldown@1.5.0)(rollup@4.70.2)(unhead@3.5.5)(vite@8.4.2)':
     dependencies:
       magic-string: 1.4.5
-      oxc-walker: 1.1.1(@oxc-project/types@0.162.0)(oxc-parser@shims+oxc-parser)(rolldown@1.5.0)
+      oxc-parser: link:shims/oxc-parser
+      oxc-walker: 1.1.1(@oxc-project/types@0.162.0)(rolldown@1.5.0)
       unhead: 3.5.5(@rsbuild/core@2.3.10)(@rspack/core@2.3.7)(esbuild@0.28.2)(rolldown@1.5.0)(rollup@4.70.2)(vite@8.4.2)
       unplugin: 3.7.0(@rsbuild/core@2.3.10)(@rspack/core@2.3.7)(esbuild@0.28.2)(rolldown@1.5.0)(rollup@4.70.2)(vite@8.4.2)
     optionalDependencies:
       esbuild: 0.28.2
       lightningcss: 1.33.0
-      oxc-parser: link:shims/oxc-parser
       rolldown: 1.5.0
       vite: 8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)
     transitivePeerDependencies:
@@ -10571,9 +10570,9 @@ snapshots:
       - rollup
       - unloader
 
-  '@unhead/vue@3.5.5(@oxc-project/types@0.162.0)(@rsbuild/core@2.3.10)(@rspack/core@2.3.7)(esbuild@0.28.2)(lightningcss@1.33.0)(oxc-parser@shims+oxc-parser)(rolldown@1.5.0)(rollup@4.70.2)(vite@8.4.2)(vue@3.5.47)':
+  '@unhead/vue@3.5.5(@oxc-project/types@0.162.0)(@rsbuild/core@2.3.10)(@rspack/core@2.3.7)(esbuild@0.28.2)(lightningcss@1.33.0)(rolldown@1.5.0)(rollup@4.70.2)(vite@8.4.2)(vue@3.5.47)':
     dependencies:
-      '@unhead/bundler': 3.5.5(@oxc-project/types@0.162.0)(@rsbuild/core@2.3.10)(@rspack/core@2.3.7)(esbuild@0.28.2)(lightningcss@1.33.0)(oxc-parser@shims+oxc-parser)(rolldown@1.5.0)(rollup@4.70.2)(unhead@3.5.5)(vite@8.4.2)
+      '@unhead/bundler': 3.5.5(@oxc-project/types@0.162.0)(@rsbuild/core@2.3.10)(@rspack/core@2.3.7)(esbuild@0.28.2)(lightningcss@1.33.0)(rolldown@1.5.0)(rollup@4.70.2)(unhead@3.5.5)(vite@8.4.2)
       unhead: 3.5.5(@rsbuild/core@2.3.10)(@rspack/core@2.3.7)(esbuild@0.28.2)(rolldown@1.5.0)(rollup@4.70.2)(vite@8.4.2)
       unplugin: 3.7.0(@rsbuild/core@2.3.10)(@rspack/core@2.3.7)(esbuild@0.28.2)(rolldown@1.5.0)(rollup@4.70.2)(vite@8.4.2)
       vue: 3.5.47(typescript@7.0.2)
@@ -10589,7 +10588,6 @@ snapshots:
       - bun-types-no-globals
       - esbuild
       - lightningcss
-      - oxc-parser
       - rolldown
       - rollup
       - unloader
@@ -11086,7 +11084,7 @@ snapshots:
       defu: 6.1.7
       dotenv: 17.4.2
       exsolve: 1.3.1
-      giget: 3.3.1
+      giget: 3.3.2
       jiti: 2.7.0
       ohash: 2.0.12
       pathe: 2.0.3
@@ -11096,7 +11094,7 @@ snapshots:
     optionalDependencies:
       magicast: 0.5.5
 
-  c12@4.0.0-rc.2(dotenv@18.0.10)(giget@3.3.1)(jiti@2.7.0)(magicast@0.5.5):
+  c12@4.0.0-rc.2(dotenv@18.0.10)(giget@3.3.2)(jiti@2.7.0)(magicast@0.5.5):
     dependencies:
       confbox: 0.3.2
       defu: 6.1.7
@@ -11106,11 +11104,11 @@ snapshots:
       rc9: 3.1.0
     optionalDependencies:
       dotenv: 18.0.10
-      giget: 3.3.1
+      giget: 3.3.2
       jiti: 2.7.0
       magicast: 0.5.5
 
-  c12@4.0.0-rc.4(dotenv@18.0.10)(giget@3.3.1)(jiti@2.7.0)(magicast@0.5.5):
+  c12@4.0.0-rc.4(dotenv@18.0.10)(giget@3.3.2)(jiti@2.7.0)(magicast@0.5.5):
     dependencies:
       confbox: 0.3.2
       defu: 6.1.7
@@ -11120,7 +11118,7 @@ snapshots:
       rc9: 3.1.0
     optionalDependencies:
       dotenv: 18.0.10
-      giget: 3.3.1
+      giget: 3.3.2
       jiti: 2.7.0
       magicast: 0.5.5
 
@@ -11909,7 +11907,7 @@ snapshots:
     dependencies:
       resolve-pkg-maps: 1.0.0
 
-  giget@3.3.1: {}
+  giget@3.3.2: {}
 
   github-from-package@0.0.0: {}
 
@@ -13046,9 +13044,9 @@ snapshots:
 
   obug@3.0.0: {}
 
-  obuild@0.4.45(dotenv@18.0.10)(giget@3.3.1)(jiti@2.7.0)(magicast@0.5.5)(typescript@7.0.2):
+  obuild@0.4.45(dotenv@18.0.10)(giget@3.3.2)(jiti@2.7.0)(magicast@0.5.5)(typescript@7.0.2):
     dependencies:
-      c12: 4.0.0-rc.2(dotenv@18.0.10)(giget@3.3.1)(jiti@2.7.0)(magicast@0.5.5)
+      c12: 4.0.0-rc.2(dotenv@18.0.10)(giget@3.3.2)(jiti@2.7.0)(magicast@0.5.5)
       consola: 3.4.2
       defu: 6.1.7
       exsolve: 1.3.1
@@ -13149,10 +13147,11 @@ snapshots:
 
   oxbox@0.1.0: {}
 
-  oxc-walker@1.1.1(@oxc-project/types@0.162.0)(oxc-parser@shims+oxc-parser)(rolldown@1.5.0):
+  oxc-walker@1.1.1(@oxc-project/types@0.162.0)(rolldown@1.5.0):
+    dependencies:
+      oxc-parser: link:shims/oxc-parser
     optionalDependencies:
       '@oxc-project/types': 0.162.0
-      oxc-parser: link:shims/oxc-parser
       rolldown: 1.5.0
 
   oxfmt@0.82.0:
@@ -14227,10 +14226,11 @@ snapshots:
 
   ultrahtml@1.7.0: {}
 
-  unctx@3.0.1(magic-string@1.4.5)(oxc-parser@shims+oxc-parser)(rolldown@1.5.0)(unplugin@3.7.0):
+  unctx@3.0.1(magic-string@1.4.5)(rolldown@1.5.0)(unplugin@3.7.0):
+    dependencies:
+      oxc-parser: link:shims/oxc-parser
     optionalDependencies:
       magic-string: 1.4.5
-      oxc-parser: link:shims/oxc-parser
       rolldown: 1.5.0
       unplugin: 3.7.0(@rsbuild/core@2.3.10)(@rspack/core@2.3.7)(esbuild@0.28.2)(rolldown@1.5.0)(rollup@4.70.2)(vite@8.4.2)
 
