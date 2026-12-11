@@ -6,6 +6,15 @@ export default defineConfig({
     nitro({
       serverDir: "./",
       experimental: { openAPI: true },
+      routeRules: {
+        "/api/admin/**": { openAPIEnabled: false },
+        "/api/admin/health": { openAPIEnabled: true },
+        "POST /api/methods": { openAPIEnabled: false },
+        "GET /api/example": { openAPIEnabled: false },
+        "HEAD /api/check": { openAPIEnabled: true },
+        "GET /api/check": { openAPIEnabled: false },
+        "/api/café": { openAPIEnabled: false },
+      },
       openAPI: {
         meta: {
           title: "OpenAPI Test API",
