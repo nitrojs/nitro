@@ -68,6 +68,7 @@ describe.skipIf(isWindows)("nitro:preset:cloudflare-pages", async () => {
           "/prerender/index.html.br",
           "/prerender/index.html.gz",
           "/prerender/index.html.zst",
+          "/space%20dir/100%.txt",
           "/api/param/foo.json",
           "/api/param/hidden",
           "/api/param/prerender1",
