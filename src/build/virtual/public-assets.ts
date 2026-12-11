@@ -5,7 +5,7 @@ import mime from "mime";
 import type { Nitro } from "nitro/types";
 import type { PublicAsset } from "nitro/types";
 import { relative, resolve } from "pathe";
-import { joinURL, withTrailingSlash } from "ufo";
+import { decode, joinURL, withTrailingSlash } from "ufo";
 import { runParallel } from "../../utils/parallel.ts";
 import { getPrerenderMeta } from "../../prerender/_meta.ts";
 import { globPublicAssets } from "../assets.ts";
@@ -72,7 +72,10 @@ export default function publicAssets(nitro: Nitro) {
               ? createEtag(assetData)
               : await getFileEtag(fullPath, { size: stat.size });
 
-            const assetId = joinURL(nitro.options.baseURL, decodeURIComponent(id));
+            const assetId = joinURL(
+              nitro.options.baseURL,
+              id.replace(/(?:%[\da-f]{2})+/gi, (escapes) => decode(escapes))
+            );
 
             let encoding;
             if (id.endsWith(".gz")) {
