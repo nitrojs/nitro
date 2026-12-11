@@ -5,9 +5,9 @@ import type { ExternalsTraceOptions, TracedLayout } from "nf3";
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { createRequire } from "node:module";
-import { basename, dirname, isAbsolute, join, normalize, relative } from "pathe";
+import { dirname, isAbsolute, join, normalize, relative } from "pathe";
 import MagicString from "magic-string";
-import { resolveModulePath } from "exsolve";
+import { getPackageScope, resolveModulePath } from "exsolve";
 import consola from "consola";
 
 import { escapeRegExp, toPathRegExp } from "../../utils/regex.ts";
@@ -546,7 +546,7 @@ function isNodeImport(path: string, cache: Map<string, boolean>): boolean {
   }
   let result = cache.get(path);
   if (result === undefined) {
-    result = isModuleScope(dirname(path));
+    result = isModuleScope(path);
     if (!result) {
       let code = "";
       try {
@@ -561,11 +561,10 @@ function isNodeImport(path: string, cache: Map<string, boolean>): boolean {
   return result;
 }
 
-function isModuleScope(dir: string): boolean {
-  const pkg = getPkgJSON(join(dir, "/"));
-  if (pkg) {
-    return pkg.type === "module";
+function isModuleScope(path: string): boolean {
+  try {
+    return getPackageScope(path)?.type === "module";
+  } catch {
+    return false;
   }
-  const parent = dirname(dir);
-  return parent !== dir && basename(dir) !== "node_modules" && isModuleScope(parent);
 }
