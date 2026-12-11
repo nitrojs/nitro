@@ -13,10 +13,7 @@ const GLOB_SCAN_IGNORE = [
   "**/*.d.{ts,mts,cts}",
 ];
 
-// Ignore patterns pointing outside the scan dir (e.g. `../../../../vendor`, as
-// passed by Nuxt) can never match scanned files, but handing them to the globber
-// makes it crawl parent directories up to the filesystem root. Drop them, like
-// `getIncludePatterns` in build/assets.ts does for public assets.
+// `../` ignore patterns never match scanned files but make the globber crawl parent dirs
 const PARENT_DIR_GLOB_RE = /!?\.\.\//;
 
 // Modules are only auto-registered from `modules/*` and `modules/*/index` (any supported
