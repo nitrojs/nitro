@@ -1,4 +1,5 @@
 import type { PresetEnv } from "../../../build/env.ts";
+import { builtinAliases } from "../../../build/plugins/builtins.ts";
 import { join } from "pathe";
 import { presetsDir } from "#nitro/meta";
 import * as workerdNodeCompat from "./node-compat.ts";
@@ -7,14 +8,7 @@ import * as workerdNodeCompat from "./node-compat.ts";
 
 export const unenvCfNodeCompat: PresetEnv = {
   builtinModules: workerdNodeCompat.builtnNodeModules,
-  alias: {
-    ...Object.fromEntries(
-      workerdNodeCompat.builtnNodeModules.flatMap((m) => [
-        [m, m],
-        [m.replace("node:", ""), m],
-      ])
-    ),
-  },
+  alias: builtinAliases(workerdNodeCompat.builtnNodeModules),
   inject: {
     global: "#nitro/runtime/polyfills/globalthis",
     process: "node:process",

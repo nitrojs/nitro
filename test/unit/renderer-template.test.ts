@@ -1,9 +1,21 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { pathToFileURL } from "node:url";
 import { join } from "pathe";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import rendererTemplate from "../../src/build/virtual/renderer-template.ts";
+
+const { appFetch } = vi.hoisted(() => ({ appFetch: vi.fn() }));
+
+vi.mock("nitro/app", () => ({ fetch: appFetch, serverFetch: appFetch }));
+vi.mock("#nitro/runtime/rendu", () => ({
+  renderToResponse: (_template: unknown, { request, context }: any) =>
+    Promise.all([
+      context.fetch("/a", undefined, request),
+      context.serverFetch("/b", undefined, { req: request, context: { foo: 2 } }),
+      context.fetch("/c", undefined, { foo: 3 }),
+    ]),
+}));
 
 function renderModule(opts: { html: string; dev?: boolean; static?: boolean; ssr?: boolean }) {
   const nitro = {
@@ -64,5 +76,25 @@ describe("renderer template", () => {
     });
     expect(code).toContain("<!--ssr-outlet-->");
     expect(code).not.toContain("fetchService");
+  });
+
+  it("forwards the parent request from fetch and serverFetch", async () => {
+    const code = await renderModule({ html: "<p>{{ 1 }}</p>" });
+    await mkdir(join(import.meta.dirname, ".tmp"), { recursive: true });
+    const dir = await mkdtemp(join(import.meta.dirname, ".tmp", "renderer-template-"));
+    const file = join(dir, "renderer-template.mjs");
+    await writeFile(file, code);
+    const { rendererTemplate } = await import(file).finally(() =>
+      rm(dir, { recursive: true, force: true })
+    );
+    const request = new Request("http://localhost/") as Request & { context?: object };
+    request.context = { foo: 1 };
+    await rendererTemplate(request);
+    expect(appFetch.mock.calls).toEqual([
+      ["/a", undefined, { req: request, context: { foo: 1, rendererTemplate: true } }],
+      ["/b", undefined, { req: request, context: { foo: 2, rendererTemplate: true } }],
+      ["/c", undefined, { foo: 3, rendererTemplate: true }],
+    ]);
+    expect(appFetch.mock.calls[0][2].req).toBe(request);
   });
 });

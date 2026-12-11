@@ -24,16 +24,16 @@ icon: i-logos-react
     "typegen": "react-router typegen"
   },
   "dependencies": {
-    "@react-router/node": "^8.5.3",
+    "@react-router/node": "^8.5.4",
     "isbot": "^5.2.5",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "react-router": "^8.5.3"
+    "react-router": "^8.5.4"
   },
   "devDependencies": {
-    "@react-router/dev": "^8.5.3",
+    "@react-router/dev": "^8.5.4",
     "@tailwindcss/vite": "^4.3.5",
-    "@types/node": "^26.6.11",
+    "@types/node": "^26.6.12",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "nitro": "latest",

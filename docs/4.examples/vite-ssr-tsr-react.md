@@ -37,9 +37,9 @@ icon: i-simple-icons-tanstack
     "preview": "vite preview"
   },
   "devDependencies": {
-    "@tanstack/react-router": "^1.170.46",
-    "@tanstack/react-router-devtools": "^1.167.4",
-    "@tanstack/router-plugin": "^1.170.0",
+    "@tanstack/react-router": "^1.171.0",
+    "@tanstack/react-router-devtools": "^1.167.5",
+    "@tanstack/router-plugin": "^1.170.1",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",

@@ -1,7 +1,6 @@
 // Config
 import type { NitroConfig } from "nitro/types";
-import type { ServerRequestContext } from "srvx";
-import { toRequest, type H3EventContext } from "h3";
+import { createSubRequest, type FetchContext } from "./internal/sub-request.ts";
 
 export function defineConfig(config: Omit<NitroConfig, "rootDir">): Omit<NitroConfig, "rootDir"> {
   return config;
@@ -28,10 +27,17 @@ export type { H3Event, EventHandlerRequest, EventHandlerWithFetch } from "h3";
 export type { FastResponse } from "srvx";
 
 // Runtime
+/**
+ * Call a route of the Nitro app in-process.
+ *
+ * @param context Context of the request, or the current request (`event.req`) or event to inherit
+ *   its context, `runtime` (without `runtime.node`), `waitUntil` and `ip` from. Only the context is
+ *   inherited when `resource` is a `Request` passed without `init`.
+ */
 export function serverFetch(
   resource: string | URL | Request,
   init?: RequestInit,
-  context?: ServerRequestContext | H3EventContext
+  context?: FetchContext
 ): Promise<Response> {
   const nitro =
     globalThis.__nitro__?.default ||
@@ -40,8 +46,7 @@ export function serverFetch(
   if (!nitro) {
     return Promise.reject(new Error("Nitro instance is not available."));
   }
-  const req = toRequest(resource, init);
-  req.context = { ...req.context, ...context } as ServerRequestContext;
+  const req = createSubRequest(resource, init, context);
   try {
     return Promise.resolve(nitro.fetch(req));
   } catch (error) {
@@ -49,10 +54,16 @@ export function serverFetch(
   }
 }
 
+/**
+ * Call a route of the Nitro app in-process for paths starting with `/`, or use global `fetch` otherwise.
+ *
+ * @param context Context of an in-process request, or the current request (`event.req`) or event to
+ *   inherit its context, `runtime` (without `runtime.node`), `waitUntil` and `ip` from.
+ */
 export function fetch(
   resource: string | URL | Request,
   init?: RequestInit,
-  context?: ServerRequestContext | H3EventContext
+  context?: FetchContext
 ): Promise<Response> {
   if (typeof resource === "string" && resource.charCodeAt(0) === 47) {
     return serverFetch(resource, init, context);

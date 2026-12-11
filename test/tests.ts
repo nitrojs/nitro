@@ -608,6 +608,15 @@ export function testNitro(
       expect(headers["content-type"]).toBe("image/vnd.microsoft.icon");
     });
 
+    it("serve static asset with a percent sign in its name", async () => {
+      const { status, data } = await callHandler({ url: "/100%25.txt" });
+      expect(status).toBe(200);
+      expect(data).toContain("one hundred percent");
+      const nested = await callHandler({ url: "/space%20dir/one%20hundred%25.txt" });
+      expect(nested.status).toBe(200);
+      expect(nested.data).toContain("percent in a folder with an escape");
+    });
+
     it("serve static asset /build/test.txt", async () => {
       const { status, headers } = await callHandler({ url: "/build/test.txt" });
       expect(status).toBe(200);
@@ -761,6 +770,11 @@ export function testNitro(
       cjsNestedRequirer: "@fixture/nitro-lib@4.0.0",
       cjsShadowedRequirer: "@fixture/nitro-lib@5.0.0",
     });
+  });
+
+  it("inlines bundler-only ESM in packages without `type: module`", async () => {
+    const { data } = await callHandler({ url: "/bundler-esm" });
+    expect(data).toBe("@fixture/nitro-bundler-esm");
   });
 
   it("requires builtins from bundled CommonJS", async () => {
