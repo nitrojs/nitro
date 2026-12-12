@@ -213,6 +213,7 @@ describe.skipIf(skip)("nitro:preset:cloudflare-module", async () => {
 
 describe.skipIf(skip)("nitro:preset:cloudflare-module:_headers", async () => {
   const ctx = await setupTest("cloudflare-module", {
+    outDirSuffix: "-cf-headers",
     config: {
       routeRules: {
         "/cf": {
