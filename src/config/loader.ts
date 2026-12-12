@@ -91,7 +91,7 @@ async function _loadUserConfig(
       process.env.COMPATIBILITY_DATE) as CompatibilityDateSpec);
 
   // Preset resolver
-  const { resolvePreset } = await import("../presets/index.ts");
+  const { resolvePreset, detectPresetFromConfigFile } = await import("../presets/index.ts");
 
   // prettier-ignore
   let preset: string | undefined = (configOverrides.preset as string) || process.env.NITRO_PRESET || process.env.SERVER_PRESET;
@@ -132,6 +132,7 @@ async function _loadUserConfig(
       }
 
       if (configOverrides.dev) {
+        preset ||= detectPresetFromConfigFile(resolve(getConf("rootDir") || "."));
         // Check if preset has compatible dev support
         // Otherwise use default nitro-dev preset
         preset =

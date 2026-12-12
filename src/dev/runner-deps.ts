@@ -7,6 +7,7 @@ import { resolveModulePath } from "exsolve";
 import { resolve } from "pathe";
 import { findNearestFile } from "pkg-types";
 import { ensureDep } from "../utils/dep.ts";
+import { loadDevWranglerConfig } from "../presets/cloudflare/build-output-config.ts";
 
 type MiniflareRunnerDeps = Pick<
   MiniflareEnvRunnerOptions,
@@ -54,10 +55,14 @@ async function resolveMiniflareDeps(nitro: Nitro): Promise<MiniflareRunnerDeps> 
     dir: rootDir,
     deps: nitro.options.deps,
   });
-  const inline = nitro.options.cloudflare?.wrangler;
-  const configPath = await findNearestFile(["wrangler.json", "wrangler.jsonc", "wrangler.toml"], {
-    startingFrom: rootDir,
-  }).catch(() => undefined);
+  // `cloudflare.config.ts` replaces the Wrangler config (`cloudflare` preset)
+  const cfConfig = await loadDevWranglerConfig(nitro);
+  const inline = cfConfig || nitro.options.cloudflare?.wrangler;
+  const configPath = cfConfig
+    ? undefined
+    : await findNearestFile(["wrangler.json", "wrangler.jsonc", "wrangler.toml"], {
+        startingFrom: rootDir,
+      }).catch(() => undefined);
   return {
     miniflare: miniflare ? pathToFileURL(miniflare) : undefined,
     // Optional: without it, a built-in minimal reader handles plain JSON
@@ -65,11 +70,15 @@ async function resolveMiniflareDeps(nitro: Nitro): Promise<MiniflareRunnerDeps> 
     wranglerModule: _resolve("wrangler", rootDir),
     wrangler: inline && Object.keys(inline).length > 0 ? inline : Boolean(configPath),
     wranglerConfigPath: configPath,
-    wranglerEnv: nitro.options.cloudflare?.wranglerEnv,
+    wranglerEnv: cfConfig ? undefined : nitro.options.cloudflare?.wranglerEnv,
     // The dev bundle imports Node.js built-ins that workerd only provides at recent dates
     compatibilityDate: "latest",
     miniflareOptions: {
-      defaultPersistRoot: resolve(rootDir, ".wrangler/state/v3"),
+      // Local state shared with `cf` and `@cloudflare/vite-plugin` (`cf` projects), else with `wrangler dev`
+      defaultPersistRoot: resolve(
+        rootDir,
+        cfConfig ? ".cloudflare/state/v3" : ".wrangler/state/v3"
+      ),
     },
     // WebSocket upgrades go to the same Durable Object as with the `cloudflare-module` entry
     // when its binding is declared (`presets/cloudflare/runtime/_durable.ts`)

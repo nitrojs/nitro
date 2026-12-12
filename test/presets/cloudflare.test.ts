@@ -1,12 +1,14 @@
 import { existsSync, promises as fsp } from "node:fs";
-import { OutputRootConfigSchema, OutputWorkerSchema } from "@cloudflare/config";
+import { readBuildOutput } from "@cloudflare/build-output-utils";
+import { BuildOutputRootConfigSchema, BuildOutputWorkerConfigSchema } from "@cloudflare/config";
 import { Miniflare } from "miniflare";
 import { relative, resolve } from "pathe";
 import { describe, expect, it } from "vitest";
 
 import { getPresetTmpDir, setupTest, testNitro } from "../tests.ts";
 
-const outputDir = resolve(getPresetTmpDir("cloudflare"), ".cloudflare/output/v0");
+const rootDir = getPresetTmpDir("cloudflare");
+const outputDir = resolve(rootDir, ".cloudflare/output/v1");
 const workerDir = resolve(outputDir, "workers/default");
 
 describe("nitro:preset:cloudflare", async () => {
@@ -40,15 +42,25 @@ describe("nitro:preset:cloudflare", async () => {
     };
   });
 
+  // The reader of `cf`: rejects another version, unknown fields and symlinks
+  it("writes a Build Output that `cf` reads", async () => {
+    const output = await readBuildOutput(rootDir);
+    expect(output.version).toBe("v1");
+    expect(Object.keys(output.workers)).toEqual(["default"]);
+  });
+
   it("writes a valid root config", async () => {
-    const rootConfig = OutputRootConfigSchema.parse(
+    const rootConfig = BuildOutputRootConfigSchema.parse(
       await readJSON(resolve(outputDir, "config.json"))
     );
-    expect(rootConfig).toEqual({ buildContext: { isPreview: false } });
+    expect(rootConfig).toEqual({
+      producer: { name: "nitro", version: expect.any(String) },
+      buildContext: { isPreview: false, mode: "production" },
+    });
   });
 
   it("writes a valid Worker config with Nitro defaults", async () => {
-    const config = OutputWorkerSchema.parse(
+    const config = BuildOutputWorkerConfigSchema.parse(
       await readJSON(resolve(workerDir, "worker.config.json"))
     );
     expect(config.name).toBeTypeOf("string");
@@ -58,7 +70,7 @@ describe("nitro:preset:cloudflare", async () => {
   });
 
   it("lists every bundle module in a complete manifest", async () => {
-    const { manifest } = OutputWorkerSchema.parse(
+    const { manifest } = BuildOutputWorkerConfigSchema.parse(
       await readJSON(resolve(workerDir, "worker.config.json"))
     );
     expect(manifest).toMatchObject({ type: "complete", mainModule: "index.mjs" });

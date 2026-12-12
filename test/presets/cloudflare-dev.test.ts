@@ -345,36 +345,7 @@ for (const mode of ["nitro", "vite"] as const) {
             : undefined,
         } satisfies NitroConfig;
         let serverURL: string;
-        if (mode === "nitro") {
-          const nitro = await createNitro({
-            ...config,
-            rootDir,
-            dev: true,
-            builder: (process.env.NITRO_BUILDER as "rollup" | "rolldown") || "rolldown",
-          });
-          const listener = createDevServer(nitro).listen({ port: 0, hostname: "127.0.0.1" });
-          // Closes the listener and the runner together (the sockets stay open until the runner stops)
-          close = () => nitro.close();
-          await prepare(nitro);
-          const ready = new Promise<void>((resolve) =>
-            nitro.hooks.hook("dev:reload", () => resolve())
-          );
-          await build(nitro);
-          await ready;
-          await listener.ready();
-          serverURL = listener.url!;
-        } else {
-          const server = await createServer({
-            root: rootDir,
-            configFile: false,
-            logLevel: "warn",
-            resolve: { alias: { "~vite-alias": rootDir } },
-            plugins: [nitroVite(config)],
-          });
-          close = () => server.close();
-          await server.listen(0);
-          serverURL = server.resolvedUrls!.local[0];
-        }
+        ({ serverURL, close } = await startDevServer(mode, rootDir, config));
         wsURL = new URL("/_ws", serverURL.replace(/^http/, "ws"));
         // An upgrade sent while Miniflare starts can break its init
         await fetch(new URL("/bindings", serverURL));
@@ -406,6 +377,92 @@ for (const mode of ["nitro", "vite"] as const) {
       });
     });
   }
+}
+
+// The `cloudflare` preset is detected from `cloudflare.config.ts` (no `wrangler.json`)
+const configRootDir = fileURLToPath(new URL("../fixture/cloudflare-config-dev", import.meta.url));
+
+for (const mode of ["nitro", "vite"] as const) {
+  describe(`cloudflare-dev with \`cloudflare.config.ts\`: ${mode}`, () => {
+    let serverURL: string;
+    let close: () => Promise<void>;
+
+    beforeAll(async () => {
+      await rm(`${configRootDir}/.cloudflare`, { recursive: true, force: true });
+      ({ serverURL, close } = await startDevServer(mode, configRootDir, {
+        serverDir: ".",
+        features: { websocket: true },
+        handlers: [
+          {
+            route: "/_ws",
+            handler: fileURLToPath(new URL("fixtures/websocket-pubsub.ts", import.meta.url)),
+          },
+        ],
+      }));
+    }, 60_000);
+
+    afterAll(async () => {
+      await close?.();
+    });
+
+    it("runs in workerd with the bindings of `cloudflare.config.ts` for the dev mode", async () => {
+      const res = await fetch(new URL("/bindings", serverURL));
+      expect(await res.json()).toEqual({
+        userAgent: "Cloudflare-Workers",
+        value: "works",
+        mode: "development",
+      });
+    });
+
+    it("upgrades WebSockets to the `$DurableObject` declared by Nitro", async () => {
+      const wsURL = new URL("/_ws", serverURL.replace(/^http/, "ws"));
+      const [a, b] = await Promise.all([connect(wsURL), connect(wsURL)]);
+      try {
+        expect(await a.next()).toBe("ready");
+        expect(await b.next()).toBe("ready");
+        a.ws.send("hello");
+        expect(await a.next()).toBe("sent");
+        expect(await b.next()).toBe("pub:hello");
+        a.ws.send("instance");
+        expect(await a.next()).toBe("instance:server");
+      } finally {
+        a.ws.close();
+        b.ws.close();
+      }
+    });
+  });
+}
+
+async function startDevServer(
+  mode: "nitro" | "vite",
+  root: string,
+  config: NitroConfig
+): Promise<{ serverURL: string; close: () => Promise<void> }> {
+  if (mode === "nitro") {
+    const nitro = await createNitro({
+      ...config,
+      rootDir: root,
+      dev: true,
+      builder: (process.env.NITRO_BUILDER as "rollup" | "rolldown") || "rolldown",
+    });
+    const listener = createDevServer(nitro).listen({ port: 0, hostname: "127.0.0.1" });
+    await prepare(nitro);
+    const ready = new Promise<void>((resolve) => nitro.hooks.hook("dev:reload", () => resolve()));
+    await build(nitro);
+    await ready;
+    await listener.ready();
+    // Closes the listener and the runner together (the sockets stay open until the runner stops)
+    return { serverURL: listener.url!, close: () => nitro.close() };
+  }
+  const server = await createServer({
+    root,
+    configFile: false,
+    logLevel: "warn",
+    resolve: { alias: { "~vite-alias": root } },
+    plugins: [nitroVite(config)],
+  });
+  await server.listen(0);
+  return { serverURL: server.resolvedUrls!.local[0], close: () => server.close() };
 }
 
 async function connect(url: URL) {

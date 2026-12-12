@@ -59,7 +59,7 @@ export interface CloudflareOptions {
   /**
    * Mode to evaluate `cloudflare.config.ts` with, recorded in the Build Output (`cloudflare` preset only).
    *
-   * Defaults to the `CLOUDFLARE_BUILD_MODE` environment variable, then to the Vite mode when building with Vite.
+   * Defaults to the Vite mode with `vite build` and `vite dev`, then to the environment name (`envName`).
    */
   mode?: string;
 

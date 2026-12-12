@@ -31,7 +31,7 @@ export async function resolvePreset(
   }
 
   const _name =
-    kebabCase(name) || (opts.rootDir && _detectFromConfigFile(opts.rootDir)) || provider;
+    kebabCase(name) || (opts.rootDir && detectPresetFromConfigFile(opts.rootDir)) || provider;
 
   const _compatDates = opts.compatibilityDate
     ? resolveCompatibilityDatesFromEnv(opts.compatibilityDate)
@@ -122,8 +122,11 @@ export async function resolvePreset(
   return preset;
 }
 
-// `cf` CLI projects (https://developers.cloudflare.com/cf/projects/cloudflare-config/)
-function _detectFromConfigFile(rootDir: string): string | undefined {
+/**
+ * Preset of the deployment tool whose config file is in the project root: `cf` CLI projects
+ * (https://developers.cloudflare.com/cf/projects/cloudflare-config/).
+ */
+export function detectPresetFromConfigFile(rootDir: string): string | undefined {
   if (existsSync(join(rootDir, "cloudflare.config.ts"))) {
     return "cloudflare";
   }

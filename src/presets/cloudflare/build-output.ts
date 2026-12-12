@@ -1,9 +1,11 @@
 import type { Nitro } from "nitro/types";
-import type { ModuleType } from "@cloudflare/config";
+import type { ModuleType, ParsedContainerConfig } from "@cloudflare/config";
 import { existsSync } from "node:fs";
-import { rm } from "node:fs/promises";
-import { extname, join, relative, resolve } from "pathe";
+import { readdir, rm } from "node:fs/promises";
+import { basename, dirname, extname, join, relative, resolve } from "pathe";
 import { glob } from "tinyglobby";
+import { version as nitroVersion } from "#nitro/meta";
+import { importDep } from "../../utils/dep.ts";
 import { writeFile } from "../_utils/fs.ts";
 import {
   formatIssues,
@@ -12,7 +14,7 @@ import {
 } from "./build-output-config.ts";
 
 // https://developers.cloudflare.com/cf/projects/
-const BUILD_OUTPUT_DIR = ".cloudflare/output/v0";
+const BUILD_OUTPUT_DIR = ".cloudflare/output/v1";
 const MAIN_MODULE = "index.mjs";
 
 const moduleTypes: Record<string, ModuleType> = {
@@ -24,9 +26,7 @@ const moduleTypes: Record<string, ModuleType> = {
 
 /** Validate the build options and load the Worker config (before building). */
 export async function setupBuildOutput(nitro: Nitro) {
-  nitro.logger.warn(
-    "[cloudflare] The `cloudflare` preset is experimental: the `cf` CLI and its Build Output are in beta and may change."
-  );
+  nitro.logger.warn("[cloudflare] The `cloudflare` preset is experimental and may change.");
   if (!nitro.options.output.dir.replace(/\/$/, "").endsWith(BUILD_OUTPUT_DIR)) {
     nitro.logger.warn(
       `[cloudflare] \`cf\` only deploys the Build Output from \`<root>/${BUILD_OUTPUT_DIR}\`, but \`output.dir\` is \`${nitro.options.output.dir}\`.`
@@ -40,6 +40,7 @@ export async function setupBuildOutput(nitro: Nitro) {
     // `nitro build` compresses public assets before building (and listing them in the bundle)
     await removeCompressedAssets(nitro);
   }
+  await removeOtherVersions(nitro);
   await loadBuildOutputConfig(nitro);
 }
 
@@ -48,14 +49,19 @@ export async function setupBuildOutput(nitro: Nitro) {
  * next to the Worker bundle and assets Nitro built in place.
  */
 export async function writeBuildOutput(nitro: Nitro) {
-  const { cf, settings, buildContext, worker } = resolveBuildOutputConfig(nitro);
+  const { cf, settings, buildContext, worker, containers } = resolveBuildOutputConfig(nitro);
 
-  const rootConfig = cf.OutputRootConfigSchema.safeParse({ ...settings, buildContext });
+  const rootConfig = cf.BuildOutputRootConfigSchema.safeParse({
+    producer: { name: "nitro", version: nitroVersion },
+    // Left out when no account setting is set
+    settings: Object.values(settings).some((value) => value !== undefined) ? settings : undefined,
+    buildContext,
+  });
   if (!rootConfig.success) {
     throw new Error(`[cloudflare] Invalid root config:\n${formatIssues(rootConfig.error.issues)}`);
   }
 
-  const outputWorker = cf.OutputWorkerSchema.safeParse({
+  const outputWorker = cf.BuildOutputWorkerConfigSchema.safeParse({
     ...worker,
     // Assets-only Workers have no bundle
     manifest: nitro.options.static ? undefined : await scanManifest(nitro.options.output.serverDir),
@@ -73,7 +79,58 @@ export async function writeBuildOutput(nitro: Nitro) {
   await writeFile(
     resolve(nitro.options.output.dir, "workers/default/worker.config.json"),
     JSON.stringify(outputWorker.data),
-    true
+    nitro.logger
+  );
+
+  if (containers.length > 0) {
+    await writeContainersOutput(nitro, containers);
+  }
+}
+
+/**
+ * Write `containers/<name>/container.config.json`, as `@cloudflare/vite-plugin` and Wrangler do:
+ * registry images are kept, and Dockerfile images are built with Docker into local tags that
+ * `cf deploy` pushes (from the same machine). On failure, the whole Build Output is removed.
+ */
+async function writeContainersOutput(nitro: Nitro, containers: ParsedContainerConfig[]) {
+  const { rootDir } = nitro.options;
+  if (resolve(nitro.options.output.dir) !== resolve(rootDir, BUILD_OUTPUT_DIR)) {
+    throw new Error(
+      `[cloudflare] Containers are only written to \`<root>/${BUILD_OUTPUT_DIR}\`, but \`output.dir\` is \`${nitro.options.output.dir}\`.`
+    );
+  }
+  const containersShared = await importDep({
+    id: "@cloudflare/containers-shared",
+    dir: rootDir,
+    deps: nitro.options.deps,
+  });
+  containersShared.initContainersSharedContext({
+    logger: nitro.logger,
+    fetchResult: () => {
+      throw new Error("[cloudflare] The Cloudflare API is not available while building.");
+    },
+  });
+  await containersShared.buildAndWriteContainerOutput({
+    containers,
+    root: rootDir,
+    pathToDocker: process.env.WRANGLER_DOCKER_BIN || "docker",
+  });
+}
+
+/**
+ * Remove the other versions of the Build Output (e.g. `v0`, written by pre-release tools): `cf`
+ * rejects a Build Output with several of them.
+ */
+async function removeOtherVersions(nitro: Nitro) {
+  const outputDir = resolve(nitro.options.output.dir);
+  if (outputDir !== resolve(nitro.options.rootDir, BUILD_OUTPUT_DIR)) {
+    return;
+  }
+  const versions = await readdir(dirname(outputDir)).catch(() => []);
+  await Promise.all(
+    versions
+      .filter((version) => version !== basename(outputDir))
+      .map((version) => rm(join(dirname(outputDir), version), { recursive: true, force: true }))
   );
 }
 

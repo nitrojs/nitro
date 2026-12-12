@@ -25,10 +25,14 @@
       "types": true
     },
     "unenv": { "version": "^2.0.0-rc.24", "reason": "Node.js compatibility", "autoInstall": true },
-    "miniflare": { "version": "^4", "reason": "the `miniflare` dev runner" },
+    "miniflare": { "version": "^4 || ^5", "reason": "the `miniflare` dev runner" },
     "@cloudflare/config": {
-      "version": "^0.28.0",
+      "version": "^1.0.0",
       "reason": "the `cloudflare` preset (reading `cloudflare.config.ts`)"
+    },
+    "@cloudflare/containers-shared": {
+      "version": "~0.29.0",
+      "reason": "the `cloudflare` preset (building Containers)"
     },
     "@azure/functions": {
       "version": "^4",

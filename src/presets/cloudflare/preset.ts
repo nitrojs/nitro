@@ -16,6 +16,7 @@ import {
 import { setupDevEntryExports, setupEntryExports } from "./entry-exports.ts";
 import { cloudflareOutputRewrites } from "./output-plugins.ts";
 import { setupBuildOutput, writeBuildOutput } from "./build-output.ts";
+import { hasCloudflareConfig, warnIgnoredWranglerConfig } from "./build-output-config.ts";
 
 export type { CloudflareOptions as PresetOptions } from "./types.ts";
 
@@ -116,7 +117,7 @@ export const cloudflareDev = defineNitroPreset(
   },
   {
     name: "cloudflare-dev" as const,
-    aliases: ["cloudflare-module", "cloudflare-durable", "cloudflare-pages"],
+    aliases: ["cloudflare", "cloudflare-module", "cloudflare-durable", "cloudflare-pages"],
     dev: true,
   }
 );
@@ -184,7 +185,7 @@ const cloudflare = defineNitroPreset(
     extends: "base-worker",
     entry: "./cloudflare/runtime/cloudflare-module",
     output: {
-      dir: "{{ rootDir }}/.cloudflare/output/v0",
+      dir: "{{ rootDir }}/.cloudflare/output/v1",
       serverDir: "{{ output.dir }}/workers/default/bundle",
       publicDir: "{{ output.dir }}/workers/default/assets/{{ baseURL }}",
     },
@@ -262,6 +263,9 @@ async function setupMiniflareDev(nitro: Nitro) {
     ]),
   ];
   extendEnv(nitro, unenvCfExternals);
+  if (hasCloudflareConfig(nitro.options.rootDir)) {
+    warnIgnoredWranglerConfig(nitro);
+  }
   await setupDevEntryExports(nitro);
   // The bridge imports `cloudflare:workers`, only available in workerd
   setupTracingBridge(nitro);

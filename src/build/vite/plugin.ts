@@ -556,7 +556,10 @@ async function setupNitroContext(
         },
       }),
     }));
-  ctx.nitro.options._vite = { mode: configEnv.mode };
+  // With `nitro build`, Nitro's `envName` applies instead of the Vite mode
+  if (!providedNitro) {
+    ctx.nitro.options._vite = { mode: configEnv.mode };
+  }
 
   // Install Vite plugin modules on the provided instance (`nitro build`)
   if (providedNitro && pluginModules.length > 0) {
