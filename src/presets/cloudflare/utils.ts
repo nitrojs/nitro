@@ -465,7 +465,7 @@ const mergeWranglerConfig = createDefu((target, key, value) => {
   return true;
 });
 
-async function generateWorkerName(nitro: Nitro) {
+export async function generateWorkerName(nitro: Nitro) {
   const gitConfig = await readGitConfig(nitro.options.rootDir).catch(() => undefined);
   const gitRepo = gitConfig?.remote?.origin?.url
     ?.replace(/\.git$/, "")

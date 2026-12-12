@@ -56,6 +56,13 @@ export interface CloudflareOptions {
    */
   nodeCompat?: boolean;
 
+  /**
+   * Mode to evaluate `cloudflare.config.ts` with, recorded in the Build Output (`cloudflare` preset only).
+   *
+   * Defaults to the Vite mode with `vite build` and `vite dev`, then to the environment name (`envName`).
+   */
+  mode?: string;
+
   pages?: {
     /**
      * Nitro will automatically generate a `_routes.json` that controls which files get served statically and

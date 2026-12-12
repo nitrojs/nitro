@@ -38,6 +38,8 @@ export type DepId = keyof typeof deps;
 
 /** Module types of the manifest entries imported with `importDep` (inferred from the `id`). */
 export interface DepModules {
+  "@cloudflare/config": typeof import("@cloudflare/config");
+  "@cloudflare/containers-shared": typeof import("@cloudflare/containers-shared");
   "@rspack/core": typeof import("@rspack/core");
   "@vercel/queue": typeof import("@vercel/queue");
   db0: typeof import("db0");
