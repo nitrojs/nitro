@@ -215,7 +215,7 @@ describe.skipIf(skip)("nitro:preset:cloudflare-module:_headers", async () => {
   const ctx = await setupTest("cloudflare-module", {
     config: {
       routeRules: {
-        "/cf/": {
+        "/cf": {
           headers: {
             "x-cf-test-root": "test", // Should only appear on root level.
           },
@@ -223,6 +223,7 @@ describe.skipIf(skip)("nitro:preset:cloudflare-module:_headers", async () => {
         "/cf/_header/**": {
           headers: {
             "x-cf-test": "0",
+            "x-cf-inherit": "0", // Only output once in file, but should appear on all resolved values.
           },
         },
         "/cf/_header/0": {
@@ -302,6 +303,7 @@ describe.skipIf(skip)("nitro:preset:cloudflare-module:_headers", async () => {
         x-cf-test-root: test
       /cf/_header/*
         x-cf-test: 0
+        x-cf-inherit: 0
       /cf/_header/1/*
         ! x-cf-test
         x-cf-test: 1
@@ -325,6 +327,96 @@ describe.skipIf(skip)("nitro:preset:cloudflare-module:_headers", async () => {
       /single-headers/*
         x-single: single"
     `);
+  });
+
+  it('resolved header values', async () => {
+    const pathHeaders: [string, Record<string, string|null>][]  = [
+      [
+        "cf/_header/v",
+        {
+          "x-cf-test-root": null,
+          "x-cf-test": "0",
+          "x-cf-inherit": "0",
+        }
+      ], [
+        "cf/_header/1/v",
+        {
+          "x-cf-test": "1",
+          "x-cf-inherit": "0",
+        }
+      ], [
+        "cf/_header/1/2/v",
+        {
+          "x-cf-test": "2",
+          "x-cf-inherit": "0",
+        }
+      ], [
+        "cf/_header/1/2/1",
+        {
+          "x-cf-test": "1",
+          "x-cf-inherit": "0",
+        }
+      ], [
+        "cf/_header/a",
+        {
+          "x-cf-test": "a",
+          "x-cf-inherit": "0",
+        }
+      ], [
+        "cf/_header/with-parameter/v",
+        {
+          "x-cf-param": "1",
+          "x-cf-inherit": "0",
+        }
+      ], [
+        "cf/_header/with-parameter/p/a",
+        {
+          "x-cf-param": "2",
+          "x-cf-inherit": "0",
+        }
+      ], [
+        "cf/_header/with-parameter/p/b",
+        {
+          "x-cf-param": null, // Values on parameterized paths aren't inherited.
+          "x-cf-inherit": "0",
+        }
+      ],
+    ];
+    for( const [path, _] of pathHeaders) {
+      await fsp.cp(
+        resolve(ctx.outDir + "/public", "build/test.txt"),
+        resolve(ctx.outDir + "/public", path)
+      );
+    }
+
+    const mf = new Miniflare({
+      modules: true,
+      compatibilityDate: "2025-04-01",
+      scriptPath: resolve(ctx.outDir, "server/index.mjs"),
+      modulesRules: [{ type: "CompiledWasm", include: ["**/*.wasm"] }],
+      compatibilityFlags: ["nodejs_compat", "no_nodejs_compat_v2"],
+      bindings: { ...ctx.env },
+      assets: {
+        directory: resolve(ctx.outDir, "public"),
+        binding: "ASSETS",
+        routerConfig: { has_user_worker: true },
+        assetConfig: { html_handling: "auto-trailing-slash", not_found_handling: "none" },
+      },
+    });
+
+    try {
+      for( const [path, headers] of pathHeaders) {
+        const found = await mf.dispatchFetch("http://localhost/" + path);
+        expect(found.status, path).toBe(200);
+
+        for(const headerName in headers) {
+          expect(found.headers.get(headerName)).toBe(headers[headerName]);
+        }
+      }
+    } finally {
+      await mf.dispose();
+    }
+
   });
 });
 
