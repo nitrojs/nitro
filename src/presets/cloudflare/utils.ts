@@ -142,10 +142,11 @@ function getRouteRulesHeaders(nitro: Nitro): string[] {
 
       currentNode = currentNode.children[part];
     }
+    const loweredHeaders = Object.fromEntries(Object.entries(routeRules.headers).map(([header, value]) => [header.toLowerCase(), value])) || undefined;
     if (pathParts.at(-1) === "*") {
-      currentNode.splatHeaders = routeRules.headers || undefined;
+      currentNode.splatHeaders = loweredHeaders;
     } else {
-      currentNode.headers = routeRules.headers || undefined;
+      currentNode.headers = loweredHeaders;
     }
   }
 
@@ -164,12 +165,11 @@ function processHeaderValues(
   return Object.entries(headers)
     .filter(
       ([header, value]) =>
-        !inheritedHeaders[header.toLowerCase()] ||
-        inheritedHeaders[header.toLowerCase()] !== value ||
+        !inheritedHeaders[header] ||
+        inheritedHeaders[header] !== value ||
         value.includes(':splat')
     )
     .map(([header, value]) => {
-      header = header.toLowerCase();
       const values = [`  ${header}: ${value}`];
       if (inheritedHeaders[header]) {
         values.unshift(`  ! ${header}`);
@@ -203,15 +203,9 @@ function processHeaderTree(
     if (headers.length > 0) {
       contents.push(joinURL(baseURL, tree.path, "/*"), ...headers);
 
-      // Merge values that apply to children, normalized to lowercase header names.
       inheritableHeaders[tree.path] = {
         ...inheritableHeaders[closestSplat],
-        ...Object.fromEntries(
-          Object.entries(tree.splatHeaders).map(([header, value]) => [
-            header.toLowerCase(),
-            value,
-          ])
-        ),
+        ...tree.splatHeaders,
       };
     }
   }
