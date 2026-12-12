@@ -1,5 +1,5 @@
 import type { Nitro } from "nitro/types";
-import type { WranglerConfig, CloudflarePagesRoutes } from "./types.ts";
+import type { WranglerConfig, CloudflarePagesRoutes, CloudflareHeaderTreeNode } from "./types.ts";
 import { existsSync } from "node:fs";
 import { readFile, rename } from "node:fs/promises";
 import { relative, dirname, extname } from "node:path";
@@ -110,6 +110,128 @@ function comparePaths(a: string, b: string) {
 }
 
 /**
+ * Route rules header values as an array of lines for the _headers file.
+ */
+function getRouteRulesHeaders(nitro: Nitro): string[] {
+  const tree: CloudflareHeaderTreeNode = {
+    path: "/",
+    splatHeaders: undefined,
+    headers: undefined,
+    children: {},
+  };
+
+  for (const [path, routeRules] of Object.entries(nitro.options.routeRules).filter(
+    ([path, routeRules]) => hasHeaders(routeRules) && !skipUnsupportedRoute(nitro, { route: path, file: "_headers" })
+  )) {
+    const pathParts = path == "/" ? [] : routeToSplat(path).slice(1).split("/");
+    let currentNode = tree;
+    for (let i = 0; i < pathParts.length; i++) {
+      const part = pathParts[i];
+
+      // Don't create a node for trailing splat.
+      if (i == pathParts.length-1 && part == "*") break;
+
+      if (currentNode.children[part] == undefined) {
+        currentNode.children[part] = {
+          path: joinURL(currentNode.path, part),
+          splatHeaders: undefined,
+          headers: undefined,
+          children: {},
+        };
+      }
+
+      currentNode = currentNode.children[part];
+    }
+    if (pathParts.at(-1) === "*") {
+      currentNode.splatHeaders = routeRules.headers || undefined;
+    } else {
+      currentNode.headers = routeRules.headers || undefined;
+    }
+  }
+
+  return processHeaderTree(tree, nitro.options.baseURL);
+}
+/**
+ * Filter and format header rules for a path.
+ *
+ * Skip any values that match what's inherited from an ancestor splat definition, and
+ * first detach the parent value where they differ so they aren't concatenated.
+ */
+function processHeaderValues(
+  headers: Record<string, string>,
+  inheritedHeaders: Record<string, string> = {}
+): string[] {
+  return Object.entries(headers)
+    .filter(
+      ([header, value]) =>
+        !inheritedHeaders[header.toLowerCase()] ||
+        inheritedHeaders[header.toLowerCase()] !== value
+    )
+    .map(([header, value]) => {
+      header = header.toLowerCase();
+      const values = [`  ${header}: ${value}`];
+      if (inheritedHeaders[header]) {
+        values.unshift(`  ! ${header}`);
+      }
+      return values;
+    })
+    .reduce((prev, cur) => {
+      prev.push(...cur);
+      return prev
+    }, []);
+}
+
+/**
+ * Recursively process a tree of header rules into an array of _headers file output lines.
+ */
+function processHeaderTree(
+  tree: CloudflareHeaderTreeNode,
+  baseURL: string,
+  inheritableHeaders: Record<string, Record<string, string>> = { "/": {} }
+): string[] {
+  const contents: string[] = [];
+
+  let closestSplat = tree.path;
+  do {
+    closestSplat = closestSplat.split("/").slice(0, -1).join("/") || "/";
+  } while (closestSplat !== "/" && !inheritableHeaders[closestSplat]);
+
+  if (tree.splatHeaders) {
+    const headers = processHeaderValues(tree.splatHeaders, inheritableHeaders[closestSplat]);
+
+    if (headers.length > 0) {
+      contents.push(joinURL(baseURL, tree.path, "/*"), ...headers);
+
+      // Merge values that apply to children, normalized to lowercase header names.
+      inheritableHeaders[tree.path] = {
+        ...inheritableHeaders[closestSplat],
+        ...Object.fromEntries(
+          Object.entries(tree.splatHeaders).map(([header, value]) => [
+            header.toLowerCase(),
+            value,
+          ])
+        ),
+      };
+    }
+  }
+
+  if (tree.headers) {
+    const headers = processHeaderValues(tree.headers, inheritableHeaders[closestSplat]);
+    if (headers.length > 0) {
+      contents.push(joinURL(baseURL, tree.path), ...headers);
+    }
+  }
+
+  for (const [_, child] of Object.entries(tree.children).sort(([aPath], [bPath]) =>
+    aPath.localeCompare(bPath)
+  )) {
+    contents.push(...processHeaderTree(child, baseURL, inheritableHeaders));
+  }
+
+  return contents;
+}
+
+/**
  * Write `_headers` to `public` (the public dir), `output` (the output dir) or `assets`: the root of
  * the static assets directory, where Cloudflare reads it on Workers. With a baseURL, the user's own
  * `_headers` is copied under it in the public dir, so it is moved from there.
@@ -125,22 +247,8 @@ export async function writeCFHeaders(nitro: Nitro, outdir: "public" | "output" |
   );
   const userHeadersPath =
     outdir === "assets" ? join(nitro.options.output.publicDir, "_headers") : headersPath;
-  const contents = [];
 
-  for (const path of sortRoutes(Object.keys(nitro.options.routeRules))) {
-    const routeRules = nitro.options.routeRules[path];
-    if (!hasHeaders(routeRules) || skipUnsupportedRoute(nitro, { route: path, file: "_headers" })) {
-      continue;
-    }
-    const headers = [
-      joinURL(nitro.options.baseURL, routeToSplat(path)),
-      ...Object.entries({ ...routeRules.headers }).map(
-        ([header, value]) => `  ${header}: ${value}`
-      ),
-    ].join("\n");
-
-    contents.push(headers);
-  }
+  const contents = getRouteRulesHeaders(nitro);
 
   const headersFile = existsSync(userHeadersPath)
     ? await readFile(userHeadersPath, "utf8")

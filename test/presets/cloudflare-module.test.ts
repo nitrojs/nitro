@@ -211,6 +211,215 @@ describe.skipIf(skip)("nitro:preset:cloudflare-module", async () => {
   });
 });
 
+describe.skipIf(skip)("nitro:preset:cloudflare-module:_headers", async () => {
+  const ctx = await setupTest("cloudflare-module", {
+    config: {
+      routeRules: {
+        "/cf": {
+          headers: {
+            "x-cf-test-root": "test", // Should only appear on root level.
+          },
+        },
+        "/cf/_header/**": {
+          headers: {
+            "x-cf-test": "0",
+            "x-cf-inherit": "0", // Only output once in file, but should appear on all resolved values.
+          },
+        },
+        "/cf/_header/0": {
+          headers: {
+            "x-cf-test": "0", // Omitted because it matches parent
+          },
+        },
+        "/cf/_header/a": {
+          headers: {
+            "x-cf-test": "a", // Static path overrides parent
+          },
+        },
+        "/cf/_header/B": {
+          headers: {
+            "X-CF-Test": "0", // Omitted because of case-insensitive match to parent
+          },
+        },
+        "/cf/_header/1/**": {
+          headers: {
+            "x-cf-test": "1", // Wildcard path overrides parent
+          },
+        },
+        "/cf/_header/1/2/**": {
+          headers: {
+            "x-cf-test": "2", // Intermediary value for testing nested value
+          },
+        },
+        "/cf/_header/1/2/1": {
+          headers: {
+            "x-cf-test": "1", // Matches up two levels, but needs override from immediate parent
+          },
+        },
+        "/cf/_header/1/2/2": {
+          headers: {
+            "x-cf-test": "2", // Matches parent, should be omitted
+          },
+        },
+        "/cf/_header/2/2/0": {
+          headers: {
+            "x-cf-test": "0", // Matches top level with no intermediary - should be omitted.
+          },
+        },
+        "/cf/_header/with-parameter/:param": {
+          headers: {
+            "x-cf-param": "1",
+          }
+        },
+        "/cf/_header/with-parameter/:param/a": {
+          headers: {
+            "x-cf-param": "2",
+          }
+        },
+        "/cf/_header/undefined": {},
+        "/cf/_header/empty": {
+          headers: {},
+        },
+        "/cf/_header/middle/**/splat": { // Unsupported, will be skipped in output.
+          headers: {
+            "x-cf-middle-splat": "1",
+          }
+        },
+      },
+    },
+  });
+
+  it("should generate a _headers file", async () => {
+    const config = await fsp.readFile(
+      resolve(ctx.outDir + "/public", "_headers"),
+      "utf8"
+    );
+    expect(config).toMatchInlineSnapshot(`
+      "/*
+        x-test: test
+      /build/*
+        cache-control: public, max-age=3600, immutable
+      /cf
+        x-cf-test-root: test
+      /cf/_header/*
+        x-cf-test: 0
+        x-cf-inherit: 0
+      /cf/_header/1/*
+        ! x-cf-test
+        x-cf-test: 1
+      /cf/_header/1/2/*
+        ! x-cf-test
+        x-cf-test: 2
+      /cf/_header/1/2/1
+        ! x-cf-test
+        x-cf-test: 1
+      /cf/_header/a
+        ! x-cf-test
+        x-cf-test: a
+      /cf/_header/with-parameter/:param
+        x-cf-param: 1
+      /cf/_header/with-parameter/:param/a
+        x-cf-param: 2
+      /rules/cors
+        access-control-allow-methods: GET
+      /rules/headers
+        cache-control: s-maxage=60
+      /single-headers/*
+        x-single: single"
+    `);
+  });
+
+  it('resolved header values', async () => {
+    const pathHeaders: [string, Record<string, string|null>][]  = [
+      [
+        "cf/_header/v",
+        {
+          "x-cf-test-root": null,
+          "x-cf-test": "0",
+          "x-cf-inherit": "0",
+        }
+      ], [
+        "cf/_header/1/v",
+        {
+          "x-cf-test": "1",
+          "x-cf-inherit": "0",
+        }
+      ], [
+        "cf/_header/1/2/v",
+        {
+          "x-cf-test": "2",
+          "x-cf-inherit": "0",
+        }
+      ], [
+        "cf/_header/1/2/1",
+        {
+          "x-cf-test": "1",
+          "x-cf-inherit": "0",
+        }
+      ], [
+        "cf/_header/a",
+        {
+          "x-cf-test": "a",
+          "x-cf-inherit": "0",
+        }
+      ], [
+        "cf/_header/with-parameter/v",
+        {
+          "x-cf-param": "1",
+          "x-cf-inherit": "0",
+        }
+      ], [
+        "cf/_header/with-parameter/p/a",
+        {
+          "x-cf-param": "2",
+          "x-cf-inherit": "0",
+        }
+      ], [
+        "cf/_header/with-parameter/p/b",
+        {
+          "x-cf-param": null, // Values on parameterized paths aren't inherited.
+          "x-cf-inherit": "0",
+        }
+      ],
+    ];
+    for( const [path, _] of pathHeaders) {
+      await fsp.cp(
+        resolve(ctx.outDir + "/public", "build/test.txt"),
+        resolve(ctx.outDir + "/public", path)
+      );
+    }
+
+    const mf = new Miniflare({
+      modules: true,
+      compatibilityDate: "2025-04-01",
+      scriptPath: resolve(ctx.outDir, "server/index.mjs"),
+      modulesRules: [{ type: "CompiledWasm", include: ["**/*.wasm"] }],
+      compatibilityFlags: ["nodejs_compat", "no_nodejs_compat_v2"],
+      bindings: { ...ctx.env },
+      assets: {
+        directory: resolve(ctx.outDir, "public"),
+        binding: "ASSETS",
+        routerConfig: { has_user_worker: true },
+        assetConfig: { html_handling: "auto-trailing-slash", not_found_handling: "none" },
+      },
+    });
+
+    try {
+      for( const [path, headers] of pathHeaders) {
+        const found = await mf.dispatchFetch("http://localhost/" + path);
+        expect(found.status, path).toBe(200);
+
+        for(const headerName in headers) {
+          expect(found.headers.get(headerName)).toBe(headers[headerName]);
+        }
+      }
+    } finally {
+      await mf.dispose();
+    }
+
+  });
+});
+
 async function connectWebSocket(url: URL) {
   const ws = new WebSocket(url);
   const messages: string[] = [];
