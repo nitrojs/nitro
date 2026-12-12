@@ -165,7 +165,8 @@ function processHeaderValues(
     .filter(
       ([header, value]) =>
         !inheritedHeaders[header.toLowerCase()] ||
-        inheritedHeaders[header.toLowerCase()] !== value
+        inheritedHeaders[header.toLowerCase()] !== value ||
+        value.includes(':splat')
     )
     .map(([header, value]) => {
       header = header.toLowerCase();
