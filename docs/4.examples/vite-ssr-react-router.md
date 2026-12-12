@@ -33,7 +33,7 @@ icon: i-logos-react
   "devDependencies": {
     "@react-router/dev": "^8.5.4",
     "@tailwindcss/vite": "^4.3.5",
-    "@types/node": "^26.6.11",
+    "@types/node": "^26.6.12",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "nitro": "latest",
