@@ -117,7 +117,7 @@ function getRouteRulesHeaders(nitro: Nitro): string[] {
     path: "/",
     splatHeaders: undefined,
     headers: undefined,
-    children: {},
+    children: new Map(),
   };
 
   for (const [path, routeRules] of Object.entries(nitro.options.routeRules)) {
@@ -131,16 +131,16 @@ function getRouteRulesHeaders(nitro: Nitro): string[] {
       // Don't create a node for trailing splat.
       if (i == pathParts.length-1 && part == "*") break;
 
-      if (currentNode.children[part] == undefined) {
-        currentNode.children[part] = {
+      if (!currentNode.children.has(part)) {
+        currentNode.children.set(part, {
           path: joinURL(currentNode.path, part),
           splatHeaders: undefined,
           headers: undefined,
-          children: {},
-        };
+          children: new Map(),
+        });
       }
 
-      currentNode = currentNode.children[part];
+      currentNode = currentNode.children.get(part);
     }
 
     const loweredHeaders = Object.fromEntries(Object.entries(routeRules.headers).map(([header, value]) => [header.toLowerCase(), value]));
@@ -239,7 +239,7 @@ function processHeaderTree(
     }
   }
 
-  for (const [_, child] of Object.entries(tree.children).sort(([aPath], [bPath]) =>
+  for (const [_, child] of tree.children.entries().toArray().sort(([aPath], [bPath]) =>
     aPath.localeCompare(bPath)
   )) {
     contents.push(...processHeaderTree(child, baseURL, inheritableHeaders));

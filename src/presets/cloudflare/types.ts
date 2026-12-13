@@ -91,7 +91,7 @@ export type CloudflareHeaderTreeNode = {
   path: string;
   splatHeaders: Record<string, string> | undefined;
   headers: Record<string, string> | undefined;
-  children: Record<string, CloudflareHeaderTreeNode>;
+  children: Map<string, CloudflareHeaderTreeNode>;
 };
 
 declare module "nitro/types" {
