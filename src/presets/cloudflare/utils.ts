@@ -205,13 +205,13 @@ function inheritedPathMatches(inheritedPath: string, path: string, checkLength: 
 function processHeaderTree(
   tree: CloudflareHeaderTreeNode,
   baseURL: string,
-  inheritableHeaders: Record<string, Record<string, string>> = {}
+  inheritableHeaders: Map<string, Record<string, string>> = new Map()
 ): string[] {
   const contents: string[] = [];
 
   if (tree.headers) {
     let inheritedHeaders = {};
-    for (const [iPath, iHeaders] of Object.entries(inheritableHeaders)) {
+    for (const [iPath, iHeaders] of inheritableHeaders.entries()) {
       if (inheritedPathMatches(iPath, tree.path, false)) {
         inheritedHeaders = {
           ...inheritedHeaders,
@@ -227,7 +227,7 @@ function processHeaderTree(
 
   if (tree.splatHeaders) {
     let inheritedSplatHeaders = {};
-    for (const [iPath, iHeaders] of Object.entries(inheritableHeaders)) {
+    for (const [iPath, iHeaders] of inheritableHeaders.entries()) {
       if (inheritedPathMatches(iPath, tree.path, true)) {
         inheritedSplatHeaders = {
           ...inheritedSplatHeaders,
@@ -235,10 +235,10 @@ function processHeaderTree(
         };
       }
     }
-    inheritableHeaders[tree.path] = {
+    inheritableHeaders.set(tree.path, {
       ...inheritedSplatHeaders,
       ...tree.splatHeaders,
-    };
+    });
     const splatHeaderValues = processHeaderValues(tree.splatHeaders, inheritedSplatHeaders);
     if (splatHeaderValues.length > 0) {
       contents.push(joinURL(baseURL, tree.path, "/*"), ...splatHeaderValues);
