@@ -134,7 +134,7 @@ function getRouteRulesHeaders(nitro: Nitro): string[] {
       let nextNode = currentNode.children.get(part);
       if (!nextNode) {
         nextNode = {
-          path: part == "" ? currentNode.path + "/" : joinURL(currentNode.path, part),
+          path: pathParts.slice(0, i + 1).join("/"),
           splatHeaders: undefined,
           headers: undefined,
           children: new Map(),

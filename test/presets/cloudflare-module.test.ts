@@ -316,6 +316,11 @@ describe.skipIf(skip)("nitro:preset:cloudflare-module:_headers", async () => {
             "x-trailing-slash": "1",
           },
         },
+        "/cf/_header/empty//segment": {
+          headers: {
+            "x-empty-segment": "1",
+          }
+        },
         "/cf/_header/undefined": {},
         "/cf/_header/empty": {
           headers: {},
@@ -357,6 +362,8 @@ describe.skipIf(skip)("nitro:preset:cloudflare-module:_headers", async () => {
       /cf/_header/a
         ! x-cf-test
         x-cf-test: a
+      /cf/_header/empty//segment
+        x-empty-segment: 1
       /cf/_header/splat-param-overlap/:param/*
         ! x-cf-test
         x-cf-test: 1
