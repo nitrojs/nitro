@@ -306,6 +306,11 @@ describe.skipIf(skip)("nitro:preset:cloudflare-module:_headers", async () => {
             "x-cf-test": "0", // Needs to be detached from param value so can reset to match splat.
           }
         },
+        "/cf/_header/splat-param-overlap/zbqpol": {
+          headers: {
+            "x-cf-test": "1",
+          }
+        },
         "/cf/_header/undefined": {},
         "/cf/_header/empty": {
           headers: {},
@@ -353,6 +358,9 @@ describe.skipIf(skip)("nitro:preset:cloudflare-module:_headers", async () => {
       /cf/_header/splat-param-overlap/cjhvmp/*
         ! x-cf-test
         x-cf-test: 0
+      /cf/_header/splat-param-overlap/zbqpol
+        ! x-cf-test
+        x-cf-test: 1
       /cf/_header/with-parameter/:param
         x-cf-param-static: 1
         x-cf-param-dynamic: :param
@@ -461,6 +469,11 @@ describe.skipIf(skip)("nitro:preset:cloudflare-module:_headers", async () => {
         "cf/_header/splat-param-overlap/cjhvmp/skxghp", // Matches cf/_header/splat-param-overlap/cjhvmp/**
         {
           "x-cf-test": "0",
+        }
+      ], [
+        "cf/_header/splat-param-overlap/zbqpol",
+        {
+          "x-cf-test": "1",
         }
       ],
     ];

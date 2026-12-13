@@ -183,7 +183,7 @@ function processHeaderValues(
     }, []);
 }
 
-function inheritedPathMatches(inheritedPath: string, path: string) {
+function inheritedPathMatches(inheritedPath: string, path: string, strictLength: true) {
   const inheritedPathParts = (inheritedPath == '/') ? [] : inheritedPath.split('/');
   const pathParts = path.split('/');
   for (let i = 0; i < pathParts.length; i++) {
@@ -191,7 +191,7 @@ function inheritedPathMatches(inheritedPath: string, path: string) {
     if (inheritedPathParts[i].startsWith(':')) continue;
     if (inheritedPathParts[i] != pathParts[i]) return false;
   }
-  return inheritedPathParts.length == pathParts.length;
+  return strictLength && inheritedPathParts.length == pathParts.length;
 }
 /**
  * Recursively process a tree of header rules into an array of _headers file output lines.
@@ -203,31 +203,39 @@ function processHeaderTree(
 ): string[] {
   const contents: string[] = [];
 
-  let inheritedHeaders = {};
-  for (const [iPath, iHeaders] of Object.entries(inheritableHeaders)) {
-    if (inheritedPathMatches(iPath, tree.path)) {
-      inheritedHeaders = {
-        ...inheritedHeaders,
-        ...iHeaders
-      };
+  if (tree.headers) {
+    let inheritedHeaders = {};
+    for (const [iPath, iHeaders] of Object.entries(inheritableHeaders)) {
+      if (inheritedPathMatches(iPath, tree.path, false)) {
+        inheritedHeaders = {
+          ...inheritedHeaders,
+          ...iHeaders
+        };
+      }
+    }
+    const headerValues = processHeaderValues(tree.headers, inheritedHeaders);
+    if (headerValues.length > 0) {
+      contents.push(joinURL(baseURL, tree.path), ...headerValues);
     }
   }
 
   if (tree.splatHeaders) {
+    let inheritedSplatHeaders = {};
+    for (const [iPath, iHeaders] of Object.entries(inheritableHeaders)) {
+      if (inheritedPathMatches(iPath, tree.path, true)) {
+        inheritedSplatHeaders = {
+          ...inheritedSplatHeaders,
+          ...iHeaders
+        };
+      }
+    }
     inheritableHeaders[tree.path] = {
-      ...inheritedHeaders,
+      ...inheritedSplatHeaders,
       ...tree.splatHeaders,
     };
-    const splatHeaderValues = processHeaderValues(tree.splatHeaders, inheritedHeaders);
+    const splatHeaderValues = processHeaderValues(tree.splatHeaders, inheritedSplatHeaders);
     if (splatHeaderValues.length > 0) {
       contents.push(joinURL(baseURL, tree.path, "/*"), ...splatHeaderValues);
-    }
-  }
-
-  if (tree.headers) {
-    const headerValues = processHeaderValues(tree.headers, inheritedHeaders);
-    if (headerValues.length > 0) {
-      contents.push(joinURL(baseURL, tree.path), ...headerValues);
     }
   }
 
