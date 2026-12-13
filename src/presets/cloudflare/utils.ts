@@ -244,7 +244,7 @@ function processHeaderTree(
     }
   }
 
-  for (const [_, child] of tree.children.entries().toArray().sort(([aPath], [bPath]) =>
+  for (const [_, child] of Array.from(tree.children.entries()).sort(([aPath], [bPath]) =>
     aPath.localeCompare(bPath)
   )) {
     contents.push(...processHeaderTree(child, baseURL, inheritableHeaders));
