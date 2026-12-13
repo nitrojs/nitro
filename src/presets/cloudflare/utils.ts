@@ -131,16 +131,18 @@ function getRouteRulesHeaders(nitro: Nitro): string[] {
       // Don't create a node for trailing splat.
       if (i == pathParts.length-1 && part == "*") break;
 
-      if (!currentNode.children.has(part)) {
-        currentNode.children.set(part, {
+      let nextNode = currentNode.children.get(part);
+      if (!nextNode) {
+        nextNode = {
           path: part == "" ? currentNode.path + "/" : joinURL(currentNode.path, part),
           splatHeaders: undefined,
           headers: undefined,
           children: new Map(),
-        });
+        };
+        currentNode.children.set(part, nextNode);
       }
 
-      currentNode = currentNode.children.get(part);
+      currentNode = nextNode;
     }
 
     const loweredHeaders = Object.fromEntries(Object.entries(routeRules.headers).map(([header, value]) => [header.toLowerCase(), value]));
