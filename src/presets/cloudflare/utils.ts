@@ -121,7 +121,8 @@ function getRouteRulesHeaders(nitro: Nitro): string[] {
   };
 
   for (const [path, routeRules] of Object.entries(nitro.options.routeRules)) {
-    if (!hasHeaders(routeRules) || skipUnsupportedRoute(nitro, { route: path, file: "_headers" })) continue;
+    if (!hasHeaders(routeRules) || skipUnsupportedRoute(nitro, { route: path, file: "_headers" }))
+      continue;
 
     const pathParts = path == "/" ? [] : routeToSplat(path).slice(1).split("/");
     let currentNode = tree;
@@ -129,7 +130,7 @@ function getRouteRulesHeaders(nitro: Nitro): string[] {
       const part = pathParts[i];
 
       // Don't create a node for trailing splat.
-      if (i == pathParts.length-1 && part == "*") break;
+      if (i == pathParts.length - 1 && part == "*") break;
 
       let nextNode = currentNode.children.get(part);
       if (!nextNode) {
@@ -146,8 +147,10 @@ function getRouteRulesHeaders(nitro: Nitro): string[] {
     }
 
     const loweredHeaders = Object.fromEntries(
-        Object.entries(routeRules.headers || {})
-        .map(([header, value]) => [header.toLowerCase(), value])
+      Object.entries(routeRules.headers || {}).map(([header, value]) => [
+        header.toLowerCase(),
+        value,
+      ])
     );
     if (pathParts.at(-1) === "*") {
       currentNode.splatHeaders = loweredHeaders;
@@ -171,9 +174,7 @@ function processHeaderValues(
   return Object.entries(headers)
     .filter(
       ([header, value]) =>
-        !inheritedHeaders[header] ||
-        inheritedHeaders[header] !== value ||
-        value.includes(':splat')
+        !inheritedHeaders[header] || inheritedHeaders[header] !== value || value.includes(":splat")
     )
     .map(([header, value]) => {
       const values = [`  ${header}: ${value}`];
@@ -184,16 +185,16 @@ function processHeaderValues(
     })
     .reduce((prev, cur) => {
       prev.push(...cur);
-      return prev
+      return prev;
     }, []);
 }
 
 function inheritedPathMatches(inheritedPath: string, path: string, checkLength: boolean = false) {
-  const inheritedPathParts = (inheritedPath == '/') ? [] : inheritedPath.split('/');
-  const pathParts = path.split('/');
+  const inheritedPathParts = inheritedPath == "/" ? [] : inheritedPath.split("/");
+  const pathParts = path.split("/");
   for (let i = 0; i < pathParts.length; i++) {
     if (inheritedPathParts[i] == undefined) return true;
-    if (inheritedPathParts[i].startsWith(':')) continue;
+    if (inheritedPathParts[i].startsWith(":")) continue;
     if (inheritedPathParts[i] != pathParts[i]) return false;
   }
   return checkLength && inheritedPathParts.length == pathParts.length;
@@ -214,7 +215,7 @@ function processHeaderTree(
       if (inheritedPathMatches(iPath, tree.path, false)) {
         inheritedHeaders = {
           ...inheritedHeaders,
-          ...iHeaders
+          ...iHeaders,
         };
       }
     }
@@ -230,7 +231,7 @@ function processHeaderTree(
       if (inheritedPathMatches(iPath, tree.path, true)) {
         inheritedSplatHeaders = {
           ...inheritedSplatHeaders,
-          ...iHeaders
+          ...iHeaders,
         };
       }
     }

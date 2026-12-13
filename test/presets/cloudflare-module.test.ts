@@ -272,44 +272,44 @@ describe.skipIf(skip)("nitro:preset:cloudflare-module:_headers", async () => {
           headers: {
             "x-cf-param-static": "1",
             "x-cf-param-dynamic": ":param",
-          }
+          },
         },
         "/cf/_header/with-parameter/:param/a": {
           headers: {
             "x-cf-param-static": "2",
             "x-cf-param-dynamic": ":param",
-          }
+          },
         },
         "/cf/_header/with-splat-value/**": {
           headers: {
             // Matches inherited value, but needs to be detached first so splat resolves to correct portion of path.
             "x-cf-splat": ":splat",
-          }
+          },
         },
         "/cf/_header/with-splat-value/with-param/:param/**": {
           headers: {
             "x-cf-splat": ":splat",
-          }
+          },
         },
         "/cf/_header/splat-param-overlap/**": {
           headers: {
             "x-cf-test": "0",
-          }
+          },
         },
         "/cf/_header/splat-param-overlap/:param/**": {
           headers: {
             "x-cf-test": "1",
-          }
+          },
         },
         "/cf/_header/splat-param-overlap/cjhvmp/**": {
           headers: {
             "x-cf-test": "0", // Needs to be detached from param value so can reset to match splat.
-          }
+          },
         },
         "/cf/_header/splat-param-overlap/zbqpol": {
           headers: {
             "x-cf-test": "1",
-          }
+          },
         },
         "/cf/_header/trailing-slash/": {
           headers: {
@@ -319,26 +319,24 @@ describe.skipIf(skip)("nitro:preset:cloudflare-module:_headers", async () => {
         "/cf/_header/empty//segment": {
           headers: {
             "x-empty-segment": "1",
-          }
+          },
         },
         "/cf/_header/undefined": {},
         "/cf/_header/empty": {
           headers: {},
         },
-        "/cf/_header/middle/**/splat": { // Unsupported, will be skipped in output.
+        // Unsupported, will be skipped in output.
+        "/cf/_header/middle/**/splat": {
           headers: {
             "x-cf-middle-splat": "1",
-          }
+          },
         },
       },
     },
   });
 
   it("should generate a _headers file", async () => {
-    const config = await fsp.readFile(
-      resolve(ctx.outDir + "/public", "_headers"),
-      "utf8"
-    );
+    const config = await fsp.readFile(resolve(ctx.outDir + "/public", "_headers"), "utf8");
     expect(config).toMatchInlineSnapshot(`
       "/*
         x-test: test
@@ -396,8 +394,8 @@ describe.skipIf(skip)("nitro:preset:cloudflare-module:_headers", async () => {
     `);
   });
 
-  it('resolved header values', async () => {
-    const pathHeaders: [string, Record<string, string|null>][]  = [
+  it("resolved header values", async () => {
+    const pathHeaders: [string, Record<string, string | null>][] = [
       [
         "cf/_header/vlskqb",
         {
@@ -405,101 +403,116 @@ describe.skipIf(skip)("nitro:preset:cloudflare-module:_headers", async () => {
           "x-cf-test": "0",
           "x-cf-inherit": "0",
           "x-cf-splat": "vlskqb",
-        }
-      ], [
+        },
+      ],
+      [
         "cf/_header/1/jvebrm",
         {
           "x-cf-test": "1",
           "x-cf-inherit": "0",
-        }
-      ], [
+        },
+      ],
+      [
         "cf/_header/1/2/nvgkos",
         {
           "x-cf-test": "2",
           "x-cf-inherit": "0",
-        }
-      ], [
+        },
+      ],
+      [
         "cf/_header/1/2/1",
         {
           "x-cf-test": "1",
           "x-cf-inherit": "0",
-        }
-      ], [
+        },
+      ],
+      [
         "cf/_header/a",
         {
           "x-cf-test": "a",
           "x-cf-inherit": "0",
-        }
-      ], [
+        },
+      ],
+      [
         "cf/_header/with-parameter/dfshim",
         {
           "x-cf-param-static": "1",
           "x-cf-param-dynamic": "dfshim",
           "x-cf-inherit": "0",
-        }
-      ], [
+        },
+      ],
+      [
         "cf/_header/with-parameter/youukx/a",
         {
           "x-cf-param-static": "2",
           "x-cf-param-dynamic": "youukx",
           "x-cf-inherit": "0",
-        }
-      ], [
+        },
+      ],
+      [
         "cf/_header/with-parameter/jxkhby/b",
         {
           "x-cf-param": null, // Values on parameterized paths aren't inherited.
           "x-cf-param-dynamic": null,
           "x-cf-inherit": "0",
-        }
-      ], [
+        },
+      ],
+      [
         "cf/_header/with-splat-value/jyvxxl",
         {
           "x-cf-inherit": "0",
           "x-cf-splat": "jyvxxl",
-        }
-      ], [
+        },
+      ],
+      [
         "cf/_header/with-splat-value/with-param/ctpwgf/zaljqf",
         {
           "x-cf-inherit": "0",
           "x-cf-splat": "zaljqf",
-        }
-      ], [
+        },
+      ],
+      [
         "cf/_header/without-splat-value/oqxfdn",
         {
           "x-cf-inherit": "0",
           "x-cf-splat": "without-splat-value/oqxfdn",
-        }
-      ], [
+        },
+      ],
+      [
         "cf/_header/splat-param-overlap/oaugnq", // Matches cf/_header/splat-param-overlap/**
         {
           "x-cf-test": "0",
-        }
-      ], [
+        },
+      ],
+      [
         "cf/_header/splat-param-overlap/brsvhe/ngjmkh", // Matches cf/_header/splat-param-overlap/:param/**
         {
           "x-cf-test": "1",
-        }
-      ], [
+        },
+      ],
+      [
         "cf/_header/splat-param-overlap/cjhvmp/skxghp", // Matches cf/_header/splat-param-overlap/cjhvmp/**
         {
           "x-cf-test": "0",
-        }
-      ], [
+        },
+      ],
+      [
         "cf/_header/splat-param-overlap/zbqpol",
         {
           "x-cf-test": "1",
-        }
-      ], [
+        },
+      ],
+      [
         "cf/_header/trailing-slash/",
         {
           "x-trailing-slash": "1",
-        }
+        },
       ],
     ];
-    for( const [path, _] of pathHeaders) {
+    for (const [path, _] of pathHeaders) {
       await fsp.cp(
         resolve(ctx.outDir + "/public", "build/test.txt"),
-        resolve(ctx.outDir + "/public", path + (path.endsWith("/") ? "/index.html" :  ""))
+        resolve(ctx.outDir + "/public", path + (path.endsWith("/") ? "/index.html" : ""))
       );
     }
 
@@ -519,21 +532,17 @@ describe.skipIf(skip)("nitro:preset:cloudflare-module:_headers", async () => {
     });
 
     try {
-      for( const [path, headers] of pathHeaders) {
+      for (const [path, headers] of pathHeaders) {
         const found = await mf.dispatchFetch("http://localhost/" + path);
         expect(found.status, path).toBe(200);
 
-        for(const headerName in headers) {
-          expect(
-            found.headers.get(headerName),
-            `${path}: ${headerName}`
-          ).toBe(headers[headerName]);
+        for (const headerName in headers) {
+          expect(found.headers.get(headerName), `${path}: ${headerName}`).toBe(headers[headerName]);
         }
       }
     } finally {
       await mf.dispose();
     }
-
   });
 });
 
