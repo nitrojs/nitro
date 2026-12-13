@@ -114,7 +114,7 @@ function comparePaths(a: string, b: string) {
  */
 function getRouteRulesHeaders(nitro: Nitro): string[] {
   const tree: CloudflareHeaderTreeNode = {
-    path: "/",
+    path: nitro.options.baseURL,
     splatHeaders: undefined,
     headers: undefined,
     children: new Map(),
@@ -135,7 +135,7 @@ function getRouteRulesHeaders(nitro: Nitro): string[] {
       let nextNode = currentNode.children.get(part);
       if (!nextNode) {
         nextNode = {
-          path: pathParts.slice(0, i + 1).join("/"),
+          path: nitro.options.baseURL + pathParts.slice(0, i + 1).join("/"),
           splatHeaders: undefined,
           headers: undefined,
           children: new Map(),
@@ -159,7 +159,7 @@ function getRouteRulesHeaders(nitro: Nitro): string[] {
     }
   }
 
-  return processHeaderTree(tree, nitro.options.baseURL);
+  return processHeaderTree(tree);
 }
 /**
  * Filter and format header rules for a path.
@@ -189,22 +189,21 @@ function processHeaderValues(
     }, []);
 }
 
-function inheritedPathMatches(inheritedPath: string, path: string, checkLength: boolean = false) {
-  const inheritedPathParts = inheritedPath == "/" ? [] : inheritedPath.split("/");
+function inheritedPathMatches(inheritedPath: string, path: string) {
+  const inheritedPathParts = inheritedPath.split("/");
   const pathParts = path.split("/");
   for (let i = 0; i < pathParts.length; i++) {
-    if (inheritedPathParts[i] == undefined) return true;
+    if (inheritedPathParts[i] == "*") return true;
     if (inheritedPathParts[i].startsWith(":")) continue;
     if (inheritedPathParts[i] != pathParts[i]) return false;
   }
-  return checkLength && inheritedPathParts.length == pathParts.length;
+  return false;
 }
 /**
  * Recursively process a tree of header rules into an array of _headers file output lines.
  */
 function processHeaderTree(
   tree: CloudflareHeaderTreeNode,
-  baseURL: string,
   inheritableHeaders: Map<string, Record<string, string>> = new Map()
 ): string[] {
   const contents: string[] = [];
@@ -212,7 +211,7 @@ function processHeaderTree(
   if (tree.headers) {
     let inheritedHeaders = {};
     for (const [iPath, iHeaders] of inheritableHeaders.entries()) {
-      if (inheritedPathMatches(iPath, tree.path, false)) {
+      if (inheritedPathMatches(iPath, tree.path)) {
         inheritedHeaders = {
           ...inheritedHeaders,
           ...iHeaders,
@@ -221,34 +220,34 @@ function processHeaderTree(
     }
     const headerValues = processHeaderValues(tree.headers, inheritedHeaders);
     if (headerValues.length > 0) {
-      contents.push(joinURL(baseURL, tree.path), ...headerValues);
+      contents.push(tree.path, ...headerValues);
     }
   }
 
   if (tree.splatHeaders) {
     let inheritedSplatHeaders = {};
     for (const [iPath, iHeaders] of inheritableHeaders.entries()) {
-      if (inheritedPathMatches(iPath, tree.path, true)) {
+      if (inheritedPathMatches(iPath, tree.path + "/*")) {
         inheritedSplatHeaders = {
           ...inheritedSplatHeaders,
           ...iHeaders,
         };
       }
     }
-    inheritableHeaders.set(tree.path, {
+    inheritableHeaders.set(joinURL(tree.path, "*"), {
       ...inheritedSplatHeaders,
       ...tree.splatHeaders,
     });
     const splatHeaderValues = processHeaderValues(tree.splatHeaders, inheritedSplatHeaders);
     if (splatHeaderValues.length > 0) {
-      contents.push(joinURL(baseURL, tree.path, "/*"), ...splatHeaderValues);
+      contents.push(joinURL(tree.path, "/*"), ...splatHeaderValues);
     }
   }
 
   for (const [_, child] of Array.from(tree.children.entries()).sort(([aPath], [bPath]) =>
     aPath.localeCompare(bPath)
   )) {
-    contents.push(...processHeaderTree(child, baseURL, inheritableHeaders));
+    contents.push(...processHeaderTree(child, inheritableHeaders));
   }
 
   return contents;
