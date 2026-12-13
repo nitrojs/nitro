@@ -182,38 +182,51 @@ function processHeaderValues(
     }, []);
 }
 
+function inheritedPathMatches(inheritedPath, path) {
+  const inheritedPathParts = (inheritedPath == '/') ? [] : inheritedPath.split('/');
+  const pathParts = path.split('/');
+  for (let i = 0; i < pathParts.length; i++) {
+    if (inheritedPathParts[i] == undefined) return true;
+    if (inheritedPathParts[i].startsWith(':')) continue;
+    if (inheritedPathParts[i] != pathParts[i]) return false;
+  }
+  return inheritedPathParts.length == pathParts.length;
+}
 /**
  * Recursively process a tree of header rules into an array of _headers file output lines.
  */
 function processHeaderTree(
   tree: CloudflareHeaderTreeNode,
   baseURL: string,
-  inheritableHeaders: Record<string, Record<string, string>> = { "/": {} }
+  inheritableHeaders: Record<string, Record<string, string>> = {}
 ): string[] {
   const contents: string[] = [];
 
-  let closestSplat = tree.path;
-  do {
-    closestSplat = closestSplat.split("/").slice(0, -1).join("/") || "/";
-  } while (closestSplat !== "/" && !inheritableHeaders[closestSplat]);
-
-  if (tree.splatHeaders) {
-    const headers = processHeaderValues(tree.splatHeaders, inheritableHeaders[closestSplat]);
-
-    if (headers.length > 0) {
-      contents.push(joinURL(baseURL, tree.path, "/*"), ...headers);
-
-      inheritableHeaders[tree.path] = {
-        ...inheritableHeaders[closestSplat],
-        ...tree.splatHeaders,
+  let inheritedHeaders = {};
+  for (const [iPath, iHeaders] of Object.entries(inheritableHeaders)) {
+    if (inheritedPathMatches(iPath, tree.path)) {
+      inheritedHeaders = {
+        ...inheritedHeaders,
+        ...iHeaders
       };
     }
   }
 
+  if (tree.splatHeaders) {
+    inheritableHeaders[tree.path] = {
+      ...inheritedHeaders,
+      ...tree.splatHeaders,
+    };
+    const splatHeaderValues = processHeaderValues(tree.splatHeaders, inheritedHeaders);
+    if (splatHeaderValues.length > 0) {
+      contents.push(joinURL(baseURL, tree.path, "/*"), ...splatHeaderValues);
+    }
+  }
+
   if (tree.headers) {
-    const headers = processHeaderValues(tree.headers, inheritableHeaders[closestSplat]);
-    if (headers.length > 0) {
-      contents.push(joinURL(baseURL, tree.path), ...headers);
+    const headerValues = processHeaderValues(tree.headers, inheritedHeaders);
+    if (headerValues.length > 0) {
+      contents.push(joinURL(baseURL, tree.path), ...headerValues);
     }
   }
 
