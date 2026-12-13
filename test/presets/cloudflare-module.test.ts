@@ -311,6 +311,11 @@ describe.skipIf(skip)("nitro:preset:cloudflare-module:_headers", async () => {
             "x-cf-test": "1",
           }
         },
+        "/cf/_header/trailing-slash/": {
+          headers: {
+            "x-trailing-slash": "1",
+          },
+        },
         "/cf/_header/undefined": {},
         "/cf/_header/empty": {
           headers: {},
@@ -361,6 +366,8 @@ describe.skipIf(skip)("nitro:preset:cloudflare-module:_headers", async () => {
       /cf/_header/splat-param-overlap/zbqpol
         ! x-cf-test
         x-cf-test: 1
+      /cf/_header/trailing-slash/
+        x-trailing-slash: 1
       /cf/_header/with-parameter/:param
         x-cf-param-static: 1
         x-cf-param-dynamic: :param
@@ -475,12 +482,17 @@ describe.skipIf(skip)("nitro:preset:cloudflare-module:_headers", async () => {
         {
           "x-cf-test": "1",
         }
+      ], [
+        "cf/_header/trailing-slash/",
+        {
+          "x-trailing-slash": "1",
+        }
       ],
     ];
     for( const [path, _] of pathHeaders) {
       await fsp.cp(
         resolve(ctx.outDir + "/public", "build/test.txt"),
-        resolve(ctx.outDir + "/public", path)
+        resolve(ctx.outDir + "/public", path + (path.endsWith("/") ? "/index.html" :  ""))
       );
     }
 
