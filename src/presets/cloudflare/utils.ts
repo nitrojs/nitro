@@ -120,9 +120,9 @@ function getRouteRulesHeaders(nitro: Nitro): string[] {
     children: {},
   };
 
-  for (const [path, routeRules] of Object.entries(nitro.options.routeRules).filter(
-    ([path, routeRules]) => hasHeaders(routeRules) && !skipUnsupportedRoute(nitro, { route: path, file: "_headers" })
-  )) {
+  for (const [path, routeRules] of Object.entries(nitro.options.routeRules)) {
+    if (!hasHeaders(routeRules) || skipUnsupportedRoute(nitro, { route: path, file: "_headers" })) continue;
+
     const pathParts = path == "/" ? [] : routeToSplat(path).slice(1).split("/");
     let currentNode = tree;
     for (let i = 0; i < pathParts.length; i++) {
@@ -142,7 +142,8 @@ function getRouteRulesHeaders(nitro: Nitro): string[] {
 
       currentNode = currentNode.children[part];
     }
-    const loweredHeaders = Object.fromEntries(Object.entries(routeRules.headers).map(([header, value]) => [header.toLowerCase(), value])) || undefined;
+
+    const loweredHeaders = Object.fromEntries(Object.entries(routeRules.headers).map(([header, value]) => [header.toLowerCase(), value]));
     if (pathParts.at(-1) === "*") {
       currentNode.splatHeaders = loweredHeaders;
     } else {
@@ -182,7 +183,7 @@ function processHeaderValues(
     }, []);
 }
 
-function inheritedPathMatches(inheritedPath, path) {
+function inheritedPathMatches(inheritedPath: string, path: string) {
   const inheritedPathParts = (inheritedPath == '/') ? [] : inheritedPath.split('/');
   const pathParts = path.split('/');
   for (let i = 0; i < pathParts.length; i++) {
