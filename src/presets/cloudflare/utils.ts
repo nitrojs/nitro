@@ -145,7 +145,10 @@ function getRouteRulesHeaders(nitro: Nitro): string[] {
       currentNode = nextNode;
     }
 
-    const loweredHeaders = Object.fromEntries(Object.entries(routeRules.headers).map(([header, value]) => [header.toLowerCase(), value]));
+    const loweredHeaders = Object.fromEntries(
+        Object.entries(routeRules.headers || {})
+        .map(([header, value]) => [header.toLowerCase(), value])
+    );
     if (pathParts.at(-1) === "*") {
       currentNode.splatHeaders = loweredHeaders;
     } else {
