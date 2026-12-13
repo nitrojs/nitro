@@ -183,7 +183,7 @@ function processHeaderValues(
     }, []);
 }
 
-function inheritedPathMatches(inheritedPath: string, path: string, strictLength: true) {
+function inheritedPathMatches(inheritedPath: string, path: string, checkLength: boolean = false) {
   const inheritedPathParts = (inheritedPath == '/') ? [] : inheritedPath.split('/');
   const pathParts = path.split('/');
   for (let i = 0; i < pathParts.length; i++) {
@@ -191,7 +191,7 @@ function inheritedPathMatches(inheritedPath: string, path: string, strictLength:
     if (inheritedPathParts[i].startsWith(':')) continue;
     if (inheritedPathParts[i] != pathParts[i]) return false;
   }
-  return strictLength && inheritedPathParts.length == pathParts.length;
+  return checkLength && inheritedPathParts.length == pathParts.length;
 }
 /**
  * Recursively process a tree of header rules into an array of _headers file output lines.
