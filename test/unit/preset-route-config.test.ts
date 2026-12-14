@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "pathe";
 import { afterAll, describe, expect, it, vi } from "vitest";
@@ -623,6 +623,26 @@ describe("cloudflare workers _headers and _redirects", () => {
     expect(nitro.logger.warn).toHaveBeenCalledWith(
       expect.stringMatching(/`\/\*\*`.*`\/api\/\*\*`/)
     );
+  });
+
+  it("leaves the user `_redirects` untouched when no redirect rules are generated", async () => {
+    const { dir, nitro } = await createNitro({
+      routeRules: { "/hdr/**": { headers: { "x-hdr": "1" } } },
+    });
+    const redirectsPath = join(dir, "public/_redirects");
+    await writeFile(redirectsPath, "/user /other 302");
+    const past = new Date("2001-01-01T00:00:00Z");
+    await utimes(redirectsPath, past, past);
+    await moveCFRedirects(nitro);
+    await writeCFWorkersRedirects(nitro);
+    expect(await readFile(redirectsPath, "utf8")).toBe("/user /other 302");
+    expect((await stat(redirectsPath)).mtime.getTime()).toBe(past.getTime());
+  });
+
+  it("creates no `_redirects` when no redirect rules are generated and no user file exists", async () => {
+    const { dir, nitro } = await createNitro({ routeRules: {} });
+    await writeCFWorkersRedirects(nitro);
+    expect(existsSync(join(dir, "public/_redirects"))).toBe(false);
   });
 });
 
