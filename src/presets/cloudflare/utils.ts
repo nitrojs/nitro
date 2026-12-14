@@ -223,9 +223,10 @@ async function writeCFRedirects(
   }
 ) {
   const redirectsPath = opts.path;
-  const staticFallback = existsSync(join(nitro.options.output.publicDir, "404.html"))
-    ? `${joinURL(nitro.options.baseURL, "/*")} ${joinURL(nitro.options.baseURL, "/404.html")} 404`
-    : "";
+  const staticFallback =
+    opts.includeFallback && existsSync(join(nitro.options.output.publicDir, "404.html"))
+      ? `${joinURL(nitro.options.baseURL, "/*")} ${joinURL(nitro.options.baseURL, "/404.html")} 404`
+      : "";
   const contents: string[] = [];
 
   // Most specific first, as the first matching rule wins
@@ -285,6 +286,10 @@ async function writeCFRedirects(
     contents.push(staticFallback);
   }
 
+  if (contents.length === 0) {
+    return;
+  }
+
   if (existsSync(redirectsPath)) {
     const currentRedirects = await readFile(redirectsPath, "utf8");
     if (opts.includeFallback) {
@@ -297,10 +302,6 @@ async function writeCFRedirects(
       nitro.logger.info("Adding Nitro fallback to `_redirects` to handle all unmatched routes.");
     }
     contents.unshift(currentRedirects);
-  }
-
-  if (contents.length === 0) {
-    return;
   }
 
   await writeFile(redirectsPath, contents.join("\n"), nitro.logger);
