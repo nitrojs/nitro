@@ -2,6 +2,7 @@ import { fileURLToPath } from "node:url";
 import { mkdir, readFile, rm } from "node:fs/promises";
 import { readBuildOutput } from "@cloudflare/build-output-utils";
 import { join } from "pathe";
+import { isBun } from "std-env";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { build, createNitro, prepare } from "nitro/builder";
 
@@ -9,7 +10,8 @@ const { createBuilder } = (await import(
   process.env.NITRO_VITE_PKG || "vite"
 )) as typeof import("vite");
 
-describe("vite:cloudflare preset (detected from `cloudflare.config.ts`)", () => {
+// `@cloudflare/config` does not load `cloudflare.config.ts` on Bun
+describe.skipIf(isBun)("vite:cloudflare preset (detected from `cloudflare.config.ts`)", () => {
   const rootDir = fileURLToPath(new URL("./cloudflare-preset-fixture", import.meta.url));
   const outputDir = join(rootDir, ".cloudflare/output/v1");
 

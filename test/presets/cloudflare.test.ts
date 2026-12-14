@@ -3,6 +3,7 @@ import { readBuildOutput } from "@cloudflare/build-output-utils";
 import { BuildOutputRootConfigSchema, BuildOutputWorkerConfigSchema } from "@cloudflare/config";
 import { Miniflare } from "miniflare";
 import { relative, resolve } from "pathe";
+import { isWindows } from "std-env";
 import { describe, expect, it } from "vitest";
 
 import { getPresetTmpDir, setupTest, testNitro } from "../tests.ts";
@@ -11,7 +12,10 @@ const rootDir = getPresetTmpDir("cloudflare");
 const outputDir = resolve(rootDir, ".cloudflare/output/v1");
 const workerDir = resolve(outputDir, "workers/default");
 
-describe("nitro:preset:cloudflare", async () => {
+// TODO: rspack on Windows (https://github.com/nitrojs/nitro/issues/4948)
+const skip = isWindows && process.env.NITRO_BUILDER === "rspack";
+
+describe.skipIf(skip)("nitro:preset:cloudflare", async () => {
   const ctx = await setupTest("cloudflare", {
     config: { output: { dir: outputDir } },
   });
@@ -97,7 +101,7 @@ describe("nitro:preset:cloudflare", async () => {
         .filter((file) => file.endsWith(".mjs"))
         .map((file) => fsp.readFile(resolve(workerDir, "bundle", file), "utf8"))
     );
-    expect(code.join("\n")).not.toMatch(/\.(gz|br|zst)"/);
+    expect(code.join("\n")).not.toMatch(/\w\.(gz|br|zst)["']/);
   });
 
   it("only writes the Build Output layout", async () => {

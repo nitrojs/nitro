@@ -6,7 +6,7 @@ import { nitro as nitroVite } from "nitro/vite";
 import type { NitroConfig } from "nitro/types";
 import { Miniflare } from "miniflare";
 import { resolve } from "pathe";
-import { isWindows } from "std-env";
+import { isBun, isWindows } from "std-env";
 
 const { createServer, createBuilder } = (await import(
   process.env.NITRO_VITE_PKG || "vite"
@@ -383,7 +383,9 @@ for (const mode of ["nitro", "vite"] as const) {
 const configRootDir = fileURLToPath(new URL("../fixture/cloudflare-config-dev", import.meta.url));
 
 for (const mode of ["nitro", "vite"] as const) {
-  describe(`cloudflare-dev with \`cloudflare.config.ts\`: ${mode}`, () => {
+  if (mode === "nitro" && skipNitroDev) continue;
+  // `@cloudflare/config` does not load `cloudflare.config.ts` on Bun
+  describe.skipIf(isBun)(`cloudflare-dev with \`cloudflare.config.ts\`: ${mode}`, () => {
     let serverURL: string;
     let close: () => Promise<void>;
 

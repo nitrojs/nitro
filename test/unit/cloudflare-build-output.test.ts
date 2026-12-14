@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "pathe";
+import { isBun } from "std-env";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   loadBuildOutputConfig,
@@ -64,6 +65,9 @@ export default ({ mode, isPreview }: { mode?: string; isPreview: boolean }) => (
 });
 `;
 
+// `@cloudflare/config` does not load `cloudflare.config.ts` on Bun
+const itWithConfig = it.skipIf(isBun);
+
 describe("resolveBuildOutputConfig (cloudflare)", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
@@ -91,7 +95,7 @@ describe("resolveBuildOutputConfig (cloudflare)", () => {
     expect(worker.compatibilityFlags).toBeUndefined();
   });
 
-  it("evaluates `cloudflare.config.ts` with the build context", async () => {
+  itWithConfig("evaluates `cloudflare.config.ts` with the build context", async () => {
     vi.stubEnv("CLOUDFLARE_PREVIEW_BUILD", "true");
     const nitro = createNitroStub({ config: modeConfig, viteMode: "production" });
     const { settings, buildContext, worker } = await resolveConfig(nitro);
@@ -100,7 +104,7 @@ describe("resolveBuildOutputConfig (cloudflare)", () => {
     expect(worker.name).toBe("app-production-preview");
   });
 
-  it("falls back to the environment name for the mode", async () => {
+  itWithConfig("falls back to the environment name for the mode", async () => {
     const { buildContext } = await resolveConfig(
       createNitroStub({ config: modeConfig, envName: "staging" })
     );
@@ -111,7 +115,7 @@ describe("resolveBuildOutputConfig (cloudflare)", () => {
     expect(withVite.buildContext.mode).toBe("preview");
   });
 
-  it("resolves the mode from the option, then Vite", async () => {
+  itWithConfig("resolves the mode from the option, then Vite", async () => {
     const fromVite = await resolveConfig(
       createNitroStub({ config: modeConfig, viteMode: "production" })
     );
@@ -124,7 +128,7 @@ describe("resolveBuildOutputConfig (cloudflare)", () => {
     expect(fromOption.worker.name).toBe("app-qa");
   });
 
-  it("merges Nitro additions into the user config", async () => {
+  itWithConfig("merges Nitro additions into the user config", async () => {
     const nitro = createNitroStub({
       config: /* ts */ `export default {
         worker: {
@@ -178,14 +182,14 @@ describe("resolveBuildOutputConfig (cloudflare)", () => {
     await expect(resolveConfig(nitro)).rejects.toThrow(/Update `cf` to version 1\.0 or later/);
   });
 
-  it("throws for an invalid `cloudflare.config.ts`", async () => {
+  itWithConfig("throws for an invalid `cloudflare.config.ts`", async () => {
     const nitro = createNitroStub({ config: `export default { worker: { name: "app" } };` });
     await expect(resolveConfig(nitro)).rejects.toThrow(
       /Invalid `cloudflare\.config\.ts`:\n[\s\S]*compatibilityDate/
     );
   });
 
-  it("requires an export for the Durable Objects of the Worker", async () => {
+  itWithConfig("requires an export for the Durable Objects of the Worker", async () => {
     const config = (exports: string) => /* ts */ `
       export default {
         worker: {
@@ -230,7 +234,7 @@ describe("resolveBuildOutputConfig (cloudflare)", () => {
     expect(withoutWebSocket.worker.env?.$DurableObject).toBeUndefined();
   });
 
-  it("keeps a `$DurableObject` declared in `cloudflare.config.ts`", async () => {
+  itWithConfig("keeps a `$DurableObject` declared in `cloudflare.config.ts`", async () => {
     const { worker } = await resolveConfig(
       createNitroStub({
         websocket: true,
