@@ -218,97 +218,97 @@ describe.skipIf(skip)("nitro:preset:cloudflare-module", async () => {
         config: {
           baseURL: baseURL,
           routeRules: {
-            "/cf": {
+            "/": {
               headers: {
                 "x-cf-test-root": "test", // Should only appear on root level.
               },
             },
-            "/cf/_header/**": {
+            "/_header/**": {
               headers: {
                 "x-cf-test": "0",
                 "x-cf-inherit": "0", // Only output once in file, but should appear on all resolved values.
                 "x-cf-splat": ":splat",
               },
             },
-            "/cf/_header/0": {
+            "/_header/0": {
               headers: {
                 "x-cf-test": "0", // Omitted because it matches parent
               },
             },
-            "/cf/_header/a": {
+            "/_header/a": {
               headers: {
                 "x-cf-test": "a", // Static path overrides parent
               },
             },
-            "/cf/_header/B": {
+            "/_header/B": {
               headers: {
                 "X-CF-Test": "0", // Omitted because of case-insensitive match to parent
               },
             },
-            "/cf/_header/1/**": {
+            "/_header/1/**": {
               headers: {
                 "x-cf-test": "1", // Wildcard path overrides parent
               },
             },
-            "/cf/_header/1/2/**": {
+            "/_header/1/2/**": {
               headers: {
                 "x-cf-test": "2", // Intermediary value for testing nested value
               },
             },
-            "/cf/_header/1/2/1": {
+            "/_header/1/2/1": {
               headers: {
                 "x-cf-test": "1", // Matches up two levels, but needs override from immediate parent
               },
             },
-            "/cf/_header/1/2/2": {
+            "/_header/1/2/2": {
               headers: {
                 "x-cf-test": "2", // Matches parent, should be omitted
               },
             },
-            "/cf/_header/2/2/0": {
+            "/_header/2/2/0": {
               headers: {
                 "x-cf-test": "0", // Matches top level with no intermediary - should be omitted.
               },
             },
-            "/cf/_header/with-parameter/:param": {
+            "/_header/with-parameter/:param": {
               headers: {
                 "x-cf-param-static": "1",
                 "x-cf-param-dynamic": ":param",
               },
             },
-            "/cf/_header/with-parameter/:param/a": {
+            "/_header/with-parameter/:param/a": {
               headers: {
                 "x-cf-param-static": "2",
                 "x-cf-param-dynamic": ":param",
               },
             },
-            "/cf/_header/with-splat-value/**": {
+            "/_header/with-splat-value/**": {
               headers: {
                 // Matches inherited value, but needs to be detached first so splat resolves to correct portion of path.
                 "x-cf-splat": ":splat",
               },
             },
-            "/cf/_header/with-splat-value/with-param/:param/**": {
+            "/_header/with-splat-value/with-param/:param/**": {
               headers: {
                 "x-cf-splat": ":splat",
               },
             },
-            "/cf/_header/splat-param-overlap/**": {
+            "/_header/splat-param-overlap/**": {
               headers: {
                 "x-cf-test": "0",
               },
             },
-            "/cf/_header/splat-param-overlap/:param/**": {
+            "/_header/splat-param-overlap/:param/**": {
               headers: {
                 "x-cf-test": "1",
               },
             },
-            "/cf/_header/splat-param-overlap/cjhvmp/**": {
+            "/_header/splat-param-overlap/cjhvmp/**": {
               headers: {
                 "x-cf-test": "0", // Needs to be detached from param value so can reset to match splat.
               },
             },
-            "/cf/_header/splat-param-overlap/zbqpol": {
+            "/_header/splat-param-overlap/zbqpol": {
               headers: {
                 "x-cf-test": "1",
               },
@@ -318,22 +318,22 @@ describe.skipIf(skip)("nitro:preset:cloudflare-module", async () => {
                 "x-leading-slash": "1",
               },
             },
-            "/cf/_header/trailing-slash/": {
+            "/_header/trailing-slash/": {
               headers: {
                 "x-trailing-slash": "1",
               },
             },
-            "/cf/_header/empty//segment": {
+            "/_header/empty//segment": {
               headers: {
                 "x-empty-segment": "1",
               },
             },
-            "/cf/_header/undefined": {},
-            "/cf/_header/empty": {
+            "/_header/undefined": {},
+            "/_header/empty": {
               headers: {},
             },
             // Unsupported, will be skipped in output.
-            "/cf/_header/middle/**/splat": {
+            "/_header/middle/**/splat": {
               headers: {
                 "x-cf-middle-splat": "1",
               },
@@ -344,55 +344,55 @@ describe.skipIf(skip)("nitro:preset:cloudflare-module", async () => {
 
       it("should generate a _headers file", async () => {
         const config = await fsp.readFile(resolve(ctx.outDir + "/public", "_headers"), "utf8");
-        expect(config).toMatch(`${ctx.nitro.options.baseURL}*
+        expect(config).toMatch(`${ctx.nitro.options.baseURL}
+  x-cf-test-root: test
+${ctx.nitro.options.baseURL}*
   x-test: test
 ${ctx.nitro.options.baseURL}/leading-slash
   x-leading-slash: 1
-${ctx.nitro.options.baseURL}build/*
-  cache-control: public, max-age=3600, immutable
-${ctx.nitro.options.baseURL}cf
-  x-cf-test-root: test
-${ctx.nitro.options.baseURL}cf/_header/*
+${ctx.nitro.options.baseURL}_header/*
   x-cf-test: 0
   x-cf-inherit: 0
   x-cf-splat: :splat
-${ctx.nitro.options.baseURL}cf/_header/1/*
+${ctx.nitro.options.baseURL}_header/1/*
   ! x-cf-test
   x-cf-test: 1
-${ctx.nitro.options.baseURL}cf/_header/1/2/*
+${ctx.nitro.options.baseURL}_header/1/2/*
   ! x-cf-test
   x-cf-test: 2
-${ctx.nitro.options.baseURL}cf/_header/1/2/1
+${ctx.nitro.options.baseURL}_header/1/2/1
   ! x-cf-test
   x-cf-test: 1
-${ctx.nitro.options.baseURL}cf/_header/a
+${ctx.nitro.options.baseURL}_header/a
   ! x-cf-test
   x-cf-test: a
-${ctx.nitro.options.baseURL}cf/_header/empty//segment
+${ctx.nitro.options.baseURL}_header/empty//segment
   x-empty-segment: 1
-${ctx.nitro.options.baseURL}cf/_header/splat-param-overlap/:param/*
+${ctx.nitro.options.baseURL}_header/splat-param-overlap/:param/*
   ! x-cf-test
   x-cf-test: 1
-${ctx.nitro.options.baseURL}cf/_header/splat-param-overlap/cjhvmp/*
+${ctx.nitro.options.baseURL}_header/splat-param-overlap/cjhvmp/*
   ! x-cf-test
   x-cf-test: 0
-${ctx.nitro.options.baseURL}cf/_header/splat-param-overlap/zbqpol
+${ctx.nitro.options.baseURL}_header/splat-param-overlap/zbqpol
   ! x-cf-test
   x-cf-test: 1
-${ctx.nitro.options.baseURL}cf/_header/trailing-slash/
+${ctx.nitro.options.baseURL}_header/trailing-slash/
   x-trailing-slash: 1
-${ctx.nitro.options.baseURL}cf/_header/with-parameter/:param
+${ctx.nitro.options.baseURL}_header/with-parameter/:param
   x-cf-param-static: 1
   x-cf-param-dynamic: :param
-${ctx.nitro.options.baseURL}cf/_header/with-parameter/:param/a
+${ctx.nitro.options.baseURL}_header/with-parameter/:param/a
   x-cf-param-static: 2
   x-cf-param-dynamic: :param
-${ctx.nitro.options.baseURL}cf/_header/with-splat-value/*
+${ctx.nitro.options.baseURL}_header/with-splat-value/*
   ! x-cf-splat
   x-cf-splat: :splat
-${ctx.nitro.options.baseURL}cf/_header/with-splat-value/with-param/:param/*
+${ctx.nitro.options.baseURL}_header/with-splat-value/with-param/:param/*
   ! x-cf-splat
   x-cf-splat: :splat
+${ctx.nitro.options.baseURL}build/*
+  cache-control: public, max-age=3600, immutable
 ${ctx.nitro.options.baseURL}rules/cors
   access-control-allow-methods: GET
 ${ctx.nitro.options.baseURL}rules/headers
@@ -404,7 +404,7 @@ ${ctx.nitro.options.baseURL}single-headers/*
       it("resolved header values", async () => {
         const pathHeaders: [string, Record<string, string | null>][] = [
           [
-            "cf/_header/vlskqb",
+            "_header/vlskqb",
             {
               "x-cf-test-root": null,
               "x-cf-test": "0",
@@ -413,35 +413,35 @@ ${ctx.nitro.options.baseURL}single-headers/*
             },
           ],
           [
-            "cf/_header/1/jvebrm",
+            "_header/1/jvebrm",
             {
               "x-cf-test": "1",
               "x-cf-inherit": "0",
             },
           ],
           [
-            "cf/_header/1/2/nvgkos",
+            "_header/1/2/nvgkos",
             {
               "x-cf-test": "2",
               "x-cf-inherit": "0",
             },
           ],
           [
-            "cf/_header/1/2/1",
+            "_header/1/2/1",
             {
               "x-cf-test": "1",
               "x-cf-inherit": "0",
             },
           ],
           [
-            "cf/_header/a",
+            "_header/a",
             {
               "x-cf-test": "a",
               "x-cf-inherit": "0",
             },
           ],
           [
-            "cf/_header/with-parameter/dfshim",
+            "_header/with-parameter/dfshim",
             {
               "x-cf-param-static": "1",
               "x-cf-param-dynamic": "dfshim",
@@ -449,7 +449,7 @@ ${ctx.nitro.options.baseURL}single-headers/*
             },
           ],
           [
-            "cf/_header/with-parameter/youukx/a",
+            "_header/with-parameter/youukx/a",
             {
               "x-cf-param-static": "2",
               "x-cf-param-dynamic": "youukx",
@@ -457,7 +457,7 @@ ${ctx.nitro.options.baseURL}single-headers/*
             },
           ],
           [
-            "cf/_header/with-parameter/jxkhby/b",
+            "_header/with-parameter/jxkhby/b",
             {
               "x-cf-param": null, // Values on parameterized paths aren't inherited.
               "x-cf-param-dynamic": null,
@@ -465,52 +465,52 @@ ${ctx.nitro.options.baseURL}single-headers/*
             },
           ],
           [
-            "cf/_header/with-splat-value/jyvxxl",
+            "_header/with-splat-value/jyvxxl",
             {
               "x-cf-inherit": "0",
               "x-cf-splat": "jyvxxl",
             },
           ],
           [
-            "cf/_header/with-splat-value/with-param/ctpwgf/zaljqf",
+            "_header/with-splat-value/with-param/ctpwgf/zaljqf",
             {
               "x-cf-inherit": "0",
               "x-cf-splat": "zaljqf",
             },
           ],
           [
-            "cf/_header/without-splat-value/oqxfdn",
+            "_header/without-splat-value/oqxfdn",
             {
               "x-cf-inherit": "0",
               "x-cf-splat": "without-splat-value/oqxfdn",
             },
           ],
           [
-            "cf/_header/splat-param-overlap/oaugnq", // Matches cf/_header/splat-param-overlap/**
+            "_header/splat-param-overlap/oaugnq", // Matches _header/splat-param-overlap/**
             {
               "x-cf-test": "0",
             },
           ],
           [
-            "cf/_header/splat-param-overlap/brsvhe/ngjmkh", // Matches cf/_header/splat-param-overlap/:param/**
+            "_header/splat-param-overlap/brsvhe/ngjmkh", // Matches _header/splat-param-overlap/:param/**
             {
               "x-cf-test": "1",
             },
           ],
           [
-            "cf/_header/splat-param-overlap/cjhvmp/skxghp", // Matches cf/_header/splat-param-overlap/cjhvmp/**
+            "_header/splat-param-overlap/cjhvmp/skxghp", // Matches _header/splat-param-overlap/cjhvmp/**
             {
               "x-cf-test": "0",
             },
           ],
           [
-            "cf/_header/splat-param-overlap/zbqpol",
+            "_header/splat-param-overlap/zbqpol",
             {
               "x-cf-test": "1",
             },
           ],
           [
-            "cf/_header/trailing-slash/",
+            "_header/trailing-slash/",
             {
               "x-trailing-slash": "1",
             },
