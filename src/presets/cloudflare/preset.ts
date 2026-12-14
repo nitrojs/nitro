@@ -11,6 +11,7 @@ import {
   writeCFRoutes,
   writeCFHeaders,
   writeCFPagesRedirects,
+  writeCFWorkersRedirects,
   moveCFRedirects,
 } from "./utils.ts";
 import { setupDevEntryExports, setupEntryExports } from "./entry-exports.ts";
@@ -159,6 +160,7 @@ const cloudflareModule = defineNitroPreset(
         await writeWranglerConfig(nitro, "module");
         await writeCFHeaders(nitro, "assets");
         await moveCFRedirects(nitro);
+        await writeCFWorkersRedirects(nitro);
 
         await writeFile(
           resolve(nitro.options.output.dir, "package.json"),

@@ -10,6 +10,7 @@ import {
   moveCFRedirects,
   writeCFHeaders,
   writeCFPagesRedirects,
+  writeCFWorkersRedirects,
 } from "../../src/presets/cloudflare/utils.ts";
 import { writeEdgeOneConfig } from "../../src/presets/edgeone/utils.ts";
 import { isSplatExpressible, sortRoutes } from "../../src/presets/_utils/routes.ts";
@@ -557,6 +558,71 @@ describe("cloudflare workers _headers and _redirects", () => {
     await moveCFRedirects(nitro);
     expect(await readFile(join(dir, "public/_headers"), "utf8")).toBe("/hdr/*\n  x-hdr: 1");
     expect(await readFile(join(dir, "public/_redirects"), "utf8")).toBe("/user /other 302");
+  });
+
+  it("generates redirects in the assets `_redirects` from route rules", async () => {
+    const { dir, nitro } = await createNitro({
+      baseURL: "/base/",
+      routeRules: {
+        "/z3-built.wasm": {
+          redirect: { to: "https://cdn.nitro.build/z3-built.wasm", status: 302 },
+        },
+        "/old/**": { redirect: { to: "/new/**", status: 301 } },
+        "GET /method/**": { redirect: { to: "/m", status: 302 } },
+      },
+    });
+    nitro.options.output.publicDir = join(dir, "public/base") + "/";
+    await mkdir(nitro.options.output.publicDir);
+    await writeCFWorkersRedirects(nitro);
+    expect(await readFile(join(dir, "public/_redirects"), "utf8")).toBe(
+      "/base/old/*\t/new/:splat\t301\n/base/z3-built.wasm\thttps://cdn.nitro.build/z3-built.wasm\t302"
+    );
+    expect(nitro.logger.warn).toHaveBeenCalledTimes(1);
+    expect(nitro.logger.warn).toHaveBeenCalledWith(
+      expect.stringMatching(/`GET \/method\/\*\*`.*`_redirects`/)
+    );
+  });
+
+  it("keeps the user `_redirects` first and appends the generated rules", async () => {
+    const { dir, nitro } = await createNitro({
+      baseURL: "/base/",
+      routeRules: { "/old/**": { redirect: { to: "/new/**", status: 301 } } },
+    });
+    nitro.options.output.publicDir = join(dir, "public/base") + "/";
+    await mkdir(nitro.options.output.publicDir);
+    await writeFile(join(nitro.options.output.publicDir, "_redirects"), "/user /other 302");
+    await moveCFRedirects(nitro);
+    await writeCFWorkersRedirects(nitro);
+    expect(await readFile(join(dir, "public/_redirects"), "utf8")).toBe(
+      "/user /other 302\n/base/old/*\t/new/:splat\t301"
+    );
+  });
+
+  it.each([
+    [
+      "opt-out first",
+      {
+        "/api/**": { redirect: false as const },
+        "/**": { redirect: { to: "https://example.com/**", status: 302 } },
+        "/keep": { redirect: { to: "/kept", status: 301 } },
+      },
+    ],
+    [
+      "redirect first",
+      {
+        "/**": { redirect: { to: "https://example.com/**", status: 302 } },
+        "/api/**": { redirect: false as const },
+        "/keep": { redirect: { to: "/kept", status: 301 } },
+      },
+    ],
+  ])("skips a redirect that would shadow an opt-out (%s)", async (_name, routeRules) => {
+    const { dir, nitro } = await createNitro({ routeRules });
+    await writeCFWorkersRedirects(nitro);
+    expect(await readFile(join(dir, "public/_redirects"), "utf8")).toBe("/keep\t/kept\t301");
+    expect(nitro.logger.warn).toHaveBeenCalledTimes(1);
+    expect(nitro.logger.warn).toHaveBeenCalledWith(
+      expect.stringMatching(/`\/\*\*`.*`\/api\/\*\*`/)
+    );
   });
 });
 

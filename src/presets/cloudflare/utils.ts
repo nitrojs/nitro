@@ -191,7 +191,38 @@ export function getCFAssetsDir(nitro: Nitro): string {
 }
 
 export async function writeCFPagesRedirects(nitro: Nitro) {
-  const redirectsPath = join(nitro.options.output.dir, "_redirects");
+  await writeCFRedirects(nitro, {
+    path: join(nitro.options.output.dir, "_redirects"),
+    includeFallback: true,
+    includeOptOutRewrites: true,
+  });
+}
+
+/**
+ * Generate the route rule redirects in the `_redirects` of the static assets
+ * directory, where they also apply to static files that never reach the Worker.
+ * The user's own `_redirects` (moved by {@link moveCFRedirects}) comes first and
+ * no fallback is written, as the Worker handles the unmatched routes.
+ */
+export async function writeCFWorkersRedirects(nitro: Nitro) {
+  await writeCFRedirects(nitro, {
+    path: join(getCFAssetsDir(nitro), "_redirects"),
+    includeFallback: false,
+    includeOptOutRewrites: false,
+    optOutGuard: true,
+  });
+}
+
+async function writeCFRedirects(
+  nitro: Nitro,
+  opts: {
+    path: string;
+    includeFallback: boolean;
+    includeOptOutRewrites: boolean;
+    optOutGuard?: boolean;
+  }
+) {
+  const redirectsPath = opts.path;
   const staticFallback = existsSync(join(nitro.options.output.publicDir, "404.html"))
     ? `${joinURL(nitro.options.baseURL, "/*")} ${joinURL(nitro.options.baseURL, "/404.html")} 404`
     : "";
@@ -200,7 +231,14 @@ export async function writeCFPagesRedirects(nitro: Nitro) {
   // Most specific first, as the first matching rule wins
   const routes = sortRoutes(Object.keys(nitro.options.routeRules));
   const redirects = routes.filter((key) => nitro.options.routeRules[key].redirect);
-  const writtenRedirects = redirects.filter((key) => isWritableRoute(key));
+  const writtenRedirects = opts.includeOptOutRewrites
+    ? redirects.filter((key) => isWritableRoute(key))
+    : [];
+  // `_redirects` cannot exclude a path, so a redirect that matches an opted out
+  // route is skipped below (computed first, independently of the declaration order)
+  const optOutKeys = opts.optOutGuard
+    ? routes.filter((key) => nitro.options.routeRules[key].redirect === false)
+    : [];
   for (const key of routes) {
     const redirect = nitro.options.routeRules[key].redirect;
     if (redirect === false) {
@@ -208,6 +246,7 @@ export async function writeCFPagesRedirects(nitro: Nitro) {
       // exclude a path: rewrite an opted out path to itself, so that it matches first.
       // A single-segment `*` is left out, as a `_redirects` splat matches any depth.
       if (
+        opts.includeOptOutRewrites &&
         isWritableRoute(key) &&
         !parseRouteKey(key).path.split("/").includes("*") &&
         writtenRedirects.some((route) => findShadowedRoute(route, [key]))
@@ -228,23 +267,40 @@ export async function writeCFPagesRedirects(nitro: Nitro) {
     ) {
       continue;
     }
+    if (opts.optOutGuard) {
+      const shadowed = findShadowedRoute(key, optOutKeys);
+      if (shadowed) {
+        nitro.logger.warn(
+          `Skipping route rule \`${key}\` in \`_redirects\`, as it would take precedence over the \`redirect: false\` route rule \`${shadowed}\`. The Nitro runtime still applies both.`
+        );
+        continue;
+      }
+    }
     const code = redirect.status;
     const from = joinURL(nitro.options.baseURL, routeToSplat(key));
     const to = redirect.to.replaceAll("**", ":splat");
     contents.push(`${from}\t${to}\t${code}`);
   }
-  contents.push(staticFallback);
+  if (opts.includeFallback) {
+    contents.push(staticFallback);
+  }
 
   if (existsSync(redirectsPath)) {
     const currentRedirects = await readFile(redirectsPath, "utf8");
-    if (/^\/\* /m.test(currentRedirects)) {
-      nitro.logger.info(
-        "Not adding Nitro fallback to `_redirects` (as an existing fallback was found)."
-      );
-      return;
+    if (opts.includeFallback) {
+      if (/^\/\* /m.test(currentRedirects)) {
+        nitro.logger.info(
+          "Not adding Nitro fallback to `_redirects` (as an existing fallback was found)."
+        );
+        return;
+      }
+      nitro.logger.info("Adding Nitro fallback to `_redirects` to handle all unmatched routes.");
     }
-    nitro.logger.info("Adding Nitro fallback to `_redirects` to handle all unmatched routes.");
     contents.unshift(currentRedirects);
+  }
+
+  if (contents.length === 0) {
+    return;
   }
 
   await writeFile(redirectsPath, contents.join("\n"), nitro.logger);

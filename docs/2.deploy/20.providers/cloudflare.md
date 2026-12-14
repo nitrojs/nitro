@@ -42,6 +42,10 @@ Then you can deploy the application with:
 
 :pm-x{command="wrangler deploy"}
 
+### Redirects
+
+Redirects from [`routeRules`](/docs/routing#route-rules) are written to `_redirects` in the static assets directory, so they also apply to static files whose requests never reach the Worker (for example a WASM file redirected to a CDN). Your own `_redirects` rules are kept first and the generated ones are appended after. Only redirects are generated, without a `404.html` fallback: a redirect that would shadow a `redirect: false` route rule is skipped with a warning, as `_redirects` cannot exclude a path.
+
 ### Runtime Hooks
 
 You can use the [runtime hooks](/docs/plugins#nitro-runtime-hooks) below to extend [Worker handlers](https://developers.cloudflare.com/workers/runtime-apis/handlers/).
