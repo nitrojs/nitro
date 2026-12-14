@@ -174,7 +174,9 @@ function processHeaderValues(
   return Object.entries(headers)
     .filter(
       ([header, value]) =>
-        !inheritedHeaders[header] || inheritedHeaders[header] !== value || value.includes(":splat")
+        !inheritedHeaders[header] ||
+        inheritedHeaders[header] !== value ||
+        /:[A-Za-z]\w*/.test(value)
     )
     .map(([header, value]) => {
       const values = [`  ${header}: ${value}`];

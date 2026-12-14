@@ -291,6 +291,13 @@ describe.skipIf(skip)("nitro:preset:cloudflare-module", async () => {
             "/_header/with-splat-value/with-param/:param/**": {
               headers: {
                 "x-cf-splat": ":splat",
+                "x-cf-param": ":param",
+              },
+            },
+            "/_header/with-splat-value/with-param/same-param/:param/**": {
+              headers: {
+                "x-cf-splat": ":splat",
+                "x-cf-param": ":param",
               },
             },
             "/_header/splat-param-overlap/**": {
@@ -391,6 +398,12 @@ ${ctx.nitro.options.baseURL}_header/with-splat-value/*
 ${ctx.nitro.options.baseURL}_header/with-splat-value/with-param/:param/*
   ! x-cf-splat
   x-cf-splat: :splat
+  x-cf-param: :param
+${ctx.nitro.options.baseURL}_header/with-splat-value/with-param/same-param/:param/*
+  ! x-cf-splat
+  x-cf-splat: :splat
+  ! x-cf-param
+  x-cf-param: :param
 ${ctx.nitro.options.baseURL}build/*
   cache-control: public, max-age=3600, immutable
 ${ctx.nitro.options.baseURL}rules/cors
@@ -476,6 +489,15 @@ ${ctx.nitro.options.baseURL}single-headers/*
             {
               "x-cf-inherit": "0",
               "x-cf-splat": "zaljqf",
+              "x-cf-param": "ctpwgf",
+            },
+          ],
+          [
+            "_header/with-splat-value/with-param/same-param/bikdub/vxpozh",
+            {
+              "x-cf-inherit": "0",
+              "x-cf-splat": "vxpozh",
+              "x-cf-param": "bikdub",
             },
           ],
           [
