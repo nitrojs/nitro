@@ -3,9 +3,10 @@ import type { PackageJson } from "pkg-types";
 import type { ExternalsTraceOptions, TracedLayout } from "nf3";
 
 import { readFileSync } from "node:fs";
+import { resolve as nativeResolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { createRequire } from "node:module";
-import { dirname, isAbsolute, join, normalize, relative, resolve } from "pathe";
+import { dirname, isAbsolute, join, normalize, relative } from "pathe";
 import MagicString from "magic-string";
 import { getPackageScope, resolveModulePath } from "exsolve";
 import consola from "consola";
@@ -459,9 +460,12 @@ export function collectDirectDepRoots(rootDir: string, conditions: string[]): st
 function ignoreRuntimeExecutable(nft: ExternalsTraceOptions["nft"]): ExternalsTraceOptions["nft"] {
   const ignore = nft?.ignore;
   if (typeof ignore === "function") {
-    const base = resolve(nft?.base || "/");
+    const base = nativeResolve(nft?.base || "/");
     const execPath = normalize(process.execPath);
-    return { ...nft, ignore: (path) => resolve(base, path) === execPath || ignore(path) };
+    return {
+      ...nft,
+      ignore: (path) => normalize(nativeResolve(base, path)) === execPath || ignore(path),
+    };
   }
   const paths = typeof ignore === "string" ? [ignore] : ignore || [];
   return { ...nft, ignore: [...paths, process.execPath] };
