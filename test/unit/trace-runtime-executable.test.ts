@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "pathe";
 import { afterEach, describe, expect, it } from "vitest";
@@ -6,18 +6,22 @@ import { externals } from "../../src/build/plugins/externals.ts";
 
 describe("externals tracing (runtime executable)", () => {
   const execPath = process.execPath;
+  const cwd = process.cwd();
   let rootDir: string;
 
   afterEach(() => {
     Object.defineProperty(process, "execPath", { value: execPath, configurable: true });
+    process.chdir(cwd);
     rmSync(rootDir, { recursive: true, force: true });
   });
 
   it.each([
     ["no nft.ignore", undefined],
-    ["an nft.ignore function", () => false],
-  ])("does not trace the package holding the build's executable with %s", async (_, ignore) => {
-    rootDir = mkdtempSync(join(tmpdir(), "nitro-runtime-executable-"));
+    ["an nft.ignore function", { ignore: (): boolean => false }],
+    ["an nft.ignore function and an empty base", { ignore: (): boolean => false, base: "" }],
+  ])("does not trace the package holding the build's executable with %s", async (_, nft) => {
+    rootDir = realpathSync(mkdtempSync(join(tmpdir(), "nitro-runtime-executable-")));
+    process.chdir(rootDir);
     const runtimeBin = join(rootDir, "node_modules/node/bin/node");
     writeFiles(rootDir, {
       "node_modules/node/package.json": JSON.stringify({ name: "node", bin: { node: "bin/node" } }),
@@ -39,7 +43,7 @@ describe("externals tracing (runtime executable)", () => {
       include: ["native-pkg"],
       trace: {
         outDir: join(rootDir, ".output/server"),
-        nft: ignore ? { ignore } : undefined,
+        nft,
         hooks: {
           tracedFiles: (files) => {
             tracedFiles = Object.keys(files);

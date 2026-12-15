@@ -460,7 +460,7 @@ export function collectDirectDepRoots(rootDir: string, conditions: string[]): st
 function ignoreRuntimeExecutable(nft: ExternalsTraceOptions["nft"]): ExternalsTraceOptions["nft"] {
   const ignore = nft?.ignore;
   if (typeof ignore === "function") {
-    const base = nativeResolve(nft?.base || "/");
+    const base = nativeResolve(nft?.base ?? "/");
     const execPath = normalize(process.execPath);
     return {
       ...nft,
