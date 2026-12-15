@@ -449,6 +449,26 @@ describe("cloudflare pages _redirects and _headers", () => {
       expect.stringMatching(/`\/s\/\*\*`.*`GET \/s\/a`/)
     );
   });
+
+  it("skips a redirect that would shadow a destination-skipped redirect", async () => {
+    const { dir, nitro } = await createNitro({
+      routeRules: {
+        "/files/special": { redirect: { to: "/download?v=2", status: 302 } },
+        "/files/**": { redirect: { to: "/archive/**", status: 302 } },
+        "/ok": { redirect: { to: "/new", status: 301 } },
+      },
+    });
+    await writeCFPagesRedirects(nitro);
+    expect(await readFile(join(dir, "_redirects"), "utf8")).toBe("/ok\t/new\t301\n");
+    expect(nitro.logger.warn).toHaveBeenCalledTimes(2);
+    expect(nitro.logger.warn).toHaveBeenCalledWith(
+      expect.stringMatching(/`\/files\/special`.*`_redirects`.*query/)
+    );
+    expect(nitro.logger.warn).toHaveBeenCalledWith(
+      expect.stringMatching(/`\/files\/\*\*`.*`\/files\/special`/)
+    );
+  });
+
   it("skips route rules the splat syntax cannot express", async () => {
     const { dir, nitro } = await createNitro({
       routeRules: {
@@ -642,6 +662,25 @@ describe("cloudflare workers _headers and _redirects", () => {
     expect(nitro.logger.warn).toHaveBeenCalledTimes(1);
     expect(nitro.logger.warn).toHaveBeenCalledWith(
       expect.stringMatching(/`\/asset\.js`.*`_redirects`.*query/)
+    );
+  });
+
+  it("skips a redirect that would shadow a destination-skipped redirect", async () => {
+    const { dir, nitro } = await createNitro({
+      routeRules: {
+        "/files/special": { redirect: { to: "/download?v=2", status: 302 } },
+        "/files/**": { redirect: { to: "/archive/**", status: 302 } },
+        "/ok": { redirect: { to: "/new", status: 301 } },
+      },
+    });
+    await writeCFWorkersRedirects(nitro);
+    expect(await readFile(join(dir, "public/_redirects"), "utf8")).toBe("/ok\t/new\t301");
+    expect(nitro.logger.warn).toHaveBeenCalledTimes(2);
+    expect(nitro.logger.warn).toHaveBeenCalledWith(
+      expect.stringMatching(/`\/files\/special`.*`_redirects`.*query/)
+    );
+    expect(nitro.logger.warn).toHaveBeenCalledWith(
+      expect.stringMatching(/`\/files\/\*\*`.*`\/files\/special`/)
     );
   });
 

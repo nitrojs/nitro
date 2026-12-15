@@ -240,6 +240,30 @@ async function writeCFRedirects(
   const optOutKeys = opts.optOutGuard
     ? routes.filter((key) => nitro.options.routeRules[key].redirect === false)
     : [];
+  // Why a redirect cannot be written because of its destination, or undefined
+  // when the destination is expressible in `_redirects`. The runtime still
+  // applies such a rule, so a broader rule that would shadow it is skipped too.
+  const destinationSkipReason = (key: string, redirect: { to: string }) => {
+    const queryIndex = redirect.to.indexOf("?");
+    if (queryIndex !== -1) {
+      return redirect.to.slice(queryIndex).includes("**") ? "splat-query" : "query";
+    }
+    const from = joinURL(nitro.options.baseURL, routeToSplat(key));
+    const to = redirect.to.replaceAll("**", ":splat");
+    const baseFrom = getRedirectBaseSource(key, from);
+    const baseTo = baseFrom === undefined ? undefined : getRedirectBaseTarget(redirect.to);
+    if (
+      matchesGeneratedRule(from, to) ||
+      (baseFrom !== undefined && baseTo !== undefined && matchesGeneratedRule(baseFrom, baseTo))
+    ) {
+      return "self-match";
+    }
+    return undefined;
+  };
+  const destinationSkippedKeys = routes.filter((key) => {
+    const redirect = nitro.options.routeRules[key].redirect;
+    return redirect && destinationSkipReason(key, redirect);
+  });
   for (const key of routes) {
     const redirect = nitro.options.routeRules[key].redirect;
     if (redirect === false) {
@@ -277,14 +301,24 @@ async function writeCFRedirects(
         continue;
       }
     }
-    const queryIndex = redirect.to.indexOf("?");
-    if (queryIndex !== -1) {
-      if (redirect.to.slice(queryIndex).includes("**")) {
-        nitro.logger.warn(
-          `Skipping route rule \`${key}\` in \`_redirects\`, as the splat cannot be escaped in a destination query. The Nitro runtime still applies it.`
-        );
-        continue;
-      }
+    const shadowedSkipped = findShadowedRoute(
+      key,
+      destinationSkippedKeys.filter((skipped) => skipped !== key)
+    );
+    if (shadowedSkipped) {
+      nitro.logger.warn(
+        `Skipping route rule \`${key}\` in \`_redirects\`, as it would take precedence over the route rule \`${shadowedSkipped}\`, which is not written to \`_redirects\` but still applies at runtime.`
+      );
+      continue;
+    }
+    const skipReason = destinationSkipReason(key, redirect);
+    if (skipReason === "splat-query") {
+      nitro.logger.warn(
+        `Skipping route rule \`${key}\` in \`_redirects\`, as the splat cannot be escaped in a destination query. The Nitro runtime still applies it.`
+      );
+      continue;
+    }
+    if (skipReason === "query") {
       nitro.logger.warn(
         `Skipping route rule \`${key}\` in \`_redirects\`, as a destination query replaces the request query instead of merging it. The Nitro runtime still applies it.`
       );
@@ -295,10 +329,7 @@ async function writeCFRedirects(
     const to = redirect.to.replaceAll("**", ":splat");
     const baseFrom = getRedirectBaseSource(key, from);
     const baseTo = baseFrom === undefined ? undefined : getRedirectBaseTarget(redirect.to);
-    if (
-      matchesGeneratedRule(from, to) ||
-      (baseFrom !== undefined && baseTo !== undefined && matchesGeneratedRule(baseFrom, baseTo))
-    ) {
+    if (skipReason === "self-match") {
       nitro.logger.warn(
         `Skipping route rule \`${key}\` in \`_redirects\`, as its destination \`${redirect.to}\` would match the generated rule and redirect again. The Nitro runtime still applies it.`
       );
