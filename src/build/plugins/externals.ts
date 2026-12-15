@@ -3,11 +3,12 @@ import type { PackageJson } from "pkg-types";
 import type { ExternalsTraceOptions, TracedLayout } from "nf3";
 
 import { readFileSync } from "node:fs";
-import { resolve as nativeResolve } from "node:path";
+import { relative as nativeRelative, resolve as nativeResolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { createRequire } from "node:module";
 import { dirname, isAbsolute, join, normalize, relative } from "pathe";
 import MagicString from "magic-string";
+import picomatch from "picomatch";
 import { getPackageScope, resolveModulePath } from "exsolve";
 import consola from "consola";
 
@@ -458,17 +459,19 @@ export function collectDirectDepRoots(rootDir: string, conditions: string[]): st
 }
 
 function ignoreRuntimeExecutable(nft: ExternalsTraceOptions["nft"]): ExternalsTraceOptions["nft"] {
+  const base = nativeResolve(nft?.base ?? "/");
+  const execPath = normalize(process.execPath);
   const ignore = nft?.ignore;
-  if (typeof ignore === "function") {
-    const base = nativeResolve(nft?.base ?? "/");
-    const execPath = normalize(process.execPath);
-    return {
-      ...nft,
-      ignore: (path) => normalize(nativeResolve(base, path)) === execPath || ignore(path),
-    };
-  }
-  const paths = typeof ignore === "string" ? [ignore] : ignore || [];
-  return { ...nft, ignore: [...paths, process.execPath] };
+  const isIgnored =
+    typeof ignore === "function"
+      ? ignore
+      : ignore
+        ? picomatch([ignore].flat().map((p) => nativeRelative(base, nativeResolve(base, p))))
+        : undefined;
+  return {
+    ...nft,
+    ignore: (path) => normalize(nativeResolve(base, path)) === execPath || !!isIgnored?.(path),
+  };
 }
 
 function toImport(id: string): string | undefined {
