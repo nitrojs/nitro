@@ -5,7 +5,7 @@ import type { ExternalsTraceOptions, TracedLayout } from "nf3";
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { createRequire } from "node:module";
-import { dirname, isAbsolute, join, normalize, relative } from "pathe";
+import { dirname, isAbsolute, join, normalize, relative, resolve } from "pathe";
 import MagicString from "magic-string";
 import { getPackageScope, resolveModulePath } from "exsolve";
 import consola from "consola";
@@ -231,6 +231,7 @@ export function externals(opts: ExternalsOptions): Plugin {
           : undefined;
         tracedLayout = await traceNodeModules([...tracedPaths], {
           ...traceOpts,
+          nft: ignoreRuntimeExecutable(traceOpts.nft),
           fullTraceInclude: resolved?.fullTraceInclude,
           traceInclude,
           traceIncludeRoots: traceIncludeRoots?.length ? traceIncludeRoots : undefined,
@@ -453,6 +454,17 @@ export function collectDirectDepRoots(rootDir: string, conditions: string[]): st
     }
   }
   return [...roots];
+}
+
+function ignoreRuntimeExecutable(nft: ExternalsTraceOptions["nft"]): ExternalsTraceOptions["nft"] {
+  const ignore = nft?.ignore;
+  if (typeof ignore === "function") {
+    const base = resolve(nft?.base || "/");
+    const execPath = normalize(process.execPath);
+    return { ...nft, ignore: (path) => resolve(base, path) === execPath || ignore(path) };
+  }
+  const paths = typeof ignore === "string" ? [ignore] : ignore || [];
+  return { ...nft, ignore: [...paths, process.execPath] };
 }
 
 function toImport(id: string): string | undefined {
