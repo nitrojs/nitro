@@ -277,9 +277,36 @@ async function writeCFRedirects(
         continue;
       }
     }
+    const queryIndex = redirect.to.indexOf("?");
+    if (queryIndex !== -1) {
+      if (redirect.to.slice(queryIndex).includes("**")) {
+        nitro.logger.warn(
+          `Skipping route rule \`${key}\` in \`_redirects\`, as the splat cannot be escaped in a destination query. The Nitro runtime still applies it.`
+        );
+        continue;
+      }
+      nitro.logger.warn(
+        `Skipping route rule \`${key}\` in \`_redirects\`, as a destination query replaces the request query instead of merging it. The Nitro runtime still applies it.`
+      );
+      continue;
+    }
     const code = redirect.status;
     const from = joinURL(nitro.options.baseURL, routeToSplat(key));
     const to = redirect.to.replaceAll("**", ":splat");
+    const baseFrom = getRedirectBaseSource(key, from);
+    const baseTo = baseFrom === undefined ? undefined : getRedirectBaseTarget(redirect.to);
+    if (
+      matchesGeneratedRule(from, to) ||
+      (baseFrom !== undefined && baseTo !== undefined && matchesGeneratedRule(baseFrom, baseTo))
+    ) {
+      nitro.logger.warn(
+        `Skipping route rule \`${key}\` in \`_redirects\`, as its destination \`${redirect.to}\` would match the generated rule and redirect again. The Nitro runtime still applies it.`
+      );
+      continue;
+    }
+    if (baseFrom !== undefined && baseTo !== undefined) {
+      contents.push(`${baseFrom}\t${baseTo}\t${code}`);
+    }
     contents.push(`${from}\t${to}\t${code}`);
   }
   if (opts.includeFallback) {
@@ -575,4 +602,37 @@ function findAssetsConflict(
 function isWritableRoute(route: string): boolean {
   const { path, methods } = parseRouteKey(route);
   return !methods && isSplatExpressible(path, { file: "_redirects" });
+}
+
+// A `/**` route also matches its base path, which a `/*` splat rule does not.
+function getRedirectBaseSource(key: string, from: string): string | undefined {
+  const { path } = parseRouteKey(key);
+  return /\/\*\*(?::\w+)?$/.test(path) && from.endsWith("/*") && from !== "/*"
+    ? from.slice(0, -2)
+    : undefined;
+}
+
+function getRedirectBaseTarget(to: string): string {
+  return to.endsWith("/**") ? to.slice(0, -3) || "/" : to.replaceAll("**", "");
+}
+
+// Whether a generated `_redirects` rule would intercept its own destination.
+function matchesGeneratedRule(from: string, to: string): boolean {
+  if (!to.startsWith("/") || to.startsWith("//") || to.startsWith("/\\")) {
+    return false;
+  }
+  const path = to.split(/[?#]/)[0];
+  const pattern = from
+    .split("/")
+    .map((segment) => {
+      if (segment === "*") {
+        return ".*";
+      }
+      if (/^:[A-Za-z]\w*$/.test(segment)) {
+        return "[^/]+";
+      }
+      return segment.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    })
+    .join("/");
+  return new RegExp(`^${pattern}$`).test(path);
 }
