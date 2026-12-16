@@ -148,6 +148,8 @@ describe("dev server access", () => {
     expect(page.body).not.toMatch(rootDir);
     expect(page.body).toMatch("This development server is protected");
     expect(page.body).toMatch('autocomplete="one-time-code"');
+    expect(page.body).toMatch('autocapitalize="characters"');
+    expect(page.body).not.toMatch("inputmode");
     // The route is the only mention of the framework
     expect(page.body.replaceAll("/_nitro/access", "")).not.toMatch(/nitro/i);
 
@@ -196,7 +198,7 @@ describe("dev server access", () => {
 
   it("ends an access request after 5 wrong codes", async () => {
     const { secret, code } = await requestCode(foreign);
-    const wrong = code === "000000" ? "000001" : "000000";
+    const wrong = "000000";
     for (let remaining = 4; remaining >= 0; remaining--) {
       const res = await verifyCode(foreign, secret, wrong);
       expect(res.status).toBe(403);
@@ -211,7 +213,7 @@ describe("dev server access", () => {
     const dir = accessDir(rootDir);
     const token = crypto.randomUUID();
     await writeGrant(dir, { kind: "token", hash: hashSecret(token), expires: Date.now() + 60_000 });
-    const local = await createLocalToken(rootDir);
+    const local = await createLocalToken(accessDir(rootDir));
     expect((await foreign("/api", { headers: { cookie } })).status).toBe(200);
     expect((await foreign("/_vfs", { headers: { "x-nitro-dev-token": local.token } })).status).toBe(
       200
@@ -269,7 +271,7 @@ describe("dev server access", () => {
   });
 
   it("trusts `nitro fetch` with its local token", async () => {
-    const { token, release } = await createLocalToken(rootDir);
+    const { token, release } = await createLocalToken(accessDir(rootDir));
     const res = await foreign("/_vfs", { headers: { "x-nitro-dev-token": token } });
     expect(res.status).toBe(200);
     expect((await foreign("/_vfs", { headers: { "x-nitro-dev-token": "wrong" } })).status).toBe(
@@ -287,7 +289,7 @@ describe("dev server access", () => {
   });
 
   it("keeps serving when clients close connections during the access check", async () => {
-    const { token, release } = await createLocalToken(rootDir);
+    const { token, release } = await createLocalToken(accessDir(rootDir));
     const clients: { upgrade: boolean; headers: Record<string, string> }[] = [
       { upgrade: true, headers: {} },
       { upgrade: true, headers: { "x-nitro-dev-token": token } },
@@ -384,9 +386,7 @@ describe("dev server access options", () => {
       for (let round = 0; round < 2; round++) {
         const requests = await Promise.all([1, 2, 3].map(() => requestCode(remote)));
         const tries = requests.flatMap(({ secret, code }) =>
-          Array.from({ length: 5 }, () =>
-            verifyCode(remote, secret, code === "000000" ? "000001" : "000000")
-          )
+          Array.from({ length: 5 }, () => verifyCode(remote, secret, "000000"))
         );
         statuses.push(...(await Promise.all(tries)).map((res) => res.status));
       }
@@ -529,7 +529,7 @@ async function requestCode(remote: Remote) {
   const { secret } = JSON.parse(res.body);
   const line = logs.filter((log) => log.startsWith("Access code for")).at(-1)!;
   const code = line
-    .match(/: (\d{3}) (\d{3}) /)!
+    .match(/: ([A-Z2-9]{3})-([A-Z2-9]{3}) /)!
     .slice(1)
     .join("");
   expect(res.body).not.toMatch(code);
@@ -547,7 +547,11 @@ function verifyCode(remote: Remote, secret: string, code: string, ip = false) {
 
 async function approveDevice(remote: Remote) {
   const { secret, code } = await requestCode(remote);
-  const approved = await verifyCode(remote, secret, `${code.slice(0, 3)} ${code.slice(3)}`);
+  const approved = await verifyCode(
+    remote,
+    secret,
+    `${code.slice(0, 3)}-${code.slice(3)}`.toLowerCase()
+  );
   expect(approved.status).toBe(200);
   const setCookie = approved.headers["set-cookie"]![0]!;
   expect(setCookie).toMatch(/HttpOnly/);

@@ -5,7 +5,10 @@ import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { parseApproveArgs } from "../../src/cli/commands/approve.ts";
 import {
   AccessCodes,
+  CODE_ALPHABET,
   CODE_TTL,
+  formatCode,
+  normalizeCode,
   MAX_FAILURES,
   MAX_TRIES,
   useAccessCodes,
@@ -31,19 +34,34 @@ describe("dev access: access codes", () => {
     const codes = new AccessCodes();
     const a = codes.create("10.0.0.2", "Safari, iPhone")!;
     const b = codes.create("10.0.0.3", "Chrome, Android")!;
-    expect(a.request.code).toMatch(/^\d{6}$/);
+    expect(a.request.code).toMatch(/^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{6}$/);
     expect(codes.verify(b.secret, a.request.code).status).not.toBe("approved");
     expect(codes.verify("other", a.request.code)).toEqual({ status: "unknown" });
     expect(
-      codes.verify(a.secret, ` ${a.request.code.slice(0, 3)} ${a.request.code.slice(3)}`)
+      codes.verify(
+        a.secret,
+        ` ${a.request.code.slice(0, 3)}-${a.request.code.slice(3).toLowerCase()} `
+      )
     ).toMatchObject({ status: "approved", request: { ip: "10.0.0.2", label: "Safari, iPhone" } });
     expect(codes.verify(a.secret, a.request.code)).toEqual({ status: "unknown" });
+  });
+
+  it("are formatted and typed without ambiguous characters", () => {
+    expect(formatCode("K7F2QD")).toBe("K7F-2QD");
+    expect(normalizeCode(" k7f-2qd ")).toBe("K7F2QD");
+    const seen = new Set<string>();
+    for (let i = 0; i < 100; i++) {
+      seen.add(new AccessCodes().create("10.0.0.2", "a")!.request.code);
+    }
+    const chars = new Set([...seen].join(""));
+    expect([...chars].every((c) => CODE_ALPHABET.includes(c))).toBe(true);
+    expect(chars.size).toBeGreaterThan(25);
   });
 
   it("ends a request after 5 wrong codes", () => {
     const codes = new AccessCodes();
     const { secret, request } = codes.create("10.0.0.2", "a")!;
-    const wrong = request.code === "000000" ? "000001" : "000000";
+    const wrong = "000000";
     for (let i = 1; i < MAX_TRIES; i++) {
       expect(codes.verify(secret, wrong)).toEqual({
         status: "wrong",
@@ -63,7 +81,7 @@ describe("dev access: access codes", () => {
     for (let i = 0; i < MAX_FAILURES + 5; i++) {
       const created = codes.create(`10.0.${i}.1`, "a");
       if (created) {
-        const wrong = created.request.code === "000000" ? "000001" : "000000";
+        const wrong = "000000";
         results.push(codes.verify(created.secret, wrong));
       }
       if (i % 10 === 9) {
@@ -87,7 +105,7 @@ describe("dev access: access codes", () => {
       Array.from({ length: 40 }, async (_, i) => {
         await Promise.resolve();
         const { secret, request } = requests[i % requests.length]!;
-        return codes.verify(secret, request.code === "000000" ? "000001" : "000000");
+        return codes.verify(secret, "000000");
       })
     );
     expect(tries.filter((r) => r.status === "wrong")).toHaveLength(MAX_FAILURES);
@@ -139,7 +157,7 @@ describe("dev access: grants", () => {
     const grants = new Grants(dir, () => {});
     const session = await grants.add("session");
     await grants.add("ip", "10.0.0.2");
-    const local = await createLocalToken(join(dir, "../../.."));
+    const local = await createLocalToken(dir);
     const names = readdirSync(dir).sort();
     expect(names).toEqual(
       [

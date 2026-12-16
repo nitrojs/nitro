@@ -14,7 +14,7 @@ main{max-width:28rem;padding:2rem;text-align:center;line-height:1.5}
 h1{font-size:1.4rem;margin:0 0 .5rem}
 p{margin:.5rem 0;opacity:.85}
 button{font:inherit;padding:.6rem 1.4rem;margin-top:1rem;border-radius:.5rem;border:1px solid;cursor:pointer}
-input[type=text]{font:700 1.8rem ui-monospace,monospace;letter-spacing:.3rem;width:9ch;text-align:center;margin:1rem 0 .5rem;padding:.3rem}
+input[type=text]{font:700 1.8rem ui-monospace,monospace;letter-spacing:.2rem;width:10ch;text-align:center;text-transform:uppercase;margin:1rem 0 .5rem;padding:.3rem}
 label{display:block;margin:.5rem 0}
 [hidden]{display:none}`;
 
@@ -114,7 +114,7 @@ export function accessPage(opts: { accessURL: string; baseURL: string; status: n
 <button id="request" type="button">Request access</button>
 <form id="verify" hidden>
 <p>Type the access code shown in the terminal of the development server.</p>
-<input id="code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]*" maxlength="7" aria-label="Access code" required>
+<input id="code" type="text" autocomplete="one-time-code" autocapitalize="characters" autocorrect="off" spellcheck="false" maxlength="9" aria-label="Access code" required>
 <label><input id="ip" type="checkbox"> Also allow other apps on this device</label>
 <button id="submit" type="submit">Continue</button>
 </form>

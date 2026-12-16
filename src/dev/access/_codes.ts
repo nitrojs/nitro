@@ -9,6 +9,10 @@ export const MAX_TRIES = 5;
 export const MAX_FAILURES = 30;
 const FAILURE_WINDOW = 60 * 60_000;
 
+/** Letters and digits that cannot be mistaken for one another (no 0/O, 1/I/L). */
+export const CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+const CODE_LENGTH = 6;
+
 const MAX_PENDING = 20;
 const MAX_PENDING_PER_IP = 3;
 
@@ -27,7 +31,7 @@ export type VerifyResult =
   | { status: "unknown" | "paused" };
 
 /**
- * Access requests of browsers. A request gets a 6-digit code, shown in the terminal of the dev
+ * Access requests of browsers. A request gets a 6-character code, shown in the terminal of the dev
  * server only, and a secret kept by the browser: the code is only accepted with that secret. Each
  * request has 5 tries, and 30 wrong codes per hour (whatever the request or client) pause codes.
  */
@@ -52,7 +56,10 @@ export class AccessCodes {
       return;
     }
     const secret = randomSecret();
-    const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
+    const code = Array.from(
+      { length: CODE_LENGTH },
+      () => CODE_ALPHABET[randomInt(CODE_ALPHABET.length)]
+    ).join("");
     const request: CodeRequest = { code, ip, label, expires: Date.now() + CODE_TTL, tries: 0 };
     this.#requests.set(hashSecret(secret), request);
     return { secret, request };
@@ -70,7 +77,7 @@ export class AccessCodes {
       return { status: "paused" };
     }
     request.tries++;
-    if (safeEqual(code.replace(/\D/g, ""), request.code)) {
+    if (safeEqual(normalizeCode(code), request.code)) {
       this.#requests.delete(hash);
       return { status: "approved", request };
     }
@@ -111,7 +118,12 @@ export function useAccessCodes(rootDir: string): AccessCodes {
   return codes;
 }
 
-/** `482913` → `482 913`. */
+/** `K7F2QD` → `K7F-2QD`. */
 export function formatCode(code: string): string {
-  return `${code.slice(0, 3)} ${code.slice(3)}`;
+  return `${code.slice(0, 3)}-${code.slice(3)}`;
+}
+
+/** A typed code: case-insensitive, without spaces and dashes. */
+export function normalizeCode(code: string): string {
+  return code.replace(/[\s-]/g, "").toUpperCase();
 }
