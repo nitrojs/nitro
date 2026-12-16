@@ -2,6 +2,7 @@ import { promises as fsp } from "node:fs";
 import { Miniflare } from "miniflare";
 import { resolve } from "pathe";
 import { isWindows } from "std-env";
+import { joinURL } from "ufo";
 import { describe, expect, it } from "vitest";
 
 import { setupTest, testNitro } from "../tests.ts";
@@ -210,378 +211,445 @@ describe.skipIf(skip)("nitro:preset:cloudflare-module", async () => {
     expect(code).toMatch(/createRequire\)?\(import\.meta\.url \|\| "file:\/\/\/"\)/);
   });
 
-  describe.for([["/"], ["/base/"]])(
-    "_headers (%s)",
-    async ([baseURL]) => {
-      const ctx = await setupTest("cloudflare-module", {
-        outDirSuffix: "-cf-headers" + baseURL.replace("/", "-"),
-        config: {
-          baseURL: baseURL,
-          routeRules: {
-            "/": {
-              headers: {
-                "x-cf-test-root": "test", // Should only appear on root level.
-              },
+  describe.for([["/"], ["/base/"]])("_headers (%s)", async ([baseURL]) => {
+    const ctx = await setupTest("cloudflare-module", {
+      outDirSuffix: "-cf-headers" + baseURL.replace("/", "-"),
+      config: {
+        baseURL: baseURL,
+        routeRules: {
+          "/": {
+            headers: {
+              "x-cf-test-root": "test", // Should only appear on root level.
             },
-            "/_header/**": {
-              headers: {
-                "x-cf-test": "0",
-                "x-cf-inherit": "0", // Only output once in file, but should appear on all resolved values.
-                "x-cf-splat": ":splat",
-              },
+          },
+          "/_header/**": {
+            headers: {
+              "x-cf-test": "0",
+              "x-cf-inherit": "0", // Only output once in file, but should appear on all resolved values.
+              "x-cf-splat": ":splat",
             },
-            "/_header/0": {
-              headers: {
-                "x-cf-test": "0", // Omitted because it matches parent
-              },
+          },
+          "/_header/0": {
+            headers: {
+              "x-cf-test": "0", // Omitted because it matches parent
             },
-            "/_header/a": {
-              headers: {
-                "x-cf-test": "a", // Static path overrides parent
-              },
+          },
+          "/_header/a": {
+            headers: {
+              "x-cf-test": "a", // Static path overrides parent
             },
-            "/_header/B": {
-              headers: {
-                "X-CF-Test": "0", // Omitted because of case-insensitive match to parent
-              },
+          },
+          "/_header/B": {
+            headers: {
+              "X-CF-Test": "0", // Omitted because of case-insensitive match to parent
             },
-            "/_header/1/**": {
-              headers: {
-                "x-cf-test": "1", // Wildcard path overrides parent
-              },
+          },
+          "/_header/1/**": {
+            headers: {
+              "x-cf-test": "1", // Wildcard path overrides parent
             },
-            "/_header/1/2/**": {
-              headers: {
-                "x-cf-test": "2", // Intermediary value for testing nested value
-              },
+          },
+          "/_header/1/2/**": {
+            headers: {
+              "x-cf-test": "2", // Intermediary value for testing nested value
             },
-            "/_header/1/2/1": {
-              headers: {
-                "x-cf-test": "1", // Matches up two levels, but needs override from immediate parent
-              },
+          },
+          "/_header/1/2/1": {
+            headers: {
+              "x-cf-test": "1", // Matches up two levels, but needs override from immediate parent
             },
-            "/_header/1/2/2": {
-              headers: {
-                "x-cf-test": "2", // Matches parent, should be omitted
-              },
+          },
+          "/_header/1/2/2": {
+            headers: {
+              "x-cf-test": "2", // Matches parent, should be omitted
             },
-            "/_header/2/2/0": {
-              headers: {
-                "x-cf-test": "0", // Matches top level with no intermediary - should be omitted.
-              },
+          },
+          "/_header/2/2/0": {
+            headers: {
+              "x-cf-test": "0", // Matches top level with no intermediary - should be omitted.
             },
-            "/_header/with-parameter/:param": {
-              headers: {
-                "x-cf-param-static": "1",
-                "x-cf-param-dynamic": ":param",
-              },
+          },
+          "/_header/with-parameter/:param": {
+            headers: {
+              "x-cf-param-static": "1",
+              "x-cf-param-dynamic": ":param",
             },
-            "/_header/with-parameter/:param/a": {
-              headers: {
-                "x-cf-param-static": "2",
-                "x-cf-param-dynamic": ":param",
-              },
+          },
+          "/_header/with-parameter/:param/a": {
+            headers: {
+              "x-cf-param-static": "2",
+              "x-cf-param-dynamic": ":param",
             },
-            "/_header/with-splat-value/**": {
-              headers: {
-                // Matches inherited value, but needs to be detached first so splat resolves to correct portion of path.
-                "x-cf-splat": ":splat",
-              },
+          },
+          "/_header/with-splat-value/**": {
+            headers: {
+              // Matches inherited value, but needs to be detached first so splat resolves to correct portion of path.
+              "x-cf-splat": ":splat",
             },
-            "/_header/with-splat-value/with-param/:param/**": {
-              headers: {
-                "x-cf-splat": ":splat",
-                "x-cf-param": ":param",
-              },
+          },
+          "/_header/with-splat-value/with-param/:param/**": {
+            headers: {
+              "x-cf-splat": ":splat",
+              "x-cf-param": ":param",
             },
-            "/_header/with-splat-value/with-param/same-param/:param/**": {
-              headers: {
-                "x-cf-splat": ":splat",
-                "x-cf-param": ":param",
-              },
+          },
+          "/_header/with-splat-value/with-param/same-param/:param/**": {
+            headers: {
+              "x-cf-splat": ":splat",
+              "x-cf-param": ":param",
             },
-            "/_header/splat-param-overlap/**": {
-              headers: {
-                "x-cf-test": "0",
-              },
+          },
+          "/_header/splat-param-overlap/**": {
+            headers: {
+              "x-cf-test": "0",
             },
-            "/_header/splat-param-overlap/:param/**": {
-              headers: {
-                "x-cf-test": "1",
-              },
+          },
+          "/_header/splat-param-overlap/:param/**": {
+            headers: {
+              "x-cf-test": "1",
             },
-            "/_header/splat-param-overlap/cjhvmp/**": {
-              headers: {
-                "x-cf-test": "0", // Needs to be detached from param value so can reset to match splat.
-              },
+          },
+          "/_header/splat-param-overlap/cjhvmp/**": {
+            headers: {
+              "x-cf-test": "0", // Needs to be detached from param value so can reset to match splat.
             },
-            "/_header/splat-param-overlap/zbqpol": {
-              headers: {
-                "x-cf-test": "1",
-              },
+          },
+          "/_header/splat-param-overlap/zbqpol": {
+            headers: {
+              "x-cf-test": "1",
             },
-            "//leading-slash": {
-              headers: {
-                "x-leading-slash": "1",
-              },
+          },
+          "/_header/depth-merging/**": {
+            headers: {
+              "x-cf-test": "vloalc",
+              "x-cf-depth-merge-hxvjdr": "1",
             },
-            "/_header/trailing-slash/": {
-              headers: {
-                "x-trailing-slash": "1",
-              },
+          },
+          "/_header/depth-merging/:a/bar/**": {
+            headers: {
+              "x-cf-test": "ijqoma",
+              "x-cf-depth-merge-ctrlyc": "1",
             },
-            "/_header/empty//segment": {
-              headers: {
-                "x-empty-segment": "1",
-              },
+          },
+          "/_header/depth-merging/:z/**": {
+            headers: {
+              "x-cf-test": "vloalc",
+              "x-cf-depth-merge-ydadeo": "1",
             },
-            "/_header/undefined": {},
-            "/_header/empty": {
-              headers: {},
+          },
+          "/_header/depth-merging/foo/bar/baz": {
+            headers: {
+              "x-cf-test": "vloalc",
+              "x-cf-depth-merge-ztjltt": "1",
             },
-            // Unsupported, will be skipped in output.
-            "/_header/middle/**/splat": {
-              headers: {
-                "x-cf-middle-splat": "1",
-              },
+          },
+          "//leading-slash": {
+            headers: {
+              "x-leading-slash": "1",
+            },
+          },
+          "/_header/trailing-slash/": {
+            headers: {
+              "x-trailing-slash": "1",
+            },
+          },
+          "/_header/empty//segment": {
+            headers: {
+              "x-empty-segment": "1",
+            },
+          },
+          "/_header/undefined": {},
+          "/_header/empty": {
+            headers: {},
+          },
+          // Unsupported, will be skipped in output.
+          "/_header/middle/**/splat": {
+            headers: {
+              "x-cf-middle-splat": "1",
             },
           },
         },
-      });
+      },
+    });
 
-      it("should generate a _headers file", async () => {
-        const config = await fsp.readFile(resolve(ctx.outDir + "/public", "_headers"), "utf8");
-        expect(config).toMatch(`${ctx.nitro.options.baseURL}
-  x-cf-test-root: test
-${ctx.nitro.options.baseURL}*
+    it("should generate a _headers file", async () => {
+      const config = await fsp.readFile(resolve(ctx.outDir + "/public", "_headers"), "utf8");
+      expect(config).toMatch(`${baseURL}*
   x-test: test
-${ctx.nitro.options.baseURL}/leading-slash
-  x-leading-slash: 1
-${ctx.nitro.options.baseURL}_header/*
+${baseURL}
+  x-cf-test-root: test
+${baseURL}_header/*
   x-cf-test: 0
   x-cf-inherit: 0
   x-cf-splat: :splat
-${ctx.nitro.options.baseURL}_header/1/*
-  ! x-cf-test
-  x-cf-test: 1
-${ctx.nitro.options.baseURL}_header/1/2/*
-  ! x-cf-test
-  x-cf-test: 2
-${ctx.nitro.options.baseURL}_header/1/2/1
-  ! x-cf-test
-  x-cf-test: 1
-${ctx.nitro.options.baseURL}_header/a
+${baseURL}_header/a
   ! x-cf-test
   x-cf-test: a
-${ctx.nitro.options.baseURL}_header/empty//segment
-  x-empty-segment: 1
-${ctx.nitro.options.baseURL}_header/splat-param-overlap/:param/*
+${baseURL}/leading-slash
+  x-leading-slash: 1
+${baseURL}build/*
+  cache-control: public, max-age=3600, immutable
+${baseURL}rules/cors
+  access-control-allow-methods: GET
+${baseURL}rules/headers
+  cache-control: s-maxage=60
+${baseURL}single-headers/*
+  x-single: single
+${baseURL}_header/1/*
   ! x-cf-test
   x-cf-test: 1
-${ctx.nitro.options.baseURL}_header/splat-param-overlap/cjhvmp/*
+${baseURL}_header/depth-merging/*
   ! x-cf-test
-  x-cf-test: 0
-${ctx.nitro.options.baseURL}_header/splat-param-overlap/zbqpol
+  x-cf-test: vloalc
+  x-cf-depth-merge-hxvjdr: 1
+${baseURL}_header/splat-param-overlap/zbqpol
   ! x-cf-test
   x-cf-test: 1
-${ctx.nitro.options.baseURL}_header/trailing-slash/
+${baseURL}_header/trailing-slash/
   x-trailing-slash: 1
-${ctx.nitro.options.baseURL}_header/with-parameter/:param
+${baseURL}_header/with-parameter/:param
   x-cf-param-static: 1
   x-cf-param-dynamic: :param
-${ctx.nitro.options.baseURL}_header/with-parameter/:param/a
-  x-cf-param-static: 2
-  x-cf-param-dynamic: :param
-${ctx.nitro.options.baseURL}_header/with-splat-value/*
+${baseURL}_header/with-splat-value/*
   ! x-cf-splat
   x-cf-splat: :splat
-${ctx.nitro.options.baseURL}_header/with-splat-value/with-param/:param/*
+${baseURL}_header/1/2/*
+  ! x-cf-test
+  x-cf-test: 2
+${baseURL}_header/1/2/1
+  ! x-cf-test
+  x-cf-test: 1
+${baseURL}_header/depth-merging/:z/*
+  x-cf-depth-merge-ydadeo: 1
+${baseURL}_header/empty//segment
+  x-empty-segment: 1
+${baseURL}_header/splat-param-overlap/:param/*
+  ! x-cf-test
+  x-cf-test: 1
+${baseURL}_header/splat-param-overlap/cjhvmp/*
+  ! x-cf-test
+  x-cf-test: 0
+${baseURL}_header/with-parameter/:param/a
+  x-cf-param-static: 2
+  x-cf-param-dynamic: :param
+${baseURL}_header/depth-merging/:a/bar/*
+  ! x-cf-test
+  x-cf-test: ijqoma
+  x-cf-depth-merge-ctrlyc: 1
+${baseURL}_header/depth-merging/foo/bar/baz
+  ! x-cf-test
+  x-cf-test: vloalc
+  x-cf-depth-merge-ztjltt: 1
+${baseURL}_header/with-splat-value/with-param/:param/*
   ! x-cf-splat
   x-cf-splat: :splat
   x-cf-param: :param
-${ctx.nitro.options.baseURL}_header/with-splat-value/with-param/same-param/:param/*
+${baseURL}_header/with-splat-value/with-param/same-param/:param/*
   ! x-cf-splat
   x-cf-splat: :splat
   ! x-cf-param
-  x-cf-param: :param
-${ctx.nitro.options.baseURL}build/*
-  cache-control: public, max-age=3600, immutable
-${ctx.nitro.options.baseURL}rules/cors
-  access-control-allow-methods: GET
-${ctx.nitro.options.baseURL}rules/headers
-  cache-control: s-maxage=60
-${ctx.nitro.options.baseURL}single-headers/*
-  x-single: single`);
-      });
+  x-cf-param: :param`);
+    });
 
-      it("resolved header values", async () => {
-        const pathHeaders: [string, Record<string, string | null>][] = [
-          [
-            "_header/vlskqb",
-            {
-              "x-cf-test-root": null,
-              "x-cf-test": "0",
-              "x-cf-inherit": "0",
-              "x-cf-splat": "vlskqb",
-            },
-          ],
-          [
-            "_header/1/jvebrm",
-            {
-              "x-cf-test": "1",
-              "x-cf-inherit": "0",
-            },
-          ],
-          [
-            "_header/1/2/nvgkos",
-            {
-              "x-cf-test": "2",
-              "x-cf-inherit": "0",
-            },
-          ],
-          [
-            "_header/1/2/1",
-            {
-              "x-cf-test": "1",
-              "x-cf-inherit": "0",
-            },
-          ],
-          [
-            "_header/a",
-            {
-              "x-cf-test": "a",
-              "x-cf-inherit": "0",
-            },
-          ],
-          [
-            "_header/with-parameter/dfshim",
-            {
-              "x-cf-param-static": "1",
-              "x-cf-param-dynamic": "dfshim",
-              "x-cf-inherit": "0",
-            },
-          ],
-          [
-            "_header/with-parameter/youukx/a",
-            {
-              "x-cf-param-static": "2",
-              "x-cf-param-dynamic": "youukx",
-              "x-cf-inherit": "0",
-            },
-          ],
-          [
-            "_header/with-parameter/jxkhby/b",
-            {
-              "x-cf-param": null, // Values on parameterized paths aren't inherited.
-              "x-cf-param-dynamic": null,
-              "x-cf-inherit": "0",
-            },
-          ],
-          [
-            "_header/with-splat-value/jyvxxl",
-            {
-              "x-cf-inherit": "0",
-              "x-cf-splat": "jyvxxl",
-            },
-          ],
-          [
-            "_header/with-splat-value/with-param/ctpwgf/zaljqf",
-            {
-              "x-cf-inherit": "0",
-              "x-cf-splat": "zaljqf",
-              "x-cf-param": "ctpwgf",
-            },
-          ],
-          [
-            "_header/with-splat-value/with-param/same-param/bikdub/vxpozh",
-            {
-              "x-cf-inherit": "0",
-              "x-cf-splat": "vxpozh",
-              "x-cf-param": "bikdub",
-            },
-          ],
-          [
-            "_header/without-splat-value/oqxfdn",
-            {
-              "x-cf-inherit": "0",
-              "x-cf-splat": "without-splat-value/oqxfdn",
-            },
-          ],
-          [
-            "_header/splat-param-overlap/oaugnq", // Matches _header/splat-param-overlap/**
-            {
-              "x-cf-test": "0",
-            },
-          ],
-          [
-            "_header/splat-param-overlap/brsvhe/ngjmkh", // Matches _header/splat-param-overlap/:param/**
-            {
-              "x-cf-test": "1",
-            },
-          ],
-          [
-            "_header/splat-param-overlap/cjhvmp/skxghp", // Matches _header/splat-param-overlap/cjhvmp/**
-            {
-              "x-cf-test": "0",
-            },
-          ],
-          [
-            "_header/splat-param-overlap/zbqpol",
-            {
-              "x-cf-test": "1",
-            },
-          ],
-          [
-            "_header/trailing-slash/",
-            {
-              "x-trailing-slash": "1",
-            },
-          ],
-        ];
-        for (const [path, _] of pathHeaders) {
-          await fsp.cp(
-            resolve(ctx.outDir + "/public" + ctx.nitro.options.baseURL, "build/test.txt"),
-            resolve(
-              ctx.outDir + "/public" + ctx.nitro.options.baseURL,
-              path + (path.endsWith("/") ? "/index.html" : "")
-            )
-          );
-        }
-
-        const mf = new Miniflare({
-          modules: true,
-          compatibilityDate: "2025-04-01",
-          scriptPath: resolve(ctx.outDir, "server/index.mjs"),
-          modulesRules: [{ type: "CompiledWasm", include: ["**/*.wasm"] }],
-          compatibilityFlags: ["nodejs_compat", "no_nodejs_compat_v2"],
-          bindings: { ...ctx.env },
-          assets: {
-            directory: resolve(ctx.outDir, "public"),
-            binding: "ASSETS",
-            routerConfig: { has_user_worker: true },
-            assetConfig: { html_handling: "auto-trailing-slash", not_found_handling: "none" },
+    it("resolved header values", async () => {
+      const pathHeaders: [string, Record<string, string | null>][] = [
+        [
+          "_header/vlskqb",
+          {
+            "x-cf-test-root": null,
+            "x-cf-test": "0",
+            "x-cf-inherit": "0",
+            "x-cf-splat": "vlskqb",
           },
-        });
+        ],
+        [
+          "_header/1/jvebrm",
+          {
+            "x-cf-test": "1",
+            "x-cf-inherit": "0",
+          },
+        ],
+        [
+          "_header/1/2/nvgkos",
+          {
+            "x-cf-test": "2",
+            "x-cf-inherit": "0",
+          },
+        ],
+        [
+          "_header/1/2/1",
+          {
+            "x-cf-test": "1",
+            "x-cf-inherit": "0",
+          },
+        ],
+        [
+          "_header/a",
+          {
+            "x-cf-test": "a",
+            "x-cf-inherit": "0",
+          },
+        ],
+        [
+          "_header/with-parameter/dfshim",
+          {
+            "x-cf-param-static": "1",
+            "x-cf-param-dynamic": "dfshim",
+            "x-cf-inherit": "0",
+          },
+        ],
+        [
+          "_header/with-parameter/youukx/a",
+          {
+            "x-cf-param-static": "2",
+            "x-cf-param-dynamic": "youukx",
+            "x-cf-inherit": "0",
+          },
+        ],
+        [
+          "_header/with-parameter/jxkhby/b",
+          {
+            "x-cf-param": null, // Values on parameterized paths aren't inherited.
+            "x-cf-param-dynamic": null,
+            "x-cf-inherit": "0",
+          },
+        ],
+        [
+          "_header/with-splat-value/jyvxxl",
+          {
+            "x-cf-inherit": "0",
+            "x-cf-splat": "jyvxxl",
+          },
+        ],
+        [
+          "_header/with-splat-value/with-param/ctpwgf/zaljqf",
+          {
+            "x-cf-inherit": "0",
+            "x-cf-splat": "zaljqf",
+            "x-cf-param": "ctpwgf",
+          },
+        ],
+        [
+          "_header/with-splat-value/with-param/same-param/bikdub/vxpozh",
+          {
+            "x-cf-inherit": "0",
+            "x-cf-splat": "vxpozh",
+            "x-cf-param": "bikdub",
+          },
+        ],
+        [
+          "_header/without-splat-value/oqxfdn",
+          {
+            "x-cf-inherit": "0",
+            "x-cf-splat": "without-splat-value/oqxfdn",
+          },
+        ],
+        [
+          "_header/splat-param-overlap/oaugnq", // Matches _header/splat-param-overlap/**
+          {
+            "x-cf-test": "0",
+          },
+        ],
+        [
+          "_header/splat-param-overlap/brsvhe/ngjmkh", // Matches _header/splat-param-overlap/:param/**
+          {
+            "x-cf-test": "1",
+          },
+        ],
+        [
+          "_header/splat-param-overlap/cjhvmp/skxghp", // Matches _header/splat-param-overlap/cjhvmp/**
+          {
+            "x-cf-test": "0",
+          },
+        ],
+        [
+          "_header/splat-param-overlap/zbqpol",
+          {
+            "x-cf-test": "1",
+          },
+        ],
+        [
+          "_header/depth-merging/nedevj", // Matches _header/depth-merging/**
+          {
+            "x-cf-test": "vloalc",
+            "x-cf-depth-merge-hxvjdr": "1",
+          },
+        ],
+        [
+          "_header/depth-merging/gxgkla/cpzsil", // Matches _header/depth-merging/:z/**
+          {
+            "x-cf-test": "vloalc",
+            "x-cf-depth-merge-hxvjdr": "1",
+            "x-cf-depth-merge-ydadeo": "1",
+          },
+        ],
+        [
+          "_header/depth-merging/fkjoce/bar/nmylcx", // Matches _header/depth-merging/:a/bar/** and _header/depth-merging/:z/**
+          {
+            "x-cf-test": "ijqoma",
+            "x-cf-depth-merge-hxvjdr": "1",
+            "x-cf-depth-merge-ydadeo": "1",
+            "x-cf-depth-merge-ctrlyc": "1",
+          },
+        ],
+        [
+          "_header/depth-merging/foo/bar/baz",
+          {
+            "x-cf-test": "vloalc",
+            "x-cf-depth-merge-hxvjdr": "1",
+            "x-cf-depth-merge-ctrlyc": "1",
+            "x-cf-depth-merge-ydadeo": "1",
+            "x-cf-depth-merge-ztjltt": "1",
+          },
+        ],
+        [
+          "_header/trailing-slash/",
+          {
+            "x-trailing-slash": "1",
+          },
+        ],
+      ];
+      for (const [path, _] of pathHeaders) {
+        await fsp.cp(
+          resolve(ctx.outDir + "/public" + baseURL, "build/test.txt"),
+          resolve(
+            ctx.outDir + "/public" + baseURL,
+            joinURL(".", path, path.endsWith("/") ? "/index.html" : "")
+          )
+        );
+      }
 
-        try {
-          for (const [path, headers] of pathHeaders) {
-            const found = await mf.dispatchFetch(
-              "http://localhost" + ctx.nitro.options.baseURL + path
-            );
-            expect(found.status, path).toBe(200);
-
-            for (const headerName in headers) {
-              expect(found.headers.get(headerName), `${path}: ${headerName}`).toBe(
-                headers[headerName]
-              );
-            }
-          }
-        } finally {
-          await mf.dispose();
-        }
+      const mf = new Miniflare({
+        modules: true,
+        compatibilityDate: "2025-04-01",
+        scriptPath: resolve(ctx.outDir, "server/index.mjs"),
+        modulesRules: [{ type: "CompiledWasm", include: ["**/*.wasm"] }],
+        compatibilityFlags: ["nodejs_compat", "no_nodejs_compat_v2"],
+        bindings: { ...ctx.env },
+        assets: {
+          directory: resolve(ctx.outDir, "public"),
+          binding: "ASSETS",
+          routerConfig: { has_user_worker: true },
+          assetConfig: { html_handling: "auto-trailing-slash", not_found_handling: "none" },
+        },
       });
-    }
-  );
+
+      try {
+        for (const [path, headers] of pathHeaders) {
+          const found = await mf.dispatchFetch("http://localhost" + baseURL + path);
+          expect(found.status, path).toBe(200);
+
+          for (const headerName in headers) {
+            expect(found.headers.get(headerName), `${path}: ${headerName}`).toBe(
+              headers[headerName]
+            );
+          }
+        }
+      } finally {
+        await mf.dispose();
+      }
+    });
+  });
 });
 
 async function connectWebSocket(url: URL) {

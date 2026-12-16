@@ -87,13 +87,6 @@ export interface CloudflareOptions {
   };
 }
 
-export type CloudflareHeaderTreeNode = {
-  path: string;
-  splatHeaders: Record<string, string> | undefined;
-  headers: Record<string, string> | undefined;
-  children: Map<string, CloudflareHeaderTreeNode>;
-};
-
 declare module "nitro/types" {
   export interface NitroRuntimeHooks {
     // https://developers.cloudflare.com/workers/runtime-apis/handlers/scheduled/

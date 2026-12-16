@@ -1,5 +1,5 @@
 import type { Nitro } from "nitro/types";
-import type { WranglerConfig, CloudflarePagesRoutes, CloudflareHeaderTreeNode } from "./types.ts";
+import type { WranglerConfig, CloudflarePagesRoutes } from "./types.ts";
 import { existsSync } from "node:fs";
 import { readFile, rename } from "node:fs/promises";
 import { relative, dirname, extname } from "node:path";
@@ -110,56 +110,20 @@ function comparePaths(a: string, b: string) {
 }
 
 /**
- * Route rules header values as an array of lines for the _headers file.
+ * Test whether a path (e.g. /foo/bar/baz) matches a pattern (e.g. /foo/*; /foo/bar/:param)
  */
-function getRouteRulesHeaders(nitro: Nitro): string[] {
-  const tree: CloudflareHeaderTreeNode = {
-    path: nitro.options.baseURL,
-    splatHeaders: undefined,
-    headers: undefined,
-    children: new Map(),
-  };
-
-  for (const [path, routeRules] of Object.entries(nitro.options.routeRules)) {
-    if (!hasHeaders(routeRules) || skipUnsupportedRoute(nitro, { route: path, file: "_headers" }))
-      continue;
-
-    const pathParts = path == "/" ? [] : routeToSplat(path).slice(1).split("/");
-    let currentNode = tree;
-    for (let i = 0; i < pathParts.length; i++) {
-      const part = pathParts[i];
-
-      // Don't create a node for trailing splat.
-      if (i == pathParts.length - 1 && part == "*") break;
-
-      let nextNode = currentNode.children.get(part);
-      if (!nextNode) {
-        nextNode = {
-          path: nitro.options.baseURL + pathParts.slice(0, i + 1).join("/"),
-          splatHeaders: undefined,
-          headers: undefined,
-          children: new Map(),
-        };
-        currentNode.children.set(part, nextNode);
-      }
-
-      currentNode = nextNode;
-    }
-
-    const loweredHeaders = Object.fromEntries(
-      Object.entries(routeRules.headers || {}).map(([header, value]) => [
-        header.toLowerCase(),
-        value,
-      ])
-    );
-    if (pathParts.at(-1) === "*") {
-      currentNode.splatHeaders = loweredHeaders;
-    } else {
-      currentNode.headers = loweredHeaders;
-    }
+function inheritedPathMatches(inheritedPath: string, path: string) {
+  const inheritedPathParts = inheritedPath.split("/");
+  const pathParts = path.split("/");
+  for (let i = 0; i < pathParts.length; i++) {
+    if (i >= inheritedPathParts.length) return false;
+    if (inheritedPathParts[i] == "*") return true;
+    if (inheritedPathParts[i].startsWith(":")) continue;
+    if (inheritedPathParts[i] != pathParts[i]) return false;
   }
-
-  return processHeaderTree(tree);
+  if (inheritedPathParts.at(-1)?.startsWith(":") && inheritedPathParts.length == pathParts.length)
+    return true;
+  return false;
 }
 /**
  * Filter and format header rules for a path.
@@ -190,68 +154,53 @@ function processHeaderValues(
       return prev;
     }, []);
 }
-
-function inheritedPathMatches(inheritedPath: string, path: string) {
-  const inheritedPathParts = inheritedPath.split("/");
-  const pathParts = path.split("/");
-  for (let i = 0; i < pathParts.length; i++) {
-    if (inheritedPathParts[i] == "*") return true;
-    if (inheritedPathParts[i].startsWith(":")) continue;
-    if (inheritedPathParts[i] != pathParts[i]) return false;
-  }
-  return false;
-}
 /**
- * Recursively process a tree of header rules into an array of _headers file output lines.
+ * Route rules header values as an array of lines for the _headers file.
  */
-function processHeaderTree(
-  tree: CloudflareHeaderTreeNode,
-  inheritableHeaders: Map<string, Record<string, string>> = new Map()
-): string[] {
+function getRouteRulesHeaders(nitro: Nitro): string[] {
   const contents: string[] = [];
 
-  if (tree.headers) {
-    let inheritedHeaders = {};
-    for (const [iPath, iHeaders] of inheritableHeaders.entries()) {
-      if (inheritedPathMatches(iPath, tree.path)) {
-        inheritedHeaders = {
-          ...inheritedHeaders,
-          ...iHeaders,
-        };
+  const inheritableHeaders: Map<string, Record<string, string>> = new Map();
+  Object.entries(nitro.options.routeRules)
+    .filter(
+      ([path, routeRules]) =>
+        hasHeaders(routeRules) && !skipUnsupportedRoute(nitro, { route: path, file: "_headers" })
+    )
+    .map(([path, routeRules]): [string, Record<string, string>] => {
+      return [
+        routeToSplat(path),
+        Object.fromEntries(
+          Object.entries(routeRules.headers || {}).map(([header, value]) => [
+            header.toLowerCase(),
+            value,
+          ])
+        ),
+      ];
+    })
+    .sort(([a], [b]) => {
+      if (a == "/*") return -1;
+      if (b == "/*") return 1;
+      return comparePaths(a, b);
+    })
+    .forEach(([path, headers]) => {
+      let inheritedHeaders = {};
+      Array.from(inheritableHeaders.entries()).forEach(([iPath, iHeaders]) => {
+        if (inheritedPathMatches(iPath, path)) {
+          inheritedHeaders = {
+            ...inheritedHeaders,
+            ...iHeaders,
+          };
+        }
+      });
+      const headerValues = processHeaderValues(headers, inheritedHeaders);
+      if (headerValues.length > 0) {
+        contents.push(joinURL(nitro.options.baseURL, path), ...headerValues);
       }
-    }
-    const headerValues = processHeaderValues(tree.headers, inheritedHeaders);
-    if (headerValues.length > 0) {
-      contents.push(tree.path, ...headerValues);
-    }
-  }
 
-  if (tree.splatHeaders) {
-    let inheritedSplatHeaders = {};
-    for (const [iPath, iHeaders] of inheritableHeaders.entries()) {
-      if (inheritedPathMatches(iPath, tree.path + "/*")) {
-        inheritedSplatHeaders = {
-          ...inheritedSplatHeaders,
-          ...iHeaders,
-        };
+      if (path.endsWith("*") || /:[A-Za-z]\w*/.test(path)) {
+        inheritableHeaders.set(path, headers);
       }
-    }
-    inheritableHeaders.set(joinURL(tree.path, "*"), {
-      ...inheritedSplatHeaders,
-      ...tree.splatHeaders,
     });
-    const splatHeaderValues = processHeaderValues(tree.splatHeaders, inheritedSplatHeaders);
-    if (splatHeaderValues.length > 0) {
-      contents.push(joinURL(tree.path, "/*"), ...splatHeaderValues);
-    }
-  }
-
-  for (const [_, child] of Array.from(tree.children.entries()).sort(([aPath], [bPath]) =>
-    aPath.localeCompare(bPath)
-  )) {
-    contents.push(...processHeaderTree(child, inheritableHeaders));
-  }
-
   return contents;
 }
 
