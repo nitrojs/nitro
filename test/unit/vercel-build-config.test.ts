@@ -230,6 +230,141 @@ describe("vercel config with `redirect: false`", () => {
   });
 });
 
+describe("vercel config with `proxy: false`", () => {
+  let routes: Route[];
+
+  beforeAll(async () => {
+    routes = await buildRoutes({
+      routeRules: {
+        "/api/**": { proxy: { to: "https://up.example.com/**" }, headers: { "x-api": "1" } },
+        "/api/me/**": { proxy: false },
+        "/api/me/cdn/**": { proxy: { to: "https://me.example.com/**" } },
+        "/api/me/old": { redirect: { to: "/new", status: 307 } },
+        "/api/me/hdr": { headers: { "x-api": "2" } },
+        "/api/keep": { redirect: false },
+        "/r/**": { redirect: { to: "/x", status: 307 } },
+        "/r/keep": { proxy: false },
+        "/mp/**": { proxy: { to: "https://example.com/**" }, headers: { "x-mp": "1" } },
+        "GET /mp/me/**": { proxy: false },
+        "GET /gp/**": { proxy: { to: "https://example.com/**" } },
+        "GET /gp/me/**": { proxy: false },
+      },
+      publicAssets: [{ dir: "/public/api/me/assets", baseURL: "/api/me/assets", maxAge: 3600 }],
+    } as Partial<NitroOptions>);
+  });
+
+  const rewrite = (path: string, method?: string) => {
+    const route = firstMatch(routes, path, method);
+    return route?.dest && path.replace(new RegExp(route.src!), route.dest);
+  };
+  const headers = (path: string) =>
+    Object.assign(
+      {},
+      ...routes
+        .filter((r) => r.src && r.continue && r.headers && new RegExp(r.src).test(path))
+        .map((r) => r.headers)
+    );
+
+  it("keeps the opted out paths from the broader proxy", () => {
+    expect(rewrite("/api/me")).toBe("/__server");
+    expect(rewrite("/api/me/x")).toBe("/__server");
+    expect(rewrite("/api/me/x/y")).toBe("/__server");
+  });
+
+  it("still proxies the rest of the broader rule", () => {
+    expect(rewrite("/api/a/b")).toBe("https://up.example.com/a/b");
+    expect(rewrite("/api/meta")).toBe("https://up.example.com/meta");
+    expect(firstMatch(routes, "/api/a")?.headers).toEqual({ "x-api": "1" });
+  });
+
+  it("keeps more specific rules under an opted out path at the CDN", () => {
+    expect(rewrite("/api/me/cdn/a")).toBe("https://me.example.com/a");
+    expect(firstMatch(routes, "/api/me/old")).toMatchObject({
+      status: 307,
+      headers: { Location: "/new" },
+    });
+    const assetStop = routes.findIndex(
+      (r) =>
+        r.handle === "filesystem" ||
+        (r.src && !r.continue && new RegExp(r.src).test("/api/me/assets/app.js"))
+    );
+    expect(routes[assetStop]).toEqual({ handle: "filesystem" });
+  });
+
+  // At runtime, the opted out paths still inherit the headers of the broader rule
+  it("keeps the headers of the broader proxy on the opted out paths", () => {
+    expect(headers("/api/me/x")).toEqual({ "x-api": "1" });
+    expect(headers("/api/me/assets/app.js")).toMatchObject({ "x-api": "1" });
+    expect(headers("/api/me/hdr")).toEqual({ "x-api": "2" });
+    // Rewritten requests get them from the rewrite route only
+    expect(headers("/api/a")).toEqual({});
+  });
+
+  it("only opts out of proxies with `proxy: false`", () => {
+    expect(rewrite("/api/keep")).toBe("https://up.example.com/keep");
+    expect(firstMatch(routes, "/r/keep")?.headers?.Location).toBe("/x");
+  });
+
+  it("leaves proxies with a method-scoped opt-out to the server function", () => {
+    for (const method of ["GET", "POST"]) {
+      for (const path of ["/mp/me/a", "/mp/other"]) {
+        const route = firstMatch(routes, path, method);
+        expect(route?.src).toBeDefined();
+        expect(route?.dest).toBeUndefined();
+      }
+    }
+    expect(routes.some((r) => r.dest === "https://example.com/$1" && !r.methods)).toBe(false);
+    expect(headers("/mp/other")).toEqual({ "x-mp": "1" });
+  });
+
+  it("keeps opted out paths from a method-scoped proxy", () => {
+    expect(rewrite("/gp/me/a", "GET")).toBe("/__server");
+    expect(rewrite("/gp/other", "GET")).toBe("https://example.com/other");
+  });
+
+  it("keeps opted out paths from the broader proxy with a baseURL", async () => {
+    const routes = await buildRoutes({
+      baseURL: "/base/",
+      routeRules: {
+        "/api/**": { proxy: { to: "https://up.example.com/**" } },
+        "/api/me/**": { proxy: false },
+      },
+    } as Partial<NitroOptions>);
+    expect(firstMatch(routes, "/base/api/me/x")?.dest).toBe("/__server");
+    const route = firstMatch(routes, "/base/api/a");
+    expect("/base/api/a".replace(new RegExp(route!.src!), route!.dest!)).toBe(
+      "https://up.example.com/a"
+    );
+  });
+
+  it("serves the opted out paths from the filesystem with `vercel-static`", async () => {
+    const routes = await buildRoutes({
+      static: true,
+      routeRules: {
+        "/api/**": { proxy: { to: "https://up.example.com/**" }, headers: { "x-api": "1" } },
+        "/api/me/**": { proxy: false },
+      },
+    } as Partial<NitroOptions>);
+    expect(firstMatch(routes, "/api/me/x")).toBeUndefined();
+    expect(
+      routes.find((r) => r.continue && r.src && new RegExp(r.src).test("/api/me/x"))?.headers
+    ).toEqual({ "x-api": "1" });
+  });
+
+  it("does not change the config without `proxy: false`", async () => {
+    const routes = await buildRoutes({
+      routeRules: {
+        "/api/**": { proxy: { to: "https://up.example.com/**" }, headers: { "x-api": "1" } },
+      },
+    } as Partial<NitroOptions>);
+    expect(routes[0]).toEqual({
+      src: "^\\/api(?:\\/(?<_0>(?:[\\s\\S]*[^/])?\\/*?))??\\/?$",
+      dest: "https://up.example.com/$1",
+      headers: { "x-api": "1" },
+    });
+  });
+});
+
 // h3 skips a redirect when the request is already at its target (#4707)
 describe("vercel config with redirects that match their own target", () => {
   let routes: Route[];

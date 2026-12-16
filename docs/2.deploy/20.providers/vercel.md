@@ -172,6 +172,22 @@ A proxy rule is offloaded to a Vercel CDN rewrite when **all** of the following 
 - The target is an **external URL** (starts with `http://` or `https://`).
 - No advanced `ProxyOptions` are set on the rule.
 
+Paths that opt out with `proxy: false` are kept out of the CDN rewrite of a broader rule and handled by the server function. They still get the response `headers` of the broader rule.
+
+```ts [nitro.config.ts]
+import { defineConfig } from "nitro";
+
+export default defineConfig({
+  routeRules: {
+    "/api/**": { proxy: "https://api.example.com/**" },
+    // Not proxied, served by Nitro
+    "/api/me/**": { proxy: false },
+  },
+});
+```
+
+When `proxy: false` is method-scoped (for example `"GET /api/me/**"`) and covers only some of the methods of the broader rule, that rule is kept as a runtime proxy.
+
 ### Fallback to runtime proxy
 
 When the proxy rule uses any of the following `ProxyOptions`, Nitro keeps it as a runtime proxy handled by the serverless function:
