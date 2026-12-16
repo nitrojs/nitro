@@ -18,6 +18,7 @@ export default defineCommand({
     dev: { type: "boolean", description: "start in development mode (with hot reloading)" },
     envName: {
       type: "string",
+      alias: "mode",
       description:
         "The environment name used to apply `$env.<name>` config overrides and exposed as `import.meta.envName` (default: `production`, or `development` with `--dev`).",
     },
