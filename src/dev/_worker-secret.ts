@@ -18,10 +18,7 @@ const runnerSecrets = new WeakMap<EnvRunner, string>();
  * Make every request and WebSocket upgrade sent through the runner carry the secret its worker
  * announced, which the worker requires. Call it right after creating the runner.
  */
-export function attachWorkerSecret(
-  runner: EnvRunner,
-  opts: { onSecret?: (secret: string) => void } = {}
-): EnvRunner {
+export function attachWorkerSecret(runner: EnvRunner): EnvRunner {
   let resolveSecret: (secret: string | undefined) => void;
   const secret = new Promise<string | undefined>((resolve) => (resolveSecret = resolve));
   const listener = (message: any) => {
@@ -29,7 +26,6 @@ export function attachWorkerSecret(
       runner.offMessage(listener);
       runnerSecrets.set(runner, message.secret);
       resolveSecret(message.secret);
-      opts.onSecret?.(message.secret);
     }
   };
   runner.onMessage(listener);

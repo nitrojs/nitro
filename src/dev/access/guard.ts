@@ -6,7 +6,6 @@ import { joinURL } from "ufo";
 import { matchesCIDR, normalizeIP } from "./_ip.ts";
 import { describeClient, printable } from "./_notify.ts";
 import { accessPage, forbiddenResponse } from "./_page.ts";
-import { safeEqual } from "./_store.ts";
 import { type AccessState, useAccessState } from "./_state.ts";
 import { isCrossSiteRequest, isLocalRequest, isNavigationRequest } from "./_trust.ts";
 import {
@@ -27,7 +26,7 @@ import { handleAccessRoute } from "./_route.ts";
  */
 export type DevAccessMode = "listener" | "embedded";
 
-/** The page of devices that are not approved yet (under `baseURL`). */
+/** The page of clients that are not approved yet (under `baseURL`). */
 export const ACCESS_ROUTE = "/_nitro/access";
 
 export interface AccessDecision {
@@ -47,8 +46,9 @@ const localRequests = new WeakSet<object>();
 /**
  * Access guard of the dev server: only trusted clients reach what Nitro answers.
  *
- * Local requests pass. Others pass when `authorize` allows them or the device was approved with
- * `nitro approve`; navigations otherwise get a page to request access. Whatever the options,
+ * Local requests pass. Others pass when `authorize` allows them or the client was approved (with an
+ * access code typed on the device, or `nitro approve`); navigations otherwise get a page to request
+ * access. Whatever the options,
  * internal routes are local-only and cross-site browser requests are refused.
  */
 export class DevAccess {
@@ -67,12 +67,9 @@ export class DevAccess {
     ));
   }
 
-  /**
-   * Prepare the state of a dev server that takes requests: `nitro approve` and `nitro fetch` find
-   * it before the first request.
-   */
+  /** Read the approvals of the project before the first request. */
   start(): Promise<void> {
-    return this.state.ready;
+    return this.state.grants.ready;
   }
 
   get accessURL(): string {
@@ -116,13 +113,13 @@ export class DevAccess {
 
   async #check(ctx: AccessContext, mode: DevAccessMode): Promise<AccessDecision> {
     const opts = this.resolve(mode);
-    const { cookieName, localToken } = this.state;
+    const { cookieName, grants } = this.state;
     const credentials = ctx.credentials(cookieName);
     ctx.strip(cookieName);
 
     const local =
-      (!!credentials.token && safeEqual(credentials.token, localToken)) ||
-      (opts.trustLocal && isLocalRequest(ctx, opts));
+      (opts.trustLocal && isLocalRequest(ctx, opts)) ||
+      (!!credentials.token && !!(await grants.find("local", credentials.token)));
     if (local) {
       markLocal(ctx);
     }
@@ -184,15 +181,14 @@ export class DevAccess {
     opts: ResolvedProtection,
     credentials: { sessions: string[]; token?: string }
   ): Promise<Grant | true | undefined> {
-    await this.state.ready;
     const { grants } = this.state;
     for (const session of credentials.sessions) {
-      const grant = grants.find("session", session);
+      const grant = await grants.find("session", session);
       if (grant) {
         return grant;
       }
     }
-    const token = credentials.token && grants.find("token", credentials.token);
+    const token = credentials.token && (await grants.find("token", credentials.token));
     if (token) {
       return token;
     }
@@ -204,7 +200,7 @@ export class DevAccess {
     if (opts.trustedIPs?.some((range) => matchesCIDR(ip, range))) {
       return true;
     }
-    return grants.find("ip", ip);
+    return await grants.find("ip", ip);
   }
 
   #blocked(ctx: AccessContext, ip: string | undefined): AccessDecision {
@@ -223,11 +219,7 @@ export class DevAccess {
       `blocked:${address}`,
       `Blocked ${address} (${client}). If this is your device: \`nitro approve --ip ${address}\`, or \`nitro approve --token\` for a token.`
     );
-    return this.#refuse(
-      ctx,
-      "blocked",
-      "This dev server only answers trusted clients. Approve this client with `nitro approve` on the computer running it."
-    );
+    return this.#refuse(ctx, "blocked", "This development server is protected.");
   }
 
   #refuse(ctx: AccessContext, reason: string, message: string): AccessDecision {

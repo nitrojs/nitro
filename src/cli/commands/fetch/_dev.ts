@@ -2,14 +2,12 @@ import { connect } from "node:net";
 import { proxyFetch } from "httpxy";
 import { getDevBuildInfo } from "../../../build/info.ts";
 import { TOKEN_HEADER } from "../../../dev/access/_request.ts";
-import { SERVER_FILE, type ServerStateFile } from "../../../dev/access/_state.ts";
-import { readStateFile, resolveStateDir } from "../../../dev/access/_store.ts";
+import { createLocalToken } from "../../../dev/access/_store.ts";
 
 export interface RunningDevServer {
   pid: number;
   url: string;
-  /** Token that the dev server trusts as the local machine (with any `Host`). */
-  token?: string;
+  rootDir: string;
 }
 
 /** The dev server of the project, if it is running (with the env name) and accepts connections. */
@@ -27,25 +25,31 @@ export async function findDevServer(
   ) {
     return;
   }
-  const state = await readStateFile<ServerStateFile>(resolveStateDir(rootDir), SERVER_FILE);
-  return { pid: dev.pid, url: dev.url, token: state?.pid === dev.pid ? state.token : undefined };
+  return { pid: dev.pid, url: dev.url, rootDir };
 }
 
-/** Send the request to the dev server, keeping the host of the request URL. */
-export function fetchDevServer(dev: RunningDevServer, request: Request): Promise<Response> {
+/**
+ * Send the request to the dev server, keeping the host of the request URL. It is trusted like the
+ * local machine with a short-lived token, which only a local user can create.
+ */
+export async function fetchDevServer(dev: RunningDevServer, request: Request): Promise<Response> {
   const url = new URL(dev.url);
   const addr = addressOf(url);
   const headers = new Headers(request.headers);
-  if (dev.token && !headers.has(TOKEN_HEADER)) {
-    headers.set(TOKEN_HEADER, dev.token);
+  const local = headers.has(TOKEN_HEADER)
+    ? undefined
+    : await createLocalToken(dev.rootDir).catch(() => undefined);
+  if (local) {
+    headers.set(TOKEN_HEADER, local.token);
   }
-  if (url.protocol !== "https:") {
-    return proxyFetch(addr, request, { headers });
-  }
-  if (addr.host === "localhost") {
+  if (url.protocol === "https:" && addr.host === "localhost") {
     url.hostname = "localhost";
   }
-  return proxyFetch(url.origin, request, { headers });
+  try {
+    return await proxyFetch(url.protocol === "https:" ? url.origin : addr, request, { headers });
+  } finally {
+    await local?.release();
+  }
 }
 
 function addressOf(url: URL) {

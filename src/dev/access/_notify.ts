@@ -2,29 +2,37 @@
 export class AccessNotices {
   #log: (message: string) => void;
   #last = new Map<string, number>();
-  #window = { start: 0, count: 0 };
+  #windows = new Map<string, { start: number; count: number }>();
 
   constructor(log: (message: string) => void) {
     this.#log = log;
   }
 
-  /** Log once per `key` per `interval`, and 10 notices per minute at most. */
-  notify(key: string, message: string, interval = 30_000) {
+  /**
+   * Log once per `key` per `interval`, and 10 notices per minute and `channel` at most (access
+   * codes have their own channel: blocked requests cannot use it up).
+   *
+   * @returns Whether the message was logged.
+   */
+  notify(key: string, message: string, opts: { interval?: number; channel?: string } = {}) {
     const now = Date.now();
-    if ((this.#last.get(key) ?? -Infinity) + interval > now) {
-      return;
+    if ((this.#last.get(key) ?? -Infinity) + (opts.interval ?? 30_000) > now) {
+      return false;
     }
-    if (now - this.#window.start > 60_000) {
-      this.#window = { start: now, count: 0 };
+    const channel = opts.channel || "default";
+    let window = this.#windows.get(channel);
+    if (!window || now - window.start > 60_000) {
+      this.#windows.set(channel, (window = { start: now, count: 0 }));
     }
-    if (++this.#window.count > 10) {
-      return;
+    if (++window.count > 10) {
+      return false;
     }
     if (this.#last.size > 1000) {
       this.#last.clear();
     }
     this.#last.set(key, now);
     this.#log(message);
+    return true;
   }
 }
 

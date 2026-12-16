@@ -2,7 +2,7 @@ import type { Nitro, NitroConfig } from "nitro/types";
 import { type AddressInfo, connect } from "node:net";
 import { createHooks } from "hookable";
 import { H3 } from "h3";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { type IncomingHttpHeaders, createServer, request as httpRequest } from "node:http";
 import { networkInterfaces, tmpdir } from "node:os";
 import { join } from "pathe";
@@ -25,7 +25,11 @@ vi.mock("../../src/build/info.ts", () => ({
 
 const { createDevServer } = await import("../../src/dev/server.ts");
 type NitroDevApp = import("../../src/dev/app.ts").NitroDevApp;
-const { sendApproveCommand } = await import("../../src/dev/access/_inbox.ts");
+const { accessDir, createLocalToken, hashSecret, removeGrants, writeGrant } =
+  await import("../../src/dev/access/_store.ts");
+
+/** Terminal output of the dev servers. */
+const logs: string[] = [];
 
 const lanIP = Object.values(networkInterfaces())
   .flat()
@@ -81,7 +85,6 @@ describe("dev server access", () => {
   // Loopback peer with the `Host` of a tunnel or another domain name
   const foreign = (path: string, opts: RequestOptions = {}) =>
     send("127.0.0.1", port, path, { ...opts, headers: { host: "dev.example", ...opts.headers } });
-  type Remote = (path: string, opts?: RequestOptions) => Promise<SentResponse>;
   const remotes: [string, Remote][] = [["foreign host", foreign]];
   if (lanIP) {
     remotes.push(["LAN address", (path, opts = {}) => send(lanIP, port, path, opts)]);
@@ -141,15 +144,20 @@ describe("dev server access", () => {
     expect(page.status).toBe(403);
     expect(page.headers["content-type"]).toMatch("text/html");
     expect(page.headers["content-security-policy"]).toMatch("default-src 'none'");
-    expect(page.headers["x-nitro-access"]).toBe("device");
+    expect(page.headers["x-dev-access"]).toBe("device");
     expect(page.body).not.toMatch(rootDir);
+    expect(page.body).toMatch("This development server is protected");
+    expect(page.body).toMatch('autocomplete="one-time-code"');
+    // The route is the only mention of the framework
+    expect(page.body.replaceAll("/_nitro/access", "")).not.toMatch(/nitro/i);
 
     const api = await foreign("/api", { headers: { accept: "application/json" } });
     expect(JSON.parse(api.body)).toMatchObject({ error: "Forbidden" });
+    expect(api.body).not.toMatch(/nitro/i);
   });
 
   it("lets approved devices in, without passing their credentials on", async () => {
-    const cookie = await approveDevice(foreign, nitro);
+    const cookie = await approveDevice(foreign);
     const headers = { cookie: `theme=dark; ${cookie}` };
     const res = await foreign("/api/me", { headers });
     expect(res.body).toBe("app /api/me");
@@ -163,25 +171,112 @@ describe("dev server access", () => {
 
     const upgrades = lastWorker().upgrades.length;
     const upgrade = await foreign("/_ws", { headers, upgrade: true });
-    expect(upgrade.headers["x-nitro-access"]).toBeUndefined();
+    expect(upgrade.headers["x-dev-access"]).toBeUndefined();
     // Node.js hands upgrades to the runner (Bun and Deno proxy them to the worker address)
     if (!("Bun" in globalThis)) {
       expect(lastWorker().upgrades).toHaveLength(upgrades + 1);
       expect(lastWorker().upgrades.at(-1)!.cookie).toBe("theme=dark");
     }
 
-    const reset = await sendApproveCommand(devServer.access.state.dir, { action: "reset" });
-    expect(reset?.ok).toBe(true);
+    expect(await removeGrants(accessDir(rootDir))).toBe(1);
+    await devServer.access.state.grants.sync();
     expect((await foreign("/api/me", { headers })).status).toBe(403);
   });
 
+  it("only accepts an access code from the browser that requested it", async () => {
+    const a = await requestCode(foreign);
+    const b = await requestCode(foreign);
+    expect((await verifyCode(foreign, b.secret, a.code)).status).toBe(403);
+    expect((await verifyCode(foreign, "", a.code)).status).toBe(410);
+    expect((await verifyCode(foreign, `${a.secret}x`, a.code)).status).toBe(410);
+    expect((await verifyCode(foreign, a.secret, a.code)).status).toBe(200);
+    expect((await verifyCode(foreign, b.secret, b.code)).status).toBe(200);
+    await removeGrants(accessDir(rootDir));
+  });
+
+  it("ends an access request after 5 wrong codes", async () => {
+    const { secret, code } = await requestCode(foreign);
+    const wrong = code === "000000" ? "000001" : "000000";
+    for (let remaining = 4; remaining >= 0; remaining--) {
+      const res = await verifyCode(foreign, secret, wrong);
+      expect(res.status).toBe(403);
+      expect(JSON.parse(res.body)).toMatchObject({ remaining });
+      expect(res.body).not.toMatch(code);
+    }
+    expect((await verifyCode(foreign, secret, code)).status).toBe(410);
+  });
+
+  it("gives no access to readers of the access directory", async () => {
+    const cookie = await approveDevice(foreign);
+    const dir = accessDir(rootDir);
+    const token = crypto.randomUUID();
+    await writeGrant(dir, { kind: "token", hash: hashSecret(token), expires: Date.now() + 60_000 });
+    const local = await createLocalToken(rootDir);
+    expect((await foreign("/api", { headers: { cookie } })).status).toBe(200);
+    expect((await foreign("/_vfs", { headers: { "x-nitro-dev-token": local.token } })).status).toBe(
+      200
+    );
+
+    const values = new Set<string>();
+    for (const name of readdirSync(dir)) {
+      values.add(name);
+      values.add(name.replace(/^\w+-|\.json$/g, ""));
+      const text = readFileSync(join(dir, name), "utf8");
+      values.add(text);
+      for (const value of Object.values(JSON.parse(text))) {
+        values.add(String(value));
+      }
+    }
+    for (const log of logs) {
+      expect(log).not.toMatch(cookie.split("=")[1]!);
+    }
+    const { cookieName } = devServer.access.state;
+    for (const value of values) {
+      for (const headers of [
+        { cookie: `${cookieName}=${value}` },
+        { "x-nitro-dev-token": value },
+      ] as Record<string, string>[]) {
+        expect((await foreign("/api", { headers })).status, JSON.stringify(headers)).toBe(403);
+        expect((await foreign("/_vfs", { headers })).status).toBe(403);
+      }
+    }
+    await local.release();
+    expect((await foreign("/_vfs", { headers: { "x-nitro-dev-token": local.token } })).status).toBe(
+      403
+    );
+    await removeGrants(dir);
+  });
+
+  it.runIf(lanIP)("approves the other apps of a device when asked", async () => {
+    const lan: Remote = (path, opts = {}) => send(lanIP!, port, path, opts);
+    const { secret, code } = await requestCode(lan);
+    const res = await verifyCode(lan, secret, code, true);
+    expect(JSON.parse(res.body)).toMatchObject({ status: "approved", message: "Approved." });
+    expect((await lan("/api")).status).toBe(200);
+    await removeGrants(accessDir(rootDir));
+    await devServer.access.state.grants.sync();
+    expect((await lan("/api")).status).toBe(403);
+  });
+
+  it("approves the browser only when the IP address cannot be approved", async () => {
+    // Loopback: every tunnel of the machine connects from it
+    const { secret, code } = await requestCode(foreign);
+    const res = await verifyCode(foreign, secret, code, true);
+    expect(res.status).toBe(200);
+    expect(JSON.parse(res.body).message).toMatch("Other apps of this device are not");
+    expect((await foreign("/api")).status).toBe(403);
+    await removeGrants(accessDir(rootDir));
+  });
+
   it("trusts `nitro fetch` with its local token", async () => {
-    const token = devServer.access.state.localToken;
+    const { token, release } = await createLocalToken(rootDir);
     const res = await foreign("/_vfs", { headers: { "x-nitro-dev-token": token } });
     expect(res.status).toBe(200);
     expect((await foreign("/_vfs", { headers: { "x-nitro-dev-token": "wrong" } })).status).toBe(
       403
     );
+    await release();
+    expect((await foreign("/_vfs", { headers: { "x-nitro-dev-token": token } })).status).toBe(403);
   });
 
   it("sends the worker secret with every request", () => {
@@ -192,7 +287,7 @@ describe("dev server access", () => {
   });
 
   it("keeps serving when clients close connections during the access check", async () => {
-    const token = devServer.access.state.localToken;
+    const { token, release } = await createLocalToken(rootDir);
     const clients: { upgrade: boolean; headers: Record<string, string> }[] = [
       { upgrade: true, headers: {} },
       { upgrade: true, headers: { "x-nitro-dev-token": token } },
@@ -208,6 +303,7 @@ describe("dev server access", () => {
       );
     }
     expect((await local("/api/alive")).body).toBe("app /api/alive");
+    await release();
   });
 
   it("refuses requests when the check fails", async () => {
@@ -220,7 +316,7 @@ describe("dev server access", () => {
       const cookie = `${devServer.access.state.cookieName}=session`;
       const res = await foreign("/api", { headers: { cookie } });
       expect(res.status).toBe(403);
-      expect(res.headers["x-nitro-access"]).toBe("error");
+      expect(res.headers["x-dev-access"]).toBe("error");
     } finally {
       grants.find = find;
     }
@@ -276,6 +372,34 @@ describe("dev server access options", () => {
     });
   });
 
+  it("pauses access codes after too many wrong codes, from any client", async () => {
+    await withServer({}, async (port) => {
+      const remote: Remote = (path, opts = {}) =>
+        send("127.0.0.1", port, path, {
+          ...opts,
+          headers: { host: "dev.example", ...opts.headers },
+        });
+      const statuses: number[] = [];
+      // Requests end after 5 wrong codes: new requests keep counting
+      for (let round = 0; round < 2; round++) {
+        const requests = await Promise.all([1, 2, 3].map(() => requestCode(remote)));
+        const tries = requests.flatMap(({ secret, code }) =>
+          Array.from({ length: 5 }, () =>
+            verifyCode(remote, secret, code === "000000" ? "000001" : "000000")
+          )
+        );
+        statuses.push(...(await Promise.all(tries)).map((res) => res.status));
+      }
+      expect(statuses.filter((status) => status === 403)).toHaveLength(30);
+      const refused = await remote("/_nitro/access", {
+        method: "POST",
+        headers: { "x-dev-access": "request" },
+      });
+      expect(refused.status).toBe(429);
+      expect(logs.at(-1)).toMatch("Access codes are paused");
+    });
+  });
+
   it("protects embedded requests when the framework opts in", async () => {
     const rootDir = mkdtempSync(join(tmpdir(), "nitro-dev-access-opts-"));
     const nitro = createNitro(rootDir, { devServer: { protection: true } });
@@ -310,10 +434,13 @@ async function withServer(
   }
 }
 
+type Remote = (path: string, opts?: RequestOptions) => Promise<SentResponse>;
+
 interface RequestOptions {
   method?: string;
   headers?: Record<string, string>;
   upgrade?: boolean;
+  body?: string;
 }
 
 interface SentResponse {
@@ -353,7 +480,7 @@ function send(host: string, port: number, path: string, opts: RequestOptions = {
       res.on("error", reject);
     });
     req.on("error", reject);
-    req.end();
+    req.end(opts.body);
   });
 }
 
@@ -392,37 +519,48 @@ function resetDuringRequest(
   });
 }
 
-async function approveDevice(
-  remote: (path: string, opts?: RequestOptions) => Promise<SentResponse>,
-  nitro: Nitro
-) {
-  const call = (kind: string, headers: Record<string, string> = {}) =>
-    remote("/_nitro/access", { method: "POST", headers: { "x-nitro-access": kind, ...headers } });
-  const requested = await call("request");
-  expect(requested.status).toBe(201);
-  const { code, secret } = JSON.parse(requested.body);
-  expect((await call("poll", { "x-nitro-access-secret": secret })).status).toBe(202);
-
-  const { resolveStateDir } = await import("../../src/dev/access/_store.ts");
-  const result = await sendApproveCommand(resolveStateDir(nitro.options.rootDir), {
-    action: "code",
-    code: code.toLowerCase(),
+/** Request access as a browser: the code is only shown in the terminal of the dev server. */
+async function requestCode(remote: Remote) {
+  const res = await remote("/_nitro/access", {
+    method: "POST",
+    headers: { "x-dev-access": "request" },
   });
-  expect(result?.ok).toBe(true);
+  expect(res.status).toBe(201);
+  const { secret } = JSON.parse(res.body);
+  const line = logs.filter((log) => log.startsWith("Access code for")).at(-1)!;
+  const code = line
+    .match(/: (\d{3}) (\d{3}) /)!
+    .slice(1)
+    .join("");
+  expect(res.body).not.toMatch(code);
+  expect(JSON.stringify(res.headers)).not.toMatch(code);
+  return { secret: secret as string, code };
+}
 
-  const approved = await call("poll", { "x-nitro-access-secret": secret });
+function verifyCode(remote: Remote, secret: string, code: string, ip = false) {
+  return remote("/_nitro/access", {
+    method: "POST",
+    headers: { "x-dev-access": "verify", "x-dev-access-secret": secret },
+    body: JSON.stringify({ code, ip }),
+  });
+}
+
+async function approveDevice(remote: Remote) {
+  const { secret, code } = await requestCode(remote);
+  const approved = await verifyCode(remote, secret, `${code.slice(0, 3)} ${code.slice(3)}`);
   expect(approved.status).toBe(200);
   const setCookie = approved.headers["set-cookie"]![0]!;
   expect(setCookie).toMatch(/HttpOnly/);
   expect(setCookie).toMatch(/SameSite=Lax/);
-  // The session is handed out once
-  expect((await call("poll", { "x-nitro-access-secret": secret })).status).toBe(404);
+  expect(setCookie).not.toMatch(/nitro/i);
+  // A code is used once
+  expect((await verifyCode(remote, secret, code)).status).toBe(410);
   return setCookie.split(";")[0]!;
 }
 
 function createNitro(rootDir: string, options: Partial<NitroConfig> = {}): Nitro {
   return {
-    logger: { info() {}, warn() {}, error() {} },
+    logger: { info: (message: string) => logs.push(message), warn() {}, error() {} },
     hooks: createHooks(),
     vfs: new Map(),
     options: {

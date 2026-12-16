@@ -1,4 +1,5 @@
 import http from "node:http";
+import https from "node:https";
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { resolve } from "pathe";
@@ -7,8 +8,8 @@ import { withBase, withQuery } from "ufo";
 import type { QueryObject } from "ufo";
 import type { RequestOptions } from "node:http";
 import type { NitroBuildInfo, TaskEvent, TaskMeta, TaskRunnerOptions } from "nitro/types";
-import { readWorkerSecret } from "./dev/access/_worker-state.ts";
-import { WORKER_SECRET_HEADER } from "./dev/_worker-secret.ts";
+import { TOKEN_HEADER } from "./dev/access/_request.ts";
+import { createLocalToken } from "./dev/access/_store.ts";
 
 /** @experimental */
 export async function runTask(
@@ -51,7 +52,7 @@ async function _getTasksContext(
 
   const buildInfo = JSON.parse(await readFile(buildInfoPath, "utf8")) as NitroBuildInfo;
 
-  if (!buildInfo.dev?.pid || !buildInfo.dev?.workerAddress) {
+  if (!buildInfo.dev?.pid || !buildInfo.dev?.url || !URL.canParse(buildInfo.dev.url)) {
     throw new Error(`Missing dev server info in: \`${buildInfoPath}\` ${_devHint}`);
   }
 
@@ -59,16 +60,14 @@ async function _getTasksContext(
     throw new Error(`Dev server is not running (pid: ${buildInfo.dev.pid})`);
   }
 
-  // The dev worker only answers its dev server, and this user
-  const secret = await readWorkerSecret(cwd, buildInfo.dev.pid);
-  if (!secret) {
-    throw new Error(`Missing dev worker state for \`${cwd}\` ${_devHint}`);
+  // Through the dev server, trusted like the local machine with a short-lived token
+  const devURL = new URL(buildInfo.dev.url);
+  if (devURL.hostname === "[::]" || devURL.hostname === "0.0.0.0") {
+    devURL.hostname = "localhost";
   }
+  const baseURL = devURL.origin;
 
-  const baseURL = `http://${buildInfo.dev.workerAddress.host || "localhost"}:${buildInfo.dev.workerAddress.port || "3000"}`;
-  const socketPath = buildInfo.dev.workerAddress.socketPath;
-
-  const devFetch = <T = any>(
+  const devFetch = async <T = any>(
     path: string,
     options?: {
       method?: RequestOptions["method"];
@@ -76,23 +75,25 @@ async function _getTasksContext(
       body?: unknown;
     }
   ) => {
+    const local = await createLocalToken(cwd);
     return new Promise<T>((resolve, reject) => {
       let url = withBase(path, baseURL);
       if (options?.query) {
         url = withQuery(url, options.query);
       }
 
-      const request = http.request(
+      const request = (devURL.protocol === "https:" ? https : http).request(
         url,
         {
-          socketPath,
           method: options?.method,
+          // The local dev server (often with a self-signed certificate)
+          rejectUnauthorized: false,
           // Omit when unset: the default agent still emits `timeout` after its own 5s idle timeout
           ...(timeout ? { timeout } : {}),
           headers: {
             Accept: "application/json",
             "Content-Type": "application/json",
-            [WORKER_SECRET_HEADER]: secret,
+            [TOKEN_HEADER]: local.token,
           },
         },
         (response) => {
@@ -121,7 +122,7 @@ async function _getTasksContext(
         request.write(JSON.stringify(options.body));
       }
       request.end();
-    });
+    }).finally(local.release);
   };
 
   return {

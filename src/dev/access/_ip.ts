@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { isIP } from "node:net";
 
 /**
@@ -104,4 +105,37 @@ function toBytes(ip: string | undefined): number[] | undefined {
     ...end,
   ];
   return words.flatMap((word) => [word >> 8, word & 0xff]);
+}
+
+/**
+ * Why an IP address cannot be approved, if it cannot: addresses that many clients
+ * share. `trustedIPs` in the config can still allow them.
+ */
+export async function refuseIPGrant(ip: string): Promise<string | undefined> {
+  if (!isIP(ip)) {
+    return "it is not an IP address.";
+  }
+  if (isLoopbackIP(ip)) {
+    return "every proxy and tunnel on this machine connects from it.";
+  }
+  if ((await defaultGateways()).includes(ip)) {
+    return "it is the default gateway, which every client of a published container port shares.";
+  }
+  if (!isPrivateIP(ip)) {
+    return "it is a public address, which can be shared by many devices.";
+  }
+}
+
+/** Default IPv4 gateways of the machine (Linux, so containers), for `refuseIPGrant()`. */
+async function defaultGateways(): Promise<string[]> {
+  const table = await readFile("/proc/net/route", "utf8").catch(() => "");
+  return table
+    .split("\n")
+    .slice(1)
+    .map((line) => line.trim().split(/\s+/))
+    .filter((cols) => cols[1] === "00000000" && cols[2] && cols[2] !== "00000000")
+    .map((cols) => {
+      const hex = cols[2]!;
+      return [6, 4, 2, 0].map((i) => Number.parseInt(hex.slice(i, i + 2), 16)).join(".");
+    });
 }

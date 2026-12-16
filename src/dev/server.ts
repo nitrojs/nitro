@@ -33,7 +33,6 @@ import { attachWorkerSecret, workerSecretOf } from "./_worker-secret.ts";
 import { writeDevBuildInfo } from "../build/info.ts";
 import type { DevAccessMode } from "./access/guard.ts";
 import { accessPlugin, checkNodeUpgrade, guardFetch, requestGrant } from "./access/_server.ts";
-import { writeWorkerState } from "./access/_worker-state.ts";
 
 export interface NitroDevServer {
   fetch: (req: Request) => Response | Promise<Response>;
@@ -385,10 +384,8 @@ class DevServer extends NitroDevApp implements NitroDevServer, RunnerRPCHooks {
       data: { entry: this.#entry, ...this.#workerData },
       plugins: this.#plugins,
     });
-    // The worker only answers requests that carry its secret (`nitro task` reads it too)
-    attachWorkerSecret(runner, {
-      onSecret: (secret) => writeWorkerState(this.nitro, secret),
-    });
+    // The worker only answers requests that carry its secret
+    attachWorkerSecret(runner);
     runner.onMessage((message: any) => {
       if (message?.address) {
         this.#bootedRunners.add(runner);

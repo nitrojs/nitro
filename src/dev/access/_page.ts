@@ -1,11 +1,11 @@
 import { createHash } from "node:crypto";
 
 /** Response header naming the reason a request was refused (for tests and debugging). */
-export const ACCESS_HEADER = "x-nitro-access";
+export const ACCESS_HEADER = "x-dev-access";
 
 /** Request header of the calls of the access page (any other origin needs a CORS preflight). */
-export const PAGE_CALL_HEADER = "x-nitro-access";
-export const PAGE_SECRET_HEADER = "x-nitro-access-secret";
+export const PAGE_CALL_HEADER = "x-dev-access";
+export const PAGE_SECRET_HEADER = "x-dev-access-secret";
 
 const style = /* css */ `
 :root{color-scheme:light dark;font-family:system-ui,sans-serif}
@@ -14,8 +14,8 @@ main{max-width:28rem;padding:2rem;text-align:center;line-height:1.5}
 h1{font-size:1.4rem;margin:0 0 .5rem}
 p{margin:.5rem 0;opacity:.85}
 button{font:inherit;padding:.6rem 1.4rem;margin-top:1rem;border-radius:.5rem;border:1px solid;cursor:pointer}
-#code{font:700 2rem ui-monospace,monospace;letter-spacing:.3rem;margin:1rem 0}
-code{font-family:ui-monospace,monospace}
+input[type=text]{font:700 1.8rem ui-monospace,monospace;letter-spacing:.3rem;width:9ch;text-align:center;margin:1rem 0 .5rem;padding:.3rem}
+label{display:block;margin:.5rem 0}
 [hidden]{display:none}`;
 
 const script = /* js */ `
@@ -23,56 +23,63 @@ const script = /* js */ `
   const root = document.documentElement;
   const url = root.dataset.access;
   const $ = (id) => document.getElementById(id);
-  const key = "nitro-dev-access";
-  let state = JSON.parse(sessionStorage.getItem(key) || "null");
+  const key = "dev-access";
+  let secret = sessionStorage.getItem(key);
   const show = (text) => ($("status").textContent = text);
-  const done = () => {
-    sessionStorage.removeItem(key);
-    if (location.pathname !== url) return location.reload();
-    const back = new URLSearchParams(location.search).get("return");
-    location.replace(back && /^\\/(?![\\/\\\\])/.test(back) ? back : root.dataset.base);
-  };
-  const call = (kind) =>
+  const call = (kind, body) =>
     fetch(url, {
       method: "POST",
       cache: "no-store",
       credentials: "same-origin",
-      headers: { "x-nitro-access": kind, "x-nitro-access-secret": state ? state.secret : "" },
+      headers: { "x-dev-access": kind, "x-dev-access-secret": secret || "", "content-type": "application/json" },
+      body: body ? JSON.stringify(body) : undefined,
     });
+  const read = (res) => (res ? res.json().catch(() => ({})) : Promise.resolve({}));
+  const step = (verify) => {
+    $("request").hidden = verify;
+    $("verify").hidden = !verify;
+    if (verify) $("code").focus();
+  };
   const reset = (text) => {
     sessionStorage.removeItem(key);
-    state = null;
-    $("pending").hidden = true;
-    $("request").hidden = false;
+    secret = null;
+    step(false);
     $("request").disabled = false;
     show(text);
-  };
-  const poll = async () => {
-    const res = await call("poll").catch(() => undefined);
-    if (res && res.status === 200) return done();
-    if (!res || res.status === 202) return setTimeout(poll, 2000);
-    reset("The request expired. You can request access again.");
-  };
-  const waiting = () => {
-    $("request").hidden = true;
-    $("pending").hidden = false;
-    $("code").textContent = state.code;
-    show("Waiting for approval…");
-    poll();
   };
   $("request").addEventListener("click", async () => {
     $("request").disabled = true;
     const res = await call("request").catch(() => undefined);
-    if (!res || !res.ok) {
-      return reset(res && res.status === 429
-        ? "Too many devices are waiting for approval. Try again in a few minutes."
-        : "Access cannot be requested right now.");
-    }
-    state = await res.json();
-    sessionStorage.setItem(key, JSON.stringify(state));
-    waiting();
+    const data = await read(res);
+    if (!res || !res.ok) return reset(data.message || "Access cannot be requested right now.");
+    secret = data.secret;
+    sessionStorage.setItem(key, secret);
+    step(true);
+    show("");
   });
-  if (state) waiting();
+  $("verify").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    $("submit").disabled = true;
+    const res = await call("verify", { code: $("code").value, ip: $("ip").checked }).catch(() => undefined);
+    $("submit").disabled = false;
+    const data = await read(res);
+    if (res && res.ok) {
+      sessionStorage.removeItem(key);
+      if (data.message && data.message !== "Approved.") {
+        show(data.message);
+        await new Promise((r) => setTimeout(r, 4000));
+      }
+      if (location.pathname !== url) return location.reload();
+      const back = new URLSearchParams(location.search).get("return");
+      return location.replace(back && /^\\/(?![\\/\\\\])/.test(back) ? back : root.dataset.base);
+    }
+    const text = data.message || "The code cannot be checked right now.";
+    if (!res || res.status === 410 || data.remaining === 0) return reset(text);
+    $("code").value = "";
+    $("code").focus();
+    show(text);
+  });
+  if (secret) step(true);
 })();`;
 
 const csp = [
@@ -86,9 +93,9 @@ const csp = [
 ].join("; ");
 
 /**
- * The page shown to devices that are not approved yet: a button to request access, then the code
- * to approve with `nitro approve <code>`. It is static: nothing from the request, the project or
- * the Nitro version is in it.
+ * The page shown to clients that are not approved yet: a button to request access, then a field
+ * for the code shown in the terminal of the dev server. It is static: nothing from the request,
+ * the project or the framework is in it.
  */
 export function accessPage(opts: { accessURL: string; baseURL: string; status: number }) {
   const html = /* html */ `<!DOCTYPE html>
@@ -102,14 +109,15 @@ export function accessPage(opts: { accessURL: string; baseURL: string; status: n
 </head>
 <body>
 <main>
-<h1>This device is not approved</h1>
-<p>This development server only answers trusted devices.</p>
+<h1>This development server is protected</h1>
+<p>Only approved devices can open it.</p>
 <button id="request" type="button">Request access</button>
-<div id="pending" hidden>
-<p>On the computer running the server, approve this device with:</p>
-<p><code>nitro approve &lt;code&gt;</code></p>
-<div id="code"></div>
-</div>
+<form id="verify" hidden>
+<p>Type the access code shown in the terminal of the development server.</p>
+<input id="code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]*" maxlength="7" aria-label="Access code" required>
+<label><input id="ip" type="checkbox"> Also allow other apps on this device</label>
+<button id="submit" type="submit">Continue</button>
+</form>
 <p id="status" role="status"></p>
 </main>
 <script>${script}</script>

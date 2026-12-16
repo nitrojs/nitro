@@ -1,20 +1,16 @@
 import type { AccessContext } from "./_request.ts";
 import type { DevAccess, ResolvedProtection } from "./guard.ts";
+import { CODE_TTL, formatCode } from "./_codes.ts";
 import { GRANT_TTL } from "./_grants.ts";
-import { normalizeIP } from "./_ip.ts";
+import { normalizeIP, refuseIPGrant } from "./_ip.ts";
 import { describeClient, printable } from "./_notify.ts";
-import { PENDING_TTL } from "./_pending.ts";
-import {
-  PAGE_CALL_HEADER,
-  PAGE_SECRET_HEADER,
-  accessPage,
-  forbiddenResponse,
-  securityHeaders,
-} from "./_page.ts";
+import { PAGE_CALL_HEADER, PAGE_SECRET_HEADER, accessPage, securityHeaders } from "./_page.ts";
+import { forbiddenResponse } from "./_page.ts";
 
 /**
- * The access route (`/_nitro/access`): the page of devices that are not approved yet (`GET`), and
- * its calls (`POST`) to request access and to collect the session cookie once approved.
+ * The access route (`/_nitro/access`): the page of clients that are not approved yet (`GET`), and
+ * its calls (`POST`): `request` prints an access code in the terminal of the dev server, `verify`
+ * checks the code typed on the device and answers with the session cookie.
  */
 export async function handleAccessRoute(
   access: DevAccess,
@@ -37,49 +33,115 @@ export async function handleAccessRoute(
     return accessPage({ accessURL: access.accessURL, baseURL, status: 200 });
   }
   const kind = ctx.header(PAGE_CALL_HEADER);
-  if (ctx.method !== "POST" || info.crossSite || (kind !== "request" && kind !== "poll")) {
+  if (ctx.method !== "POST" || info.crossSite || (kind !== "request" && kind !== "verify")) {
     return forbiddenResponse({ reason: "access", json: true, message: "Invalid request." });
   }
-  const { pending, notices, cookieName } = access.state;
+  if (info.allowed) {
+    return json(409, { message: "This device can already access the development server." });
+  }
+  const { codes, notices } = access.state;
+  const peer = normalizeIP(ctx.peer);
+  const ip = printable(peer || "an unknown address", 64);
 
   if (kind === "request") {
-    if (info.allowed) {
-      return json(409, { message: "This device can already access the dev server." });
-    }
-    const ip = normalizeIP(ctx.peer) || "an unknown address";
     const label = describeClient(ctx.header("user-agent"));
-    const created = pending.create(ip, label);
-    if (!created) {
-      return json(429, { message: "Too many devices are waiting for approval." });
+    const created = codes.create(ip, label);
+    // The code is only ever shown in the terminal: a request whose code cannot be shown is refused
+    const shown =
+      created &&
+      notices.notify(
+        `code:${created.request.expires}:${created.request.code}`,
+        `Access code for ${ip} (${label}): ${formatCode(created.request.code)} (valid for 5 minutes)`,
+        { interval: 0, channel: "codes" }
+      );
+    if (!created || !shown) {
+      if (created) {
+        codes.delete(created.secret);
+      }
+      notifyPaused(access);
+      return json(429, { message: "Access cannot be requested right now. Try again later." });
     }
-    notices.notify(
-      `request:${ip}`,
-      `Device access requested from ${printable(ip, 64)} (${label}). To approve, run: \`nitro approve <code shown on the device>\``,
-      10_000
-    );
-    return json(201, { ...created, expiresIn: PENDING_TTL / 1000 });
+    return json(201, { secret: created.secret, expiresIn: CODE_TTL / 1000 });
   }
 
   const secret = ctx.header(PAGE_SECRET_HEADER) || "";
-  const request = secret ? pending.get(secret) : undefined;
-  if (!request) {
-    return json(404, { message: "No pending request." });
+  const input = parseInput(
+    await ctx
+      .request()
+      .text()
+      .catch(() => "")
+  );
+  const result = secret ? codes.verify(secret, input.code) : ({ status: "unknown" } as const);
+  if (result.status === "wrong") {
+    if (result.paused) {
+      notifyPaused(access);
+    }
+    return json(403, {
+      message: result.remaining > 0 ? "Wrong code." : "Wrong code. Request a new one.",
+      remaining: result.remaining,
+    });
   }
-  if (!request.session) {
-    return json(202, { status: "pending" });
+  if (result.status !== "approved") {
+    if (result.status === "paused") {
+      notifyPaused(access);
+    }
+    return json(410, { message: "This request has ended. Request access again." });
   }
-  pending.delete(secret);
-  const cookie = [
-    `${cookieName}=${request.session}`,
-    "Path=/",
-    "HttpOnly",
-    "SameSite=Lax",
-    `Max-Age=${GRANT_TTL / 1000}`,
-    ...(ctx.secure ? ["Secure"] : []),
-  ].join("; ");
-  const res = json(200, { status: "approved" });
-  res.headers.set("set-cookie", cookie);
+
+  const session = await access.state.grants.add("session");
+  let message = "Approved.";
+  let ipApproved = false;
+  if (input.ip) {
+    const refused = peer ? await refuseIPGrant(peer) : "it is unknown.";
+    if (refused) {
+      message =
+        "This browser is approved. Other apps of this device are not: its IP address cannot be approved.";
+      access.nitro.logger.info(`Not approving the IP address ${ip}: ${refused}`);
+    } else {
+      await access.state.grants.add("ip", peer);
+      ipApproved = true;
+    }
+  }
+  access.nitro.logger.info(
+    `Approved ${ip} (${result.request.label})${ipApproved ? " and its IP address" : ""} for 24 hours.`
+  );
+  const res = json(200, { status: "approved", message });
+  res.headers.set(
+    "set-cookie",
+    [
+      `${access.state.cookieName}=${session}`,
+      "Path=/",
+      "HttpOnly",
+      "SameSite=Lax",
+      `Max-Age=${GRANT_TTL / 1000}`,
+      ...(ctx.secure ? ["Secure"] : []),
+    ].join("; ")
+  );
   return res;
+}
+
+function notifyPaused(access: DevAccess) {
+  const until = access.state.codes.pausedUntil();
+  if (until) {
+    const minutes = Math.ceil((until - Date.now()) / 60_000);
+    access.state.notices.notify(
+      "codes-paused",
+      `Access codes are paused for ${minutes} minutes: too many wrong codes were typed. Approve clients with \`nitro approve --ip <address>\` or \`nitro approve --token\` meanwhile.`,
+      { interval: 5 * 60_000, channel: "codes" }
+    );
+  }
+}
+
+function parseInput(body: string): { code: string; ip: boolean } {
+  try {
+    const data = JSON.parse(body) as { code?: unknown; ip?: unknown };
+    return {
+      code: typeof data.code === "string" ? data.code.slice(0, 32) : "",
+      ip: data.ip === true,
+    };
+  } catch {
+    return { code: "", ip: false };
+  }
 }
 
 function json(status: number, data: unknown) {

@@ -1,92 +1,232 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "pathe";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { parseApproveArgs } from "../../src/cli/commands/approve.ts";
+import {
+  AccessCodes,
+  CODE_TTL,
+  MAX_FAILURES,
+  MAX_TRIES,
+  useAccessCodes,
+} from "../../src/dev/access/_codes.ts";
 import { GRANT_TTL, Grants } from "../../src/dev/access/_grants.ts";
+import { useAccessState } from "../../src/dev/access/_state.ts";
 import { AccessNotices, describeClient, printable } from "../../src/dev/access/_notify.ts";
-import { PENDING_TTL, PendingRequests, normalizeCode } from "../../src/dev/access/_pending.ts";
-import { readStateFile, resolveStateDir } from "../../src/dev/access/_store.ts";
+import {
+  accessDir,
+  createLocalToken,
+  hashSecret,
+  readGrants,
+  removeGrants,
+  writeGrant,
+} from "../../src/dev/access/_store.ts";
 
 afterEach(() => {
   vi.useRealTimers();
 });
 
-describe("dev access: pending requests", () => {
-  it("gives each device a code and a secret", () => {
-    const pending = new PendingRequests();
-    const created = pending.create("10.0.0.2", "Safari, iPhone")!;
-    expect(created.code).toMatch(/^[A-HJKMNP-Z2-9]{6}$/);
-    expect(pending.get(created.secret)).toMatchObject({ ip: "10.0.0.2", label: "Safari, iPhone" });
-    expect(pending.byCode(created.code.toLowerCase())).toBe(pending.get(created.secret));
-    expect(pending.byCode(`${created.code.slice(0, 3)}-${created.code.slice(3)}`)).toBeDefined();
-    expect(pending.get("other")).toBeUndefined();
+describe("dev access: access codes", () => {
+  it("gives each request a 6-digit code, accepted with its secret only", () => {
+    const codes = new AccessCodes();
+    const a = codes.create("10.0.0.2", "Safari, iPhone")!;
+    const b = codes.create("10.0.0.3", "Chrome, Android")!;
+    expect(a.request.code).toMatch(/^\d{6}$/);
+    expect(codes.verify(b.secret, a.request.code).status).not.toBe("approved");
+    expect(codes.verify("other", a.request.code)).toEqual({ status: "unknown" });
+    expect(
+      codes.verify(a.secret, ` ${a.request.code.slice(0, 3)} ${a.request.code.slice(3)}`)
+    ).toMatchObject({ status: "approved", request: { ip: "10.0.0.2", label: "Safari, iPhone" } });
+    expect(codes.verify(a.secret, a.request.code)).toEqual({ status: "unknown" });
+  });
+
+  it("ends a request after 5 wrong codes", () => {
+    const codes = new AccessCodes();
+    const { secret, request } = codes.create("10.0.0.2", "a")!;
+    const wrong = request.code === "000000" ? "000001" : "000000";
+    for (let i = 1; i < MAX_TRIES; i++) {
+      expect(codes.verify(secret, wrong)).toEqual({
+        status: "wrong",
+        remaining: MAX_TRIES - i,
+        paused: false,
+      });
+    }
+    expect(codes.verify(secret, wrong)).toMatchObject({ status: "wrong", remaining: 0 });
+    expect(codes.verify(secret, request.code)).toEqual({ status: "unknown" });
+  });
+
+  it("pauses codes after 30 wrong codes per hour, whatever the request", () => {
+    vi.useFakeTimers();
+    const codes = new AccessCodes();
+    const results = [];
+    // In parallel, from new requests of many clients
+    for (let i = 0; i < MAX_FAILURES + 5; i++) {
+      const created = codes.create(`10.0.${i}.1`, "a");
+      if (created) {
+        const wrong = created.request.code === "000000" ? "000001" : "000000";
+        results.push(codes.verify(created.secret, wrong));
+      }
+      if (i % 10 === 9) {
+        vi.advanceTimersByTime(CODE_TTL);
+      }
+    }
+    expect(results.filter((r) => r.status === "wrong")).toHaveLength(MAX_FAILURES);
+    expect(results.filter((r) => r.status === "wrong" && r.paused)).toHaveLength(1);
+    expect(codes.pausedUntil()).toBeGreaterThan(Date.now());
+    expect(codes.create("10.1.0.1", "a")).toBeUndefined();
+
+    vi.advanceTimersByTime(60 * 60_000);
+    expect(codes.pausedUntil()).toBeUndefined();
+    expect(codes.create("10.1.0.1", "a")).toBeDefined();
+  });
+
+  it("pauses codes when tries run in parallel", async () => {
+    const codes = new AccessCodes();
+    const requests = Array.from({ length: 7 }, (_, i) => codes.create(`10.0.0.${i}`, "a")!);
+    const tries = await Promise.all(
+      Array.from({ length: 40 }, async (_, i) => {
+        await Promise.resolve();
+        const { secret, request } = requests[i % requests.length]!;
+        return codes.verify(secret, request.code === "000000" ? "000001" : "000000");
+      })
+    );
+    expect(tries.filter((r) => r.status === "wrong")).toHaveLength(MAX_FAILURES);
+    expect(codes.pausedUntil()).toBeDefined();
+  });
+
+  it("keeps requests and wrong codes across dev servers of the process", () => {
+    const rootDir = `/projects/codes-${Math.random()}`;
+    const state = useAccessState(rootDir, () => {});
+    const codes = state.codes;
+    // Config reloads and bundler restarts create a new dev server
+    state.release();
+    expect(useAccessState(rootDir, () => {}).codes).toBe(codes);
+    const { secret, request } = codes.create("10.0.0.2", "a")!;
+    expect(useAccessCodes(rootDir)).toBe(codes);
+    expect(useAccessCodes(`${rootDir}-other`)).not.toBe(codes);
+    expect(useAccessCodes(rootDir).verify(secret, request.code).status).toBe("approved");
   });
 
   it("limits requests per address and in total", () => {
-    const pending = new PendingRequests();
+    const codes = new AccessCodes();
     for (let i = 0; i < 3; i++) {
-      expect(pending.create("10.0.0.2", "a")).toBeDefined();
+      expect(codes.create("10.0.0.2", "a")).toBeDefined();
     }
-    expect(pending.create("10.0.0.2", "a")).toBeUndefined();
+    expect(codes.create("10.0.0.2", "a")).toBeUndefined();
     for (let i = 3; i < 20; i++) {
-      expect(pending.create(`10.0.1.${i}`, "a")).toBeDefined();
+      expect(codes.create(`10.0.1.${i}`, "a")).toBeDefined();
     }
-    expect(pending.create("10.0.2.1", "a")).toBeUndefined();
+    expect(codes.create("10.0.2.1", "a")).toBeUndefined();
   });
 
-  it("expires requests", () => {
+  it("expires requests after 5 minutes", () => {
     vi.useFakeTimers();
-    const pending = new PendingRequests();
-    const { code, secret } = pending.create("10.0.0.2", "a")!;
-    vi.advanceTimersByTime(PENDING_TTL - 1);
-    expect(pending.byCode(code)).toBeDefined();
-    vi.advanceTimersByTime(1);
-    expect(pending.byCode(code)).toBeUndefined();
-    expect(pending.get(secret)).toBeUndefined();
-    expect(pending.size).toBe(0);
-  });
-
-  it("normalizes typed codes", () => {
-    expect(normalizeCode(" ab-c 2d3 ")).toBe("ABC2D3");
+    const codes = new AccessCodes();
+    const { secret, request } = codes.create("10.0.0.2", "a")!;
+    vi.advanceTimersByTime(CODE_TTL);
+    expect(codes.verify(secret, request.code)).toEqual({ status: "unknown" });
   });
 });
 
 describe("dev access: grants", () => {
-  const dir = mkdtempSync(join(tmpdir(), "nitro-dev-grants-"));
-  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+  const root = mkdtempSync(join(tmpdir(), "nitro-dev-grants-"));
+  afterAll(() => rmSync(root, { recursive: true, force: true }));
+  let n = 0;
+  const newDir = () => accessDir(join(root, `p${n++}`));
 
-  it("keeps hashes of secrets only, for 24 hours", async () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
-    const grants = new Grants(dir);
-    const session = grants.add("session", { label: "Safari, iPhone" });
-    grants.add("ip", { ip: "10.0.0.2" });
-    await grants.flush();
-    expect(JSON.stringify(await readStateFile(dir, "grants.json"))).not.toContain(session);
-
-    const loaded = new Grants(dir);
-    await loaded.load();
-    expect(loaded.find("session", session)?.label).toBe("Safari, iPhone");
-    expect(loaded.find("ip", "10.0.0.2")).toBeDefined();
-    expect(loaded.find("session", "other")).toBeUndefined();
-
-    vi.setSystemTime(Date.now() + GRANT_TTL);
-    expect(loaded.find("session", session)).toBeUndefined();
+  it("are files named by kind and hash, without secrets", async () => {
+    const dir = newDir();
+    const grants = new Grants(dir, () => {});
+    const session = await grants.add("session");
+    await grants.add("ip", "10.0.0.2");
+    const local = await createLocalToken(join(dir, "../../.."));
+    const names = readdirSync(dir).sort();
+    expect(names).toEqual(
+      [
+        `ip-${hashSecret("10.0.0.2")}.json`,
+        `local-${hashSecret(local.token)}.json`,
+        `session-${hashSecret(session)}.json`,
+      ].sort()
+    );
+    const contents = names.map((name) => readFileSync(join(dir, name), "utf8")).join("\n");
+    expect(contents).not.toContain(session);
+    expect(contents).not.toContain(local.token);
+    await local.release();
+    expect(readdirSync(dir)).toHaveLength(2);
+    grants.close();
   });
 
-  it("closes the connections of revoked devices", async () => {
-    const grants = new Grants(dir);
-    const token = grants.add("token");
+  it("are shared by dev servers of the project, for 24 hours", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const dir = newDir();
+    const a = new Grants(dir, () => {});
+    const b = new Grants(dir, () => {});
+    const session = await a.add("session");
+    expect(await b.find("session", session)).toBeDefined();
+    expect(await b.find("session", "other")).toBeUndefined();
+    expect(await b.find("token", session)).toBeUndefined();
+
+    vi.setSystemTime(Date.now() + GRANT_TTL);
+    expect(await b.find("session", session)).toBeUndefined();
+    await b.sync();
+    expect(readdirSync(dir)).toHaveLength(0);
+    a.close();
+    b.close();
+  });
+
+  it("grant nothing when malformed", async () => {
+    const dir = newDir();
+    const expires = Date.now() + GRANT_TTL;
+    await writeGrant(dir, { kind: "token", hash: hashSecret("t"), expires });
+    writeFileSync(join(dir, `session-${hashSecret("s")}.json`), "{");
+    writeFileSync(join(dir, `session-${hashSecret("x")}.json`), JSON.stringify({ expires: "x" }));
+    // IP grants must name the address they are the hash of
+    writeFileSync(
+      join(dir, `ip-${hashSecret("10.0.0.2")}.json`),
+      JSON.stringify({ expires, ip: "10.0.0.3" })
+    );
+    writeFileSync(join(dir, "token-abc.json"), JSON.stringify({ expires }));
+    const grants = new Grants(dir, () => {});
+    await grants.ready;
+    expect(await grants.find("session", "s")).toBeUndefined();
+    expect(await grants.find("session", "x")).toBeUndefined();
+    expect(await grants.find("ip", "10.0.0.2")).toBeUndefined();
+    expect(await grants.find("ip", "10.0.0.3")).toBeUndefined();
+    expect(await grants.find("token", "t")).toBeDefined();
+    expect((await readGrants(dir)).map((g) => g.kind)).toEqual(["token"]);
+    grants.close();
+  });
+
+  it("close the connections of revoked clients", async () => {
+    const dir = newDir();
+    const grants = new Grants(dir, () => {});
+    await writeGrant(dir, { kind: "token", hash: hashSecret("t"), expires: Date.now() + 60_000 });
+    const grant = (await grants.find("token", "t"))!;
     const close = vi.fn();
-    const untrack = grants.track(grants.find("token", token)!, close);
+    const untrack = grants.track(grant, close);
     const other = vi.fn();
-    grants.track(grants.find("token", token)!, other);
+    grants.track(grant, other);
     untrack();
-    expect(grants.reset()).toBe(1);
+    expect(await removeGrants(dir)).toBe(1);
+    await grants.sync();
     expect(close).not.toHaveBeenCalled();
     expect(other).toHaveBeenCalledOnce();
-    expect(grants.find("token", token)).toBeUndefined();
-    await grants.flush();
+    expect(await grants.find("token", "t")).toBeUndefined();
+    grants.close();
+  });
+
+  it("keep sessions in memory when the directory cannot be written", async () => {
+    const file = join(root, "file");
+    writeFileSync(file, "");
+    const log = vi.fn();
+    const grants = new Grants(join(file, "dev-access"), log);
+    const session = await grants.add("session");
+    await grants.add("session");
+    expect(log).toHaveBeenCalledOnce();
+    await grants.sync();
+    expect(await grants.find("session", session)).toBeDefined();
+    await expect(grants.add("ip", "10.0.0.2")).rejects.toThrow();
+    grants.close();
   });
 });
 
@@ -95,13 +235,14 @@ describe("dev access: notices", () => {
     vi.useFakeTimers();
     const log = vi.fn();
     const notices = new AccessNotices(log);
-    notices.notify("a", "first");
-    notices.notify("a", "again");
+    expect(notices.notify("a", "first")).toBe(true);
+    expect(notices.notify("a", "again")).toBe(false);
     expect(log).toHaveBeenCalledTimes(1);
     for (let i = 0; i < 20; i++) {
       notices.notify(`key${i}`, "flood");
     }
     expect(log).toHaveBeenCalledTimes(10);
+    expect(notices.notify("code", "code", { interval: 0, channel: "codes" })).toBe(true);
     vi.advanceTimersByTime(60_001);
     notices.notify("a", "later");
     expect(log).toHaveBeenLastCalledWith("later");
@@ -126,20 +267,8 @@ describe("dev access: notices", () => {
   });
 });
 
-describe("dev access: state directory", () => {
-  it("is per project and outside of it", () => {
-    const a = resolveStateDir("/projects/a");
-    expect(a).not.toContain("/projects/a");
-    expect(resolveStateDir("/projects/a/")).toBe(a);
-    expect(resolveStateDir("/projects/b")).not.toBe(a);
-  });
-});
-
 describe("nitro approve", () => {
   it.each<[string[], unknown]>([
-    [["ABC234"], { action: "code", code: "ABC234", ip: false }],
-    [["ABC234", "--ip"], { action: "code", code: "ABC234", ip: true }],
-    [["--ip", "ABC234"], { action: "code", code: "ABC234", ip: true }],
     [["--ip", "192.168.1.20"], { action: "ip", ip: "192.168.1.20" }],
     [["--ip=[fd00::1]"], { action: "ip", ip: "fd00::1" }],
     [["--token"], { action: "token" }],
@@ -148,10 +277,15 @@ describe("nitro approve", () => {
     expect(parseApproveArgs(args).command).toEqual(command);
   });
 
-  it.each([[[]], [["--token", "--reset"]], [["A", "B"]], [["--ip"]], [["--force"]]])(
-    "refuses %j",
-    (args) => {
-      expect(parseApproveArgs(args).command).toBeUndefined();
-    }
-  );
+  it.each([
+    [[]],
+    [["--token", "--reset"]],
+    [["123456"]],
+    [["123456", "--ip"]],
+    [["--ip"]],
+    [["--ip", "host"]],
+    [["--force"]],
+  ])("refuses %j", (args) => {
+    expect(parseApproveArgs(args).command).toBeUndefined();
+  });
 });
