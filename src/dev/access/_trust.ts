@@ -41,8 +41,7 @@ const FORWARDED_FOR_HEADERS = [
  * Whether a request comes from the local machine, read per request:
  *
  * 1. The peer is a loopback address (or a unix socket).
- * 2. `Host` is `localhost`, a `*.localhost` name, a loopback or unspecified address (`0.0.0.0`,
- *    `[::]`, which connect to this machine) or a trusted host.
+ * 2. `Host` is `localhost`, a `*.localhost` name, a loopback address or a trusted host.
  * 3. Proxy headers name no client other than a loopback one, and no other host.
  * 4. WebSocket upgrades come from no page (no `Origin`) or a page of such a host.
  *
@@ -87,13 +86,7 @@ export function isLocalHost(host: string | undefined, trustedHosts: string[] = [
   if (!hostname) {
     return false;
   }
-  if (
-    hostname === "localhost" ||
-    hostname.endsWith(".localhost") ||
-    isLoopbackIP(hostname) ||
-    hostname === "0.0.0.0" ||
-    hostname === "::"
-  ) {
+  if (hostname === "localhost" || hostname.endsWith(".localhost") || isLoopbackIP(hostname)) {
     return true;
   }
   return isTrustedHost(hostname, trustedHosts);

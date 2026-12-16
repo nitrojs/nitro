@@ -32,7 +32,9 @@ describe(`dev:reload payload (${builder})`, () => {
         compatibilityDate: "latest",
         logLevel: 0,
       });
-      const server = await createDevServer(nitro).listen({ port: 0 });
+      const server = await createDevServer(nitro)
+        .listen({ port: 0, hostname: "127.0.0.1" })
+        .ready();
 
       let reloadPayload: { entry?: string } | undefined;
       let onReload: (() => void) | undefined;
