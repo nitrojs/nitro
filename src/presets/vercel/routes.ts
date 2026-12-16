@@ -137,8 +137,9 @@ function hasQueryWildcard(to: string): boolean {
 // --- header, redirect and proxy rules ---
 
 /**
- * Header-only rules, and the headers of CDN redirects for the paths they skip,
- * from the least to the most specific.
+ * Header-only rules, and the headers of CDN redirects and rewrites for the paths
+ * they skip (static files there are served without the server function), from the
+ * least to the most specific.
  */
 export function getHeaderRoutes(ctx: RouteContext) {
   const { rules, routeSrc, cdnProxyPaths, cdnRedirectPaths } = ctx;
@@ -146,8 +147,8 @@ export function getHeaderRoutes(ctx: RouteContext) {
     .filter(
       ([path, routeRules]) =>
         hasHeaders(routeRules) &&
-        !cdnProxyPaths.has(path) &&
-        (cdnRedirectPaths.get(path)?.some((optOut) => optOut.atTarget) ?? true)
+        cdnProxyPaths.get(path)?.length !== 0 &&
+        cdnRedirectPaths.get(path)?.length !== 0
     )
     .reverse()
     .map(([path, routeRules]) => {

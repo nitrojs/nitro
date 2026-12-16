@@ -161,6 +161,13 @@ describe("nitro:preset:vercel:web", async () => {
               {
                 "continue": true,
                 "headers": {
+                  "x-test": "test",
+                },
+                "src": "^\\/rules\\/nested(?:\\/(?<_0>(?:[\\s\\S]*[^/])?\\/*?))??\\/?$",
+              },
+              {
+                "continue": true,
+                "headers": {
                   "x-keep": "keep",
                 },
                 "src": "^\\/rules\\/nested\\/keep\\/?$",
@@ -171,6 +178,13 @@ describe("nitro:preset:vercel:web", async () => {
                   "x-scoped": "scoped",
                 },
                 "src": "^\\/rules\\/scoped(?:\\/(?<_0>(?:[\\s\\S]*[^/])?\\/*?))??\\/?$",
+              },
+              {
+                "continue": true,
+                "headers": {
+                  "x-cdn": "cdn",
+                },
+                "src": "^\\/rules\\/cdn-optout(?:\\/(?<_0>(?:[\\s\\S]*[^/])?\\/*?))??\\/?$",
               },
               {
                 "continue": true,

@@ -172,7 +172,7 @@ A proxy rule is offloaded to a Vercel CDN rewrite when **all** of the following 
 - The target is an **external URL** (starts with `http://` or `https://`).
 - No advanced `ProxyOptions` are set on the rule.
 
-Paths that opt out with `proxy: false` are kept out of the CDN rewrite of a broader rule and handled by the server function, which still applies the response `headers` of the broader rule. Static files under these paths do not get them.
+Paths that opt out with `proxy: false` are kept out of the CDN rewrite of a broader rule and handled by the server function. They still get the response `headers` of the broader rule, including static files.
 
 ```ts [nitro.config.ts]
 import { defineConfig } from "nitro";

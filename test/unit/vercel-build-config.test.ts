@@ -353,6 +353,48 @@ describe("vercel config with `proxy: false`", () => {
   });
 });
 
+// Static and prerendered pages are served without the server function, so only a
+// route can set the headers (such as a CSP) that they inherit from a broader rule
+describe("vercel config with headers on a rule with opt-outs", () => {
+  const csp = { "content-security-policy": "frame-ancestors 'none'" };
+
+  it.each([false, true])("keeps them on the opted out paths (static: %s)", async (isStatic) => {
+    const routes = await buildRoutes({
+      static: isStatic,
+      routeRules: {
+        "/p/**": { proxy: { to: "https://up.example.com/**" }, headers: csp },
+        "/p/app/**": { proxy: false },
+        "/p/app/embed": { headers: { "content-security-policy": "frame-ancestors *" } },
+        "/r/**": { redirect: { to: "https://r.example.com/**", status: 307 }, headers: csp },
+        "/r/app/**": { redirect: false },
+        "GET /g/**": { proxy: { to: "https://up.example.com/**" }, headers: csp },
+        "/g/app/**": { proxy: false },
+        "/plain/**": { proxy: { to: "https://up.example.com/**" }, headers: csp },
+      },
+    } as Partial<NitroOptions>);
+    // Headers that a static file gets, from the routes before `handle: filesystem`
+    const headers = (path: string, method = "GET") => {
+      const result = {};
+      for (const r of routes.slice(
+        0,
+        routes.findIndex((r) => r.handle)
+      )) {
+        if (new RegExp(r.src!).test(path) && (!r.methods || r.methods.includes(method))) {
+          expect(r.continue).toBe(true);
+          Object.assign(result, r.headers);
+        }
+      }
+      return result;
+    };
+    expect(headers("/p/app/account")).toEqual(csp);
+    expect(headers("/r/app/account")).toEqual(csp);
+    expect(headers("/g/app/account")).toEqual(csp);
+    expect(headers("/g/app/account", "POST")).toEqual({});
+    expect(headers("/p/app/embed")).toEqual({ "content-security-policy": "frame-ancestors *" });
+    expect(routes.filter((r) => r.src?.includes("plain"))).toHaveLength(1);
+  });
+});
+
 // Opt-outs that h3 may or may not apply over a rule, depending on the order of
 // the route patterns, so that a route cannot tell where they apply
 describe("vercel config with overlapping opt-outs", () => {
