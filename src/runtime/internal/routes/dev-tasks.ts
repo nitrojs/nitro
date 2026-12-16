@@ -32,7 +32,7 @@ const app: H3 = new H3()
       scheduledTasks,
     };
   })
-  .get("/_nitro/tasks/:name", taskHandler)
+  // Tasks run with `POST` only (not by a link or an image of another site)
   .post("/_nitro/tasks/:name", taskHandler);
 
 export default app;

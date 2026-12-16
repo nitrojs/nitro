@@ -7,6 +7,8 @@ import { withBase, withQuery } from "ufo";
 import type { QueryObject } from "ufo";
 import type { RequestOptions } from "node:http";
 import type { NitroBuildInfo, TaskEvent, TaskMeta, TaskRunnerOptions } from "nitro/types";
+import { readWorkerSecret } from "./dev/access/_worker-state.ts";
+import { WORKER_SECRET_HEADER } from "./dev/_worker-secret.ts";
 
 /** @experimental */
 export async function runTask(
@@ -57,6 +59,12 @@ async function _getTasksContext(
     throw new Error(`Dev server is not running (pid: ${buildInfo.dev.pid})`);
   }
 
+  // The dev worker only answers its dev server, and this user
+  const secret = await readWorkerSecret(cwd, buildInfo.dev.pid);
+  if (!secret) {
+    throw new Error(`Missing dev worker state for \`${cwd}\` ${_devHint}`);
+  }
+
   const baseURL = `http://${buildInfo.dev.workerAddress.host || "localhost"}:${buildInfo.dev.workerAddress.port || "3000"}`;
   const socketPath = buildInfo.dev.workerAddress.socketPath;
 
@@ -84,6 +92,7 @@ async function _getTasksContext(
           headers: {
             Accept: "application/json",
             "Content-Type": "application/json",
+            [WORKER_SECRET_HEADER]: secret,
           },
         },
         (response) => {

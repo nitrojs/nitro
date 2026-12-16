@@ -55,7 +55,7 @@ describe(`dev deleted public asset (${builder})`, () => {
         logLevel: 0,
       });
       const server = await createDevServer(nitro).listen({ port: 0 });
-      const fetchPath: Fetch = (path) => fetch(new URL(path, server.url));
+      const fetchPath: Fetch = (path, init) => fetch(new URL(path, server.url), init);
       const ready = new Promise<void>((resolve) => nitro.hooks.hook("dev:reload", () => resolve()));
       try {
         await prepare(nitro);
@@ -91,7 +91,7 @@ describe(`dev deleted public asset (${builder})`, () => {
         logLevel: 0,
       });
       const server = await createDevServer(nitro).listen({ port: 0 });
-      const fetchPath: Fetch = (path) => fetch(new URL(path, server.url));
+      const fetchPath: Fetch = (path, init) => fetch(new URL(path, server.url), init);
       let onReload: (() => void) | undefined;
       nitro.hooks.hook("dev:reload", () => onReload?.());
       const nextReload = () =>
@@ -148,7 +148,7 @@ async function runCase(c: ScanDirCase, opts: { watchCwd?: boolean } = {}) {
     watchOptions: opts.watchCwd ? { cwd: rootDir } : undefined,
   });
   const server = await createDevServer(nitro).listen({ port: 0 });
-  const fetchPath: Fetch = (path) => fetch(new URL(path, server.url));
+  const fetchPath: Fetch = (path, init) => fetch(new URL(path, server.url), init);
 
   let errors: unknown[] = [];
   let lingeringErrors: unknown[] = [];

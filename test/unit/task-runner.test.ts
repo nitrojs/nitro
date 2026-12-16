@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "pathe";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { listTasks, runTask } from "../../src/task.ts";
+import { resolveStateDir, writeStateFile } from "../../src/dev/access/_store.ts";
 
 describe("task runner devFetch", () => {
   const migrateEvent = { name: "db:migrate", payload: {}, context: {} };
@@ -34,9 +35,31 @@ describe("task runner devFetch", () => {
         dev: { pid: process.pid, workerAddress: { socketPath } },
       })
     );
+    // The dev worker only answers its dev server and `nitro task` (which reads its secret)
+    await writeStateFile(resolveStateDir(cwd), "worker.json", {
+      pid: process.pid,
+      secret: "worker-secret",
+    });
 
     return cwd;
   }
+
+  it("sends the secret of the dev worker", async () => {
+    const cwd = await stalledDevServer();
+    const request = vi.spyOn(http, "request");
+    listTasks({ cwd }).catch(() => {});
+    await vi.waitFor(() => expect(request).toHaveBeenCalled());
+    const [, options] = request.mock.calls[0] as [unknown, { headers?: Record<string, string> }];
+    expect(options.headers?.["x-nitro-worker-secret"]).toBe("worker-secret");
+    (request.mock.results[0].value as http.ClientRequest).destroy();
+    request.mockRestore();
+  }, 5000);
+
+  it("fails without the dev worker state", async () => {
+    const cwd = await stalledDevServer();
+    await rm(resolveStateDir(cwd), { recursive: true });
+    await expect(listTasks({ cwd })).rejects.toThrow(/dev worker state/);
+  }, 5000);
 
   // https://github.com/unjs/nitro/issues/4292
   it("rejects instead of hanging when the dev server socket stalls", async () => {

@@ -1,5 +1,7 @@
 import type { OpenAPI3 } from "../../src/types/openapi-ts.ts";
+import { request } from "node:http";
 import { describe, expect, it } from "vitest";
+import { getDevBuildInfo } from "../../src/build/info.ts";
 import { describeIf, setupTest, testNitro } from "../tests.ts";
 
 // Nitro dev server does not support the vite builder (use `vite dev`)
@@ -73,12 +75,12 @@ describeIf(supported, "nitro:preset:nitro-dev", async () => {
           );
         });
 
-        it("GET /_nitro/tasks/:name runs a task", async () => {
-          const { data, status } = await callHandler({
+        it("GET /_nitro/tasks/:name does not run a task", async () => {
+          const { status, headers } = await callHandler({
             url: "/_nitro/tasks/db:migrate",
           });
-          expect(status).toBe(200);
-          expect(data.result).toBe("Success");
+          expect(status).toBe(405);
+          expect(headers.allow).toBe("POST");
         });
 
         it("POST /_nitro/tasks/:name runs a task", async () => {
@@ -100,13 +102,33 @@ describeIf(supported, "nitro:preset:nitro-dev", async () => {
           expect(data.result.payload.key).toBe("value");
         });
 
-        it("GET /_nitro/tasks/:name accepts query params as payload", async () => {
+        it("POST /_nitro/tasks/:name accepts query params as payload", async () => {
           const { data, status } = await callHandler({
             url: "/_nitro/tasks/test?key=value",
+            method: "POST",
           });
           expect(status).toBe(200);
           expect(data.result.payload.key).toBe("value");
         });
+      });
+
+      it("the dev worker only answers the dev server", async () => {
+        expect((await callHandler({ url: "/api/hello" })).status).toBe(200);
+        const workerAddress = async () =>
+          (await getDevBuildInfo(ctx.nitro!.options.rootDir))?.dev?.workerAddress;
+        await expect.poll(workerAddress).toBeDefined();
+        const { host, port, socketPath } = (await workerAddress())!;
+        const status = (headers: Record<string, string> = {}) =>
+          new Promise<number>((resolve, reject) => {
+            const req = request({ host, port, socketPath, path: "/api/hello", headers }, (res) => {
+              res.resume();
+              resolve(res.statusCode!);
+            });
+            req.on("error", reject);
+            req.end();
+          });
+        expect(await status()).toBe(403);
+        expect(await status({ "x-nitro-worker-secret": "guess" })).toBe(403);
       });
 
       describe("dev error page recovery", () => {

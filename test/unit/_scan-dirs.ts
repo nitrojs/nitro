@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "pathe";
 
-export type Fetch = (path: string) => Promise<Response>;
+export type Fetch = (path: string, init?: RequestInit) => Promise<Response>;
 
 export interface ScanDirCase {
   dir: string;
@@ -70,7 +70,7 @@ export const scanDirCases: ScanDirCase[] = [
     contents: task("added"),
     observe: async (fetch) => {
       const list = await fetch("/_nitro/tasks");
-      const run = await fetch("/_nitro/tasks/added");
+      const run = await fetch("/_nitro/tasks/added", { method: "POST" });
       return [
         list.ok ? ((await list.json()) as { tasks: unknown }).tasks : list.status,
         run.ok ? await run.json() : run.status,

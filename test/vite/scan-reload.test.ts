@@ -37,7 +37,7 @@ describe("vite: scan dirs reload", { concurrent: false }, () => {
     await server.listen("0" as unknown as number);
     const addr = server.httpServer?.address() as { port: number; address: string; family: string };
     const serverURL = `http://${addr.family === "IPv6" ? `[${addr.address}]` : addr.address}:${addr.port}`;
-    fetchPath = (path) => fetch(serverURL + path);
+    fetchPath = (path, init) => fetch(serverURL + path, init);
   }, 30_000);
 
   afterAll(async () => {
@@ -98,7 +98,7 @@ describe("vite: deleted public asset", () => {
     await server.listen("0" as unknown as number);
     const addr = server.httpServer?.address() as { port: number; address: string; family: string };
     const serverURL = `http://${addr.family === "IPv6" ? `[${addr.address}]` : addr.address}:${addr.port}`;
-    fetchPath = (path) => fetch(serverURL + path);
+    fetchPath = (path, init) => fetch(serverURL + path, init);
   }, 30_000);
 
   afterAll(async () => {

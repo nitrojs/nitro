@@ -1,26 +1,13 @@
-import { getRequestIP, type H3Event } from "h3";
+import type { H3Event } from "h3";
+import { isMarkedLocal } from "./access/guard.ts";
 
 /**
- * Whether a request to the dev server originates from the loopback interface.
+ * Whether the access guard found a request to the dev server to come from the local machine.
  *
- * Used to gate dev-only debug endpoints (the VFS viewer and the task runner) so
- * they are not reachable from other hosts when the dev server is bound to a
- * non-loopback address, which is the default (`devServer.hostname` is unset).
+ * Used by dev-only debug endpoints (the VFS viewer, the task runner and the absolute project path
+ * of the DevTools JSON), which approved devices do not reach either. In-process requests
+ * (`nitro.fetch`) have no client, so they are not local.
  */
 export function isLocalDevRequest(event: H3Event): boolean {
-  const { socket } = event.runtime?.node?.req || {};
-
-  // prettier-ignore
-  const isUnixSocket =
-    // No network addresses
-    (!socket?.remoteAddress && !socket?.localAddress) &&
-    // Empty address object
-    Object.keys(socket?.address?.() || {}).length === 0 &&
-    // Socket is readable/writable but has no port info
-    socket?.readable && socket?.writable && !socket?.remotePort;
-
-  const ip = getRequestIP(event, { xForwardedFor: isUnixSocket });
-  const v4 = ip?.toLowerCase().startsWith("::ffff:") ? ip.slice(7) : ip;
-
-  return Boolean(v4 && /^(?:::1|127\.\d+\.\d+\.\d+)$/.test(v4));
+  return isMarkedLocal(event.req) || isMarkedLocal(event.runtime?.node?.req);
 }

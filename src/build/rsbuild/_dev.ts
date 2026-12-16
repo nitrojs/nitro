@@ -38,7 +38,11 @@ export function setupDevServer(api: RsbuildPluginAPI, ctx: NitroRsbuildContext) 
 
   api.onBeforeStartDevServer(({ server }) => {
     const nitro = useNitro(ctx);
-    const devServer = createDevServer(nitro) as NitroDevServer & Pick<NitroDevApp, "hasRoute">;
+    // Protection is opt-in when Rsbuild is embedded in another server (middleware mode)
+    const devServer = createDevServer(nitro, {
+      accessMode: server.httpServer ? "listener" : "embedded",
+    }) as NitroDevServer & Pick<NitroDevApp, "hasRoute" | "access">;
+    devServer.access.start();
     // `nitro.routing.hasRoute`: dev app routes too (explicit routes are handled before Rsbuild)
     nitro._devHasRoute = (method, url) =>
       matchNitroRoute(nitro, method, url).explicit || devServer.hasRoute(method, url);

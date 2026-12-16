@@ -92,7 +92,13 @@ export async function runDev(opts: {
 
     await server.listen({
       port: opts.port || nitro.options.devServer.port,
-      hostname: opts.host || nitro.options.devServer.hostname,
+      // Only this machine, unless a host is given
+      hostname:
+        opts.host ||
+        nitro.options.devServer.hostname ||
+        process.env.NITRO_HOST ||
+        process.env.HOST ||
+        "localhost",
     });
     await prepare(nitro);
     await build(nitro);
