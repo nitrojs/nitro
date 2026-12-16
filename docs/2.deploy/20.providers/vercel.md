@@ -216,6 +216,8 @@ Nitro automatically converts your [`scheduledTasks`](/docs/tasks#scheduled-tasks
 import { defineConfig } from "nitro";
 
 export default defineConfig({
+  // Standalone Nitro scans `serverDir` for tasks (`server/tasks/`)
+  serverDir: "./server",
   experimental: {
     tasks: true
   },
