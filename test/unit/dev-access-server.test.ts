@@ -162,9 +162,13 @@ describe("dev server access", () => {
     expect((await foreign("/_nitro/tasks", { headers })).status).toBe(403);
 
     const upgrades = lastWorker().upgrades.length;
-    await foreign("/_ws", { headers, upgrade: true });
-    expect(lastWorker().upgrades).toHaveLength(upgrades + 1);
-    expect(lastWorker().upgrades.at(-1)!.cookie).toBe("theme=dark");
+    const upgrade = await foreign("/_ws", { headers, upgrade: true });
+    expect(upgrade.headers["x-nitro-access"]).toBeUndefined();
+    // Node.js hands upgrades to the runner (Bun and Deno proxy them to the worker address)
+    if (!("Bun" in globalThis)) {
+      expect(lastWorker().upgrades).toHaveLength(upgrades + 1);
+      expect(lastWorker().upgrades.at(-1)!.cookie).toBe("theme=dark");
+    }
 
     const reset = await sendApproveCommand(devServer.access.state.dir, { action: "reset" });
     expect(reset?.ok).toBe(true);
