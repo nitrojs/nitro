@@ -188,7 +188,11 @@ export default defineConfig({
 
 The broader rule is kept as a runtime proxy instead when a route cannot express where `proxy: false` applies: when it is method-scoped (for example `"GET /api/me/**"`) and covers only some of the methods of the broader rule, or when its path overlaps the broader rule without being nested in it (for example `/api/*/private` with `/api/v1/**`). With `vercel_static`, which has no server function, such paths are kept out of the CDN rewrite for every method.
 
-Vercel matches the raw request path. Under a rule with a `proxy: false` path, requests with a needless escape (`/api/%6De` for `/api/me`) or a dot segment are left to the server function, so that they cannot bypass it.
+Vercel matches the raw request path. Under a rule with a `proxy: false` path, requests with a needless escape (`/api/%6De` for `/api/me`) or a dot segment are left to the server function, which normalizes the path before it matches the rules. With `vercel_static`, they are not proxied, except for escapes of reserved characters (such as `%40` for `@`).
+
+::warning
+A CDN rewrite runs before any Nitro code, so middleware and route handlers cannot check the request. `proxy: false` only selects which requests are proxied and is not access control for the upstream, which has to enforce its own. See [Upstream responsibilities](/docs/routing#upstream-responsibilities).
+::
 
 ### Fallback to runtime proxy
 
