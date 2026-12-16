@@ -175,13 +175,6 @@ describe("nitro:preset:vercel:web", async () => {
               {
                 "continue": true,
                 "headers": {
-                  "x-cdn": "cdn",
-                },
-                "src": "^(?=(?:\\/rules\\/cdn-optout\\/keep(?:\\/(?:(?:[\\s\\S]*[^/])?\\/*?))??\\/?)$)\\/rules\\/cdn-optout(?:\\/(?<_0>(?:[\\s\\S]*[^/])?\\/*?))??\\/?$",
-              },
-              {
-                "continue": true,
-                "headers": {
                   "x-single": "single",
                 },
                 "src": "^\\/single-headers(?:\\/(?<_0>(?:[\\s\\S]*[^/])?\\/*?))?\\/?$",
@@ -221,7 +214,7 @@ describe("nitro:preset:vercel:web", async () => {
                 "headers": {
                   "x-cdn": "cdn",
                 },
-                "src": "^(?!.*(?:%(?:2[146-9A-Ea-e]|3[0-9ABDabd]|4[0-9A-Fa-f]|5[0-9ABDFabdf]|6[1-9A-Fa-f]|7[0-9ACEace])|\\/\\.\\.?(?:\\/|$)))(?!(?:\\/rules\\/cdn-optout\\/keep(?:\\/(?:(?:[\\s\\S]*[^/])?\\/*?))??\\/?)$)\\/rules\\/cdn-optout(?:\\/(?<_0>(?:[\\s\\S]*[^/])?\\/*?))??\\/?$",
+                "src": "^(?!(?:\\/rules\\/cdn-optout\\/keep(?:\\/(?:(?:[\\s\\S]*[^/])?\\/*?))??\\/?)$)\\/rules\\/cdn-optout(?:\\/(?<_0>(?:[\\s\\S]*[^/])?\\/*?))??\\/?$",
               },
               {
                 "dest": "https://cdn.jsdelivr.net/$1",
@@ -249,7 +242,7 @@ describe("nitro:preset:vercel:web", async () => {
                   "Location": "/base",
                   "x-test": "test",
                 },
-                "src": "^(?!.*(?:%(?:2[146-9A-Ea-e]|3[0-9ABDabd]|4[0-9A-Fa-f]|5[0-9ABDFabdf]|6[1-9A-Fa-f]|7[0-9ACEace])|\\/\\.\\.?(?:\\/|$)))(?!(?:\\/rules\\/nested\\/keep\\/?)$)\\/rules\\/nested(?:\\/(?<_0>(?:[\\s\\S]*[^/])?\\/*?))??\\/?$",
+                "src": "^(?!(?:\\/rules\\/nested\\/keep\\/?)$)\\/rules\\/nested(?:\\/(?<_0>(?:[\\s\\S]*[^/])?\\/*?))??\\/?$",
                 "status": 307,
               },
               {
@@ -766,26 +759,19 @@ describe("nitro:preset:vercel:web", async () => {
         const config = await fsp
           .readFile(resolve(ctx.outDir, "config.json"), "utf8")
           .then((r) => JSON.parse(r));
-        const matches = (path: string) =>
-          config.routes.filter(
-            (route: { src?: string }) => route.src && new RegExp(route.src).test(path)
-          );
         const firstMatch = (path: string) =>
-          matches(path).find((route: { continue?: boolean }) => !route.continue);
+          config.routes.find(
+            (route: { src?: string; continue?: boolean }) =>
+              route.src && !route.continue && new RegExp(route.src).test(path)
+          );
 
         expect(firstMatch("/rules/cdn-optout/a")).toMatchObject({
           dest: "https://cdn.jsdelivr.net/$1",
           headers: { "x-cdn": "cdn" },
         });
         expect(firstMatch("/rules/cdn-optout/keep/a")).toMatchObject({ dest: "/rules/[...slug]" });
-        // The opted out paths keep the headers of the broader rule, as at runtime
-        expect(matches("/rules/cdn-optout/keep/a")).toContainEqual(
-          expect.objectContaining({ headers: { "x-cdn": "cdn" }, continue: true })
-        );
-        expect(
-          matches("/rules/cdn-optout/a").filter((route: { continue?: boolean }) => route.continue)
-        ).not.toContainEqual(expect.objectContaining({ headers: { "x-cdn": "cdn" } }));
 
+        // The server function applies the headers of the broader rule
         const { data, headers } = await callHandler({ url: "/rules/cdn-optout/keep/a" });
         expect(data).toBe("/rules/cdn-optout/keep/a");
         expect(headers["x-cdn"]).toBe("cdn");

@@ -172,7 +172,7 @@ A proxy rule is offloaded to a Vercel CDN rewrite when **all** of the following 
 - The target is an **external URL** (starts with `http://` or `https://`).
 - No advanced `ProxyOptions` are set on the rule.
 
-Paths that opt out with `proxy: false` are kept out of the CDN rewrite of a broader rule and handled by the server function. They still get the response `headers` of the broader rule.
+Paths that opt out with `proxy: false` are kept out of the CDN rewrite of a broader rule and handled by the server function, which still applies the response `headers` of the broader rule. Static files under these paths do not get them.
 
 ```ts [nitro.config.ts]
 import { defineConfig } from "nitro";
@@ -188,10 +188,8 @@ export default defineConfig({
 
 The broader rule is kept as a runtime proxy instead when a route cannot express where `proxy: false` applies: when it is method-scoped (for example `"GET /api/me/**"`) and covers only some of the methods of the broader rule, or when its path overlaps the broader rule without being nested in it (for example `/api/*/private` with `/api/v1/**`). With `vercel_static`, which has no server function, such paths are kept out of the CDN rewrite for every method.
 
-Vercel matches the raw request path. Under a rule with a `proxy: false` path, requests with a needless escape (`/api/%6De` for `/api/me`) or a dot segment are left to the server function, which normalizes the path before it matches the rules. With `vercel_static`, they are not proxied, except for escapes of reserved characters (such as `%40` for `@`).
-
 ::warning
-A CDN rewrite runs before any Nitro code, so middleware and route handlers cannot check the request. `proxy: false` only selects which requests are proxied and is not access control for the upstream, which has to enforce its own. See [Upstream responsibilities](/docs/routing#upstream-responsibilities).
+A CDN rewrite runs before any Nitro code, so middleware and route handlers cannot check the request. `proxy: false` only selects which requests are proxied and is not access control for the upstream, which has to enforce its own. Vercel matches the raw request path, so other spellings of an opted out path (such as `/api/%6De` for `/api/me`) are still proxied. See [Upstream responsibilities](/docs/routing#upstream-responsibilities).
 ::
 
 ### Fallback to runtime proxy
