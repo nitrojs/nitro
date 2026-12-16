@@ -1233,6 +1233,13 @@ export function testNitro(
     });
   });
 
+  it("json imports keep their contents", async () => {
+    const { data } = await callHandler({ url: "/json-import" });
+    expect(data).toEqual({
+      text: 'This file must keep import.meta.dev, import.meta.preset and "import.meta.baseURL" verbatim.',
+    });
+  });
+
   it("import attributes (bytes and text)", async () => {
     const textAsset = "this is an asset from a text file from nitro";
     const { data } = await callHandler({ url: "/import-attributes" });

@@ -445,6 +445,10 @@ describe("nitro:preset:vercel:web", async () => {
                 "src": "^\\/jsx\\/?$",
               },
               {
+                "dest": "/json-import",
+                "src": "^\\/json-import\\/?$",
+              },
+              {
                 "dest": "/imports",
                 "src": "^\\/imports\\/?$",
               },
@@ -914,6 +918,7 @@ describe("nitro:preset:vercel:web", async () => {
             "functions/icon.png.func (symlink)",
             "functions/import-attributes.func (symlink)",
             "functions/imports.func (symlink)",
+            "functions/json-import.func (symlink)",
             "functions/jsx.func (symlink)",
             "functions/literal--v1----.func (symlink)",
             "functions/modules.func (symlink)",
