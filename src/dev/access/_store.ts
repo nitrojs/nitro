@@ -98,8 +98,7 @@ export async function removeGrants(
  * A token that the dev server trusts like the local machine, for one request of `nitro fetch` or
  * `nitro task`. Only its hash is written; `release()` removes it.
  */
-export async function createLocalToken(rootDir: string, ttl = 60_000) {
-  const dir = accessDir(rootDir);
+export async function createLocalToken(dir: string, ttl = 60_000) {
   const token = randomSecret();
   const grant: Grant = { kind: "local", hash: hashSecret(token), expires: Date.now() + ttl };
   await writeGrant(dir, grant);

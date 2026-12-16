@@ -2,7 +2,7 @@ import { connect } from "node:net";
 import { proxyFetch } from "httpxy";
 import { getDevBuildInfo } from "../../../build/info.ts";
 import { TOKEN_HEADER } from "../../../dev/access/_request.ts";
-import { createLocalToken } from "../../../dev/access/_store.ts";
+import { accessDir, createLocalToken } from "../../../dev/access/_store.ts";
 
 export interface RunningDevServer {
   pid: number;
@@ -38,7 +38,7 @@ export async function fetchDevServer(dev: RunningDevServer, request: Request): P
   const headers = new Headers(request.headers);
   const local = headers.has(TOKEN_HEADER)
     ? undefined
-    : await createLocalToken(dev.rootDir).catch(() => undefined);
+    : await createLocalToken(accessDir(dev.rootDir)).catch(() => undefined);
   if (local) {
     headers.set(TOKEN_HEADER, local.token);
   }

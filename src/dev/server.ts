@@ -29,7 +29,7 @@ import { resolveRunnerDeps } from "./runner-deps.ts";
 import { shutdownRunner } from "./shutdown.ts";
 import { createWorkerWebSocketProxy } from "./_proxy.ts";
 import { webSocketPlugin } from "./_ws.ts";
-import { attachWorkerSecret, workerSecretOf } from "./_worker-secret.ts";
+import { answerTaskAccess, attachWorkerSecret, workerSecretOf } from "./_worker-secret.ts";
 import { writeDevBuildInfo } from "../build/info.ts";
 import type { DevAccessMode } from "./access/guard.ts";
 import { accessPlugin, checkNodeUpgrade, guardFetch, requestGrant } from "./access/_server.ts";
@@ -384,8 +384,13 @@ class DevServer extends NitroDevApp implements NitroDevServer, RunnerRPCHooks {
       data: { entry: this.#entry, ...this.#workerData },
       plugins: this.#plugins,
     });
-    // The worker only answers requests that carry its secret
+    // The worker only answers requests that carry its secret (and `nitro task`, which it checks
+    // with the dev server)
     attachWorkerSecret(runner);
+    answerTaskAccess(
+      runner,
+      async (token) => !!(await this.access.state.grants.find("local", token))
+    );
     runner.onMessage((message: any) => {
       if (message?.address) {
         this.#bootedRunners.add(runner);

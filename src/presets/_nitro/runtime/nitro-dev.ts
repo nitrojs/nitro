@@ -1,11 +1,14 @@
 import "#nitro/virtual/polyfills";
 
 import { useNitroApp, useNitroHooks } from "nitro/app";
+import { useRuntimeConfig } from "nitro/runtime-config";
 import { startScheduleRunner } from "#nitro/runtime/task";
 import { trapUnhandledErrors } from "#nitro/runtime/error/hooks";
 import { resolveWebsocketHooks } from "#nitro/runtime/app";
 import {
   announceWorkerSecret,
+  onWorkerMessage,
+  verifyTaskRequest,
   verifyWorkerRequest,
   workerForbidden,
 } from "#nitro/runtime/dev-worker-secret";
@@ -27,8 +30,10 @@ if (import.meta._tasks) {
 export default {
   ...serverEntryOptions,
   // Only the dev server reaches the app (see `dev-worker-secret.ts`)
-  fetch: (req) => {
-    const verified = verifyWorkerRequest(req);
+  fetch: async (req) => {
+    const verified =
+      verifyWorkerRequest(req) ??
+      (await verifyTaskRequest(req, { baseURL: useRuntimeConfig().app?.baseURL }));
     return verified ? nitroApp.fetch(verified) : workerForbidden();
   },
   plugins: [...tracingSrvxPlugins],
@@ -42,6 +47,7 @@ export default {
     : undefined,
   ipc: {
     onOpen: ({ sendMessage }) => announceWorkerSecret(sendMessage),
+    onMessage: onWorkerMessage,
     onClose: () => nitroHooks.callHook("close"),
   },
 } satisfies AppEntry;
