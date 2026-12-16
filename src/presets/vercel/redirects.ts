@@ -84,11 +84,13 @@ export function getOptOutPaths(
     ) {
       continue;
     }
+    // h3 applies a method-scoped rule over a `false` of the same path for every method
+    if (rule.methods && !optOut.methods && optOut.path === rule.path) {
+      continue;
+    }
     const allMethods =
       !optOut.methods || !!rule.methods?.every((method) => optOut.methods!.includes(method));
-    // h3 also applies a `false` of the same path, whatever the order of the keys
-    const nested = comparison === "superset" || (!optOut.atTarget && optOut.path === rule.path);
-    if ((allMethods && nested) || (opts.isStatic && !optOut.atTarget)) {
+    if ((allMethods && comparison === "superset") || (opts.isStatic && !optOut.atTarget)) {
       paths.push(optOut);
       continue;
     }

@@ -414,19 +414,29 @@ describe("vercel config with overlapping opt-outs", () => {
     });
   }
 
-  // h3 applies a `false` on the same path with every method, whatever the order of the keys
-  it("keeps a method-scoped rule from the same path with an opt-out", async () => {
-    const routes = await buildRoutes({
-      routeRules: {
-        "GET /a/**": { proxy: { to: "https://up.example.com/**" } },
-        "/a/**": { proxy: false },
-        "GET /r/**": { redirect: { to: "https://r.example.com/**", status: 307 } },
-        "/r/**": { redirect: false },
-      },
-    } as Partial<NitroOptions>);
-    expect(firstMatch(routes, "/a/x", "GET")?.dest).toBe("/__server");
-    expect(firstMatch(routes, "/r/x", "GET")?.dest).toBe("/__server");
-  });
+  // h3 applies the method-scoped rule, whatever the order of the keys
+  it.each([false, true])(
+    "keeps a method-scoped rule over an opt-out of the same path (static: %s)",
+    async (isStatic) => {
+      const routes = await buildRoutes({
+        static: isStatic,
+        routeRules: {
+          "GET /a/**": { proxy: { to: "https://up.example.com/**" } },
+          "/a/**": { proxy: false },
+          "/b/**": { proxy: false },
+          "GET /b/**": { proxy: { to: "https://up.example.com/**" } },
+          "GET /r/**": { redirect: { to: "https://r.example.com/**", status: 307 } },
+          "/r/**": { redirect: false },
+        },
+      } as Partial<NitroOptions>);
+      expect(firstMatch(routes, "/a/x", "GET")?.dest).toBe("https://up.example.com/$1");
+      expect(firstMatch(routes, "/b/x", "GET")?.dest).toBe("https://up.example.com/$1");
+      expect(firstMatch(routes, "/r/x", "GET")?.headers?.Location).toBe("https://r.example.com/$1");
+      const other = isStatic ? undefined : "/__server";
+      expect(firstMatch(routes, "/a/x", "POST")?.dest).toBe(other);
+      expect(firstMatch(routes, "/r/x", "POST")?.dest).toBe(other);
+    }
+  );
 
   it("keeps strictly nested opt-outs at the CDN", async () => {
     const routes = await buildRoutes({
