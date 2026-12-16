@@ -50,7 +50,7 @@ presets/<name>/
 
 Larger presets split build-time code into focused modules instead of one `utils.ts`. In `vercel/`,
 `build-output.ts` writes `.vercel/output`, and `build-config.ts` composes the ordered `config.json`
-routes from the builders in `routes/` (order is semantic on Vercel: the first match wins).
+routes from the builders in `routes.ts` (order is semantic on Vercel: the first match wins).
 
 ## Creating a Preset
 

@@ -1,8 +1,8 @@
 import type { NormalizedRouteRules } from "nitro/types";
 import { compareRoutes } from "rou3";
 import { joinURL } from "ufo";
-import { escapeRegExp } from "../../../utils/regex.ts";
-import { parseRouteKey } from "../../_utils/routes.ts";
+import { escapeRegExp } from "../../utils/regex.ts";
+import { parseRouteKey } from "../_utils/routes.ts";
 
 const TRAILING_CATCH_ALL_RE = /\/\*\*(?::[^/]+)?$/;
 
@@ -89,7 +89,7 @@ export function getOptOutPaths(key: string, optOuts: OptOut[]): OptOut[] | undef
  * `**` target, the paths it can resolve to. Targets on another host, `/**`
  * and targets that `route` cannot match have none.
  */
-export function atTargetSrc(to: string, route: string): string | undefined {
+function atTargetSrc(to: string, route: string): string | undefined {
   if (!to.startsWith("/") || to[1] === "/" || to[1] === "\\") {
     return;
   }
@@ -119,7 +119,7 @@ export function atTargetSrc(to: string, route: string): string | undefined {
 }
 
 /** A path as a request URL has it, percent-encoded. */
-export function servedPath(path: string): string {
+function servedPath(path: string): string {
   return path && new URL(`http://localhost${path}`).pathname;
 }
 

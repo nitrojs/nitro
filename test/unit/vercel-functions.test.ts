@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { normalizeRouteDest } from "../../src/presets/vercel/_utils.ts";
-import { sanitizeConsumerName } from "../../src/presets/vercel/functions.ts";
-import { resolvePrerenderConfig } from "../../src/presets/vercel/isr.ts";
+import {
+  normalizeRouteDest,
+  resolvePrerenderConfig,
+  sanitizeConsumerName,
+} from "../../src/presets/vercel/functions.ts";
 
 describe("vercel: normalizeRouteDest", () => {
   it.each([

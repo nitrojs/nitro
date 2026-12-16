@@ -3,16 +3,19 @@ import type { Nitro } from "nitro/types";
 import { dirname, resolve } from "pathe";
 import { writeFile } from "../_utils/fs.ts";
 import type { VercelServerlessFunctionConfig } from "./types.ts";
-import { createPatternRouter, matchPattern, normalizeRouteDest } from "./_utils.ts";
 import { generateBuildConfig } from "./build-config.ts";
 import { createFileExcluder } from "./exclude-files.ts";
 import {
+  ISR_SUFFIX,
   createFunctionDirWithCustomConfig,
+  createPatternRouter,
   getFunctionRules,
+  getObservabilityRoutes,
   linkFunctionDir,
+  matchPattern,
+  normalizeRouteDest,
+  writePrerenderConfig,
 } from "./functions.ts";
-import { ISR_SUFFIX, writePrerenderConfig } from "./isr.ts";
-import { getObservabilityRoutes } from "./observability.ts";
 import { getVercelScheduleFunction } from "./schedules.ts";
 
 export async function generateFunctionFiles(nitro: Nitro) {
