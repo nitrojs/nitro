@@ -3,11 +3,11 @@ import type { Nitro } from "nitro/types";
 import { presetsDir } from "#nitro/meta";
 import { join } from "pathe";
 import { importDep } from "../../utils/dep.ts";
-import { generateFunctionFiles, generateStaticFiles, resolveVercelRuntime } from "./utils.ts";
+import { generateFunctionFiles, generateStaticFiles } from "./build-output.ts";
+import { resolveVercelRuntime } from "./function-runtime.ts";
 import { setupImmutableStaticFiles, generateImmutableManifest } from "./immutable.ts";
 import { vercelDevModule } from "./dev.ts";
 import { getVercelSchedulesMode, setupVercelSchedules } from "./schedules.ts";
-
 import type { VercelFunctionTrigger } from "./types.ts";
 
 export type { VercelOptions as PresetOptions } from "./types.ts";
@@ -36,79 +36,12 @@ const vercel = defineNitroPreset(
     },
     hooks: {
       "build:before": async (nitro: Nitro) => {
-        const logger = nitro.logger.withTag("vercel");
-
-        // Immutable static files
         setupImmutableStaticFiles(nitro);
-
-        // Runtime
-        const runtime = await resolveVercelRuntime(nitro);
-        if (runtime.startsWith("bun") && !nitro.options.exportConditions!.includes("bun")) {
-          nitro.options.exportConditions!.push("bun");
-        }
-        logger.info(`Using \`${runtime}\` runtime.`);
-
-        // Entry handler format
-        let serverFormat = nitro.options.vercel?.entryFormat;
-        if (!serverFormat) {
-          const hasNodeHandler = nitro.routing.routes.routes
-            .flatMap((r) => r.data)
-            .some((h) => h.format === "node");
-          serverFormat = hasNodeHandler ? "node" : "web";
-        }
-        logger.info(`Using \`${serverFormat}\` entry format.`);
-        nitro.options.entry = nitro.options.entry.replace("{format}", serverFormat);
-
-        // Export tracing-channel spans to the Vercel runtime. Registered first
-        // (unshift) so it subscribes to the traced channels at startup, before
-        // any request is handled.
-        if (nitro.options.tracingChannel) {
-          nitro.options.plugins ??= [];
-          nitro.options.plugins.unshift(join(presetsDir, "vercel/runtime/telemetry/plugin"));
-        }
-
-        // Scheduled tasks
-        if (getVercelSchedulesMode(nitro.options)) {
-          setupVercelSchedules(nitro);
-        } else if (
-          nitro.options.experimental.tasks &&
-          Object.keys(nitro.options.scheduledTasks || {}).length > 0
-        ) {
-          nitro.options.handlers.push({
-            route: nitro.options.vercel!.cronHandlerRoute || "/_vercel/cron",
-            lazy: true,
-            handler: join(presetsDir, "vercel/runtime/cron-handler"),
-          });
-        }
-
-        // Queue consumer handler
-        const queues = nitro.options.vercel?.queues;
-        if (queues?.triggers?.length) {
-          await importDep({
-            id: "@vercel/queue",
-            dir: nitro.options.rootDir,
-            deps: nitro.options.deps,
-          });
-
-          const handlerRoute = queues.handlerRoute || "/_vercel/queues/consumer";
-
-          nitro.options.handlers.push({
-            route: handlerRoute,
-            lazy: true,
-            handler: join(presetsDir, "vercel/runtime/queue-handler"),
-          });
-
-          const queueTriggers: VercelFunctionTrigger[] = queues.triggers.map(
-            ({ topic, ...opts }) => ({ type: "queue/v2beta", topic, ...opts })
-          );
-          nitro.options.vercel ??= {};
-          nitro.options.vercel.functionRules ??= {};
-          const existingRule = nitro.options.vercel.functionRules[handlerRoute];
-          nitro.options.vercel.functionRules[handlerRoute] = {
-            ...existingRule,
-            experimentalTriggers: [...(existingRule?.experimentalTriggers || []), ...queueTriggers],
-          };
-        }
+        await setupRuntime(nitro);
+        setupEntryFormat(nitro);
+        setupTelemetry(nitro);
+        setupScheduledTasks(nitro);
+        await setupVercelQueues(nitro);
       },
       async compiled(nitro: Nitro) {
         await generateFunctionFiles(nitro);
@@ -171,3 +104,88 @@ export const vercelDev = defineNitroPreset(
 );
 
 export default [vercel, vercelStatic, vercelDev] as const;
+
+// --- build:before steps ---
+
+async function setupRuntime(nitro: Nitro) {
+  const runtime = await resolveVercelRuntime(nitro);
+  if (runtime.startsWith("bun") && !nitro.options.exportConditions!.includes("bun")) {
+    nitro.options.exportConditions!.push("bun");
+  }
+  nitro.logger.withTag("vercel").info(`Using \`${runtime}\` runtime.`);
+}
+
+function setupEntryFormat(nitro: Nitro) {
+  let serverFormat = nitro.options.vercel?.entryFormat;
+  if (!serverFormat) {
+    const hasNodeHandler = nitro.routing.routes.routes
+      .flatMap((r) => r.data)
+      .some((h) => h.format === "node");
+    serverFormat = hasNodeHandler ? "node" : "web";
+  }
+  nitro.logger.withTag("vercel").info(`Using \`${serverFormat}\` entry format.`);
+  nitro.options.entry = nitro.options.entry.replace("{format}", serverFormat);
+}
+
+// Export tracing-channel spans to the Vercel runtime. Registered first
+// (unshift) so it subscribes to the traced channels at startup, before
+// any request is handled.
+function setupTelemetry(nitro: Nitro) {
+  if (nitro.options.tracingChannel) {
+    nitro.options.plugins ??= [];
+    nitro.options.plugins.unshift(join(presetsDir, "vercel/runtime/telemetry/plugin"));
+  }
+}
+
+function setupScheduledTasks(nitro: Nitro) {
+  if (getVercelSchedulesMode(nitro.options)) {
+    setupVercelSchedules(nitro);
+  } else if (
+    nitro.options.experimental.tasks &&
+    Object.keys(nitro.options.scheduledTasks || {}).length > 0
+  ) {
+    nitro.options.handlers.push({
+      route: nitro.options.vercel!.cronHandlerRoute || "/_vercel/cron",
+      lazy: true,
+      handler: join(presetsDir, "vercel/runtime/cron-handler"),
+    });
+  }
+}
+
+/**
+ * Serves the queue consumer handler and attaches the `vercel.queues` triggers to its
+ * function through `vercel.functionRules`.
+ */
+async function setupVercelQueues(nitro: Nitro) {
+  const queues = nitro.options.vercel?.queues;
+  if (!queues?.triggers?.length) {
+    return;
+  }
+
+  await importDep({
+    id: "@vercel/queue",
+    dir: nitro.options.rootDir,
+    deps: nitro.options.deps,
+  });
+
+  const handlerRoute = queues.handlerRoute || "/_vercel/queues/consumer";
+
+  nitro.options.handlers.push({
+    route: handlerRoute,
+    lazy: true,
+    handler: join(presetsDir, "vercel/runtime/queue-handler"),
+  });
+
+  const queueTriggers: VercelFunctionTrigger[] = queues.triggers.map(({ topic, ...opts }) => ({
+    type: "queue/v2beta",
+    topic,
+    ...opts,
+  }));
+  nitro.options.vercel ??= {};
+  nitro.options.vercel.functionRules ??= {};
+  const existingRule = nitro.options.vercel.functionRules[handlerRoute];
+  nitro.options.vercel.functionRules[handlerRoute] = {
+    ...existingRule,
+    experimentalTriggers: [...(existingRule?.experimentalTriggers || []), ...queueTriggers],
+  };
+}

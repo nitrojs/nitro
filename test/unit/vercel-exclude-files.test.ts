@@ -4,7 +4,7 @@ import { dirname, join } from "pathe";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import type { Nitro, NitroOptions } from "nitro/types";
 
-import { generateFunctionFiles } from "../../src/presets/vercel/utils.ts";
+import { generateFunctionFiles } from "../../src/presets/vercel/build-output.ts";
 
 const dirs: string[] = [];
 
