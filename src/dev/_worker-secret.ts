@@ -1,5 +1,6 @@
 import type { EnvRunner, UpgradeContext } from "env-runner";
 import type { ProxyAddr } from "httpxy";
+import { handleSocketErrors } from "./_socket.ts";
 
 /**
  * Header and IPC event of the worker secret (see `src/runtime/internal/dev-worker-secret.ts`).
@@ -69,9 +70,10 @@ export function attachWorkerSecret(
   const upgrade = runner.upgrade?.bind(runner);
   if (upgrade) {
     runner.upgrade = (context: UpgradeContext) => {
+      handleSocketErrors(context.node.socket);
       waitForSecret().then(
         (value) => {
-          if (!value) {
+          if (!value || context.node.socket.destroyed) {
             context.node.socket.destroy();
             return;
           }

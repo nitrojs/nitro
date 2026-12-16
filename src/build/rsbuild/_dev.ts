@@ -62,7 +62,7 @@ export function setupDevServer(api: RsbuildPluginAPI, ctx: NitroRsbuildContext) 
     const hmrPath = api.getNormalizedConfig().dev.client.path;
     server.httpServer?.on("upgrade", (req: IncomingMessage, socket, head) => {
       if (req.url?.split("?", 1)[0] !== hmrPath) {
-        devServer.upgrade(req, socket as any, head);
+        devServer.upgrade(req, socket as any, head)?.catch(() => socket.destroy());
       }
     });
 

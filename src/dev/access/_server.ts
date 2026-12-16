@@ -3,6 +3,7 @@ import type { ServerPlugin, ServerRequest } from "srvx";
 import type { Grant } from "./_grants.ts";
 import type { DevAccess, DevAccessMode } from "./guard.ts";
 import { STATUS_CODES } from "node:http";
+import { handleSocketErrors } from "../_socket.ts";
 import { type NodeIncomingRequest, nodeAccessContext, serverAccessContext } from "./_request.ts";
 
 const requestGrants = new WeakMap<Request, Grant>();
@@ -59,8 +60,9 @@ export async function checkNodeRequest(
 
 /**
  * Run the access guard on a Node.js WebSocket upgrade. A refused upgrade is answered and closed.
+ * Call it before any other async step of an `upgrade` listener: it handles the socket errors.
  *
- * @returns Whether the upgrade can go on.
+ * @returns Whether the upgrade can go on (`false` once the socket is closed).
  */
 export async function checkNodeUpgrade(
   access: DevAccess,
@@ -68,15 +70,24 @@ export async function checkNodeUpgrade(
   socket: Duplex,
   mode: DevAccessMode
 ): Promise<boolean> {
-  const { response, grant } = await access.check(nodeAccessContext(req), mode);
-  if (response) {
-    await sendSocketResponse(socket, response).catch(() => socket.destroy());
+  handleSocketErrors(socket);
+  try {
+    const { response, grant } = await access.check(nodeAccessContext(req), mode);
+    if (socket.destroyed) {
+      return false;
+    }
+    if (response) {
+      await sendSocketResponse(socket, response).catch(() => socket.destroy());
+      return false;
+    }
+    if (grant) {
+      trackNodeConnection(access, grant, socket);
+    }
+    return true;
+  } catch {
+    socket.destroy();
     return false;
   }
-  if (grant) {
-    trackNodeConnection(access, grant, socket);
-  }
-  return true;
 }
 
 /** Approval a request was allowed with (Bun and Deno WebSockets, to close them on revocation). */

@@ -221,14 +221,18 @@ export async function configureViteDevServer(ctx: NitroPluginContext, server: Vi
       if (viteHmrBase && _isViteHmrUpgrade(req, viteHmrBase)) {
         return;
       }
-      if (!(await checkNodeUpgrade(access, req, socket, accessMode))) {
-        return;
-      }
-      if (ctx.devApp?.proxyUpgrade(req, socket as Socket, head)) {
-        return;
-      }
-      if (websocket) {
-        nitroEnv.devServer.upgrade?.({ node: { req, socket, head } });
+      try {
+        if (!(await checkNodeUpgrade(access, req, socket, accessMode))) {
+          return;
+        }
+        if (ctx.devApp?.proxyUpgrade(req, socket as Socket, head)) {
+          return;
+        }
+        if (websocket) {
+          await nitroEnv.devServer.upgrade?.({ node: { req, socket, head } });
+        }
+      } catch {
+        socket.destroy();
       }
     });
   }

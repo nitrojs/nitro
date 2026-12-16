@@ -1,5 +1,5 @@
 import type { Nitro, NitroConfig } from "nitro/types";
-import type { AddressInfo } from "node:net";
+import { type AddressInfo, connect } from "node:net";
 import { createHooks } from "hookable";
 import { H3 } from "h3";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -191,6 +191,25 @@ describe("dev server access", () => {
     }
   });
 
+  it("keeps serving when clients close connections during the access check", async () => {
+    const token = devServer.access.state.localToken;
+    const clients: { upgrade: boolean; headers: Record<string, string> }[] = [
+      { upgrade: true, headers: {} },
+      { upgrade: true, headers: { "x-nitro-dev-token": token } },
+      { upgrade: false, headers: {} },
+    ];
+    for (let round = 0; round < 10; round++) {
+      await Promise.all(
+        clients.flatMap((client) =>
+          Array.from({ length: 10 }, (_, i) =>
+            resetDuringRequest(lanIP || "127.0.0.1", port, i % 4, client)
+          )
+        )
+      );
+    }
+    expect((await local("/api/alive")).body).toBe("app /api/alive");
+  });
+
   it("refuses requests when the check fails", async () => {
     const grants = devServer.access.state.grants;
     const find = grants.find;
@@ -335,6 +354,41 @@ function send(host: string, port: number, path: string, opts: RequestOptions = {
     });
     req.on("error", reject);
     req.end();
+  });
+}
+
+/** Send a request and reset the connection after `delay` ms (or once written, with `0`). */
+function resetDuringRequest(
+  host: string,
+  port: number,
+  delay: number,
+  opts: { upgrade: boolean; headers: Record<string, string> }
+) {
+  return new Promise<void>((resolve) => {
+    const head = [
+      "GET /_ws HTTP/1.1",
+      "Host: dev.example",
+      ...(opts.upgrade
+        ? [
+            "Connection: Upgrade",
+            "Upgrade: websocket",
+            "Sec-WebSocket-Version: 13",
+            "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==",
+          ]
+        : []),
+      ...Object.entries(opts.headers).map(([name, value]) => `${name}: ${value}`),
+      "",
+      "",
+    ].join("\r\n");
+    const socket = connect(port, host, () => {
+      socket.write(head, () => {
+        setTimeout(() => {
+          socket.resetAndDestroy();
+          resolve();
+        }, delay);
+      });
+    });
+    socket.on("error", () => resolve());
   });
 }
 

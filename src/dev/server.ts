@@ -307,10 +307,14 @@ class DevServer extends NitroDevApp implements NitroDevServer, RunnerRPCHooks {
       () => {}
     );
     if (server.node?.server) {
-      server.node.server.on("upgrade", async (req, sock, head) => {
-        if (await checkNodeUpgrade(this.access, req, sock, "listener")) {
-          await this.#upgrade(req, sock as Socket, head);
-        }
+      server.node.server.on("upgrade", (req, sock, head) => {
+        checkNodeUpgrade(this.access, req, sock, "listener")
+          .then((allowed) => {
+            if (allowed) {
+              return this.#upgrade(req, sock as Socket, head);
+            }
+          })
+          .catch(() => sock.destroy());
       });
     }
     return server;
