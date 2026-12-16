@@ -1,0 +1,3 @@
+{
+  "text": "This file must keep import.meta.dev, import.meta.preset and \"import.meta.baseURL\" verbatim."
+}

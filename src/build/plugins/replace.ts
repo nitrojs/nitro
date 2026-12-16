@@ -3,13 +3,15 @@ import _replace from "@rollup/plugin-replace";
 import { escapeRegExp } from "../../utils/regex.ts";
 import { RESOLVED_RE as rawModulesRE } from "./raw.ts";
 
+const JSON_RE = /\.json(?:\?|$)/;
+
 export function replace(values: Record<string, string | ((id: string) => string)>): Plugin {
   const plugin = (_replace as unknown as typeof _replace.default)({
     preventAssignment: true,
     values,
-    // Raw modules hold file contents as string literals; replacing inside them
+    // Raw modules and JSON files hold data as string literals; replacing inside them
     // corrupts the content (and can break the syntax with quoted values)
-    exclude: rawModulesRE,
+    exclude: [rawModulesRE, JSON_RE],
   });
 
   // The plugin re-applies replacements on whole chunks, where raw module contents
