@@ -8,6 +8,14 @@ const TRAILING_CATCH_ALL_RE = /\/\*\*(?::[^/]+)?$/;
 
 const ROUTE_SPECIAL_CHARS_RE = /[*:?+(){}]/;
 
+// Raw paths that h3 normalizes or rejects before it matches rules, unlike Vercel:
+// with a dot segment, or a needless escape (`%6D` for `m`)
+const DOT_SEGMENT_SRC = String.raw`\/\.\.?(?:\/|$)`;
+const NEEDLESS_ESCAPE_SRC =
+  "%(?:2[146-9A-Ea-e]|3[0-9ABDabd]|4[0-9A-Fa-f]|5[0-9ABDFabdf]|6[1-9A-Fa-f]|7[0-9ACEace])";
+// Only the escapes of letters, digits and `-._~`, which clients do not produce
+const UNRESERVED_ESCAPE_SRC = "%(?:2[DEde]|3[0-9]|4[1-9A-Fa-f]|5[0-9AFaf]|6[1-9A-Fa-f]|7[0-9AEae])";
+
 /** Paths of a rule that the runtime does not redirect or proxy, as `src` matches them. */
 export type OptOut = ReturnType<typeof parseRouteKey> & {
   key: string;
@@ -143,19 +151,34 @@ function servedPath(path: string): string {
  * Keep the more specific `paths` out of a route regex with a negative lookahead,
  * instead of a route that stops routing before the asset and skew protection routes.
  * Their named groups are made non-capturing, so the `$n` references stay valid.
+ *
+ * With a `false` rule, raw paths that h3 could read as an opted out path are kept
+ * out too, for the server function to match. Without one (`isStatic`), they are not
+ * served, so escapes that clients do produce (`%40`) are let through.
  */
-export function excludePaths(src: RegExp, paths: RegExp[]): string {
-  return paths.length > 0 ? `^(?!${pathsSource(paths)})${src.source.slice(1)}` : src.source;
+export function excludePaths(
+  src: RegExp,
+  optOuts: OptOut[],
+  opts: { isStatic?: boolean } = {}
+): string {
+  if (optOuts.length === 0) {
+    return src.source;
+  }
+  const escapes = opts.isStatic ? UNRESERVED_ESCAPE_SRC : NEEDLESS_ESCAPE_SRC;
+  const rawPaths = optOuts.some((optOut) => !optOut.atTarget)
+    ? `(?!.*(?:${escapes}|${DOT_SEGMENT_SRC}))`
+    : "";
+  return `^${rawPaths}(?!${pathsSource(optOuts)})${src.source.slice(1)}`;
 }
 
 /** Restrict a route regex to the more specific `paths`, see {@link excludePaths}. */
-export function onlyPaths(src: RegExp, paths: RegExp[]): string {
-  return `^(?=${pathsSource(paths)})${src.source.slice(1)}`;
+export function onlyPaths(src: RegExp, optOuts: OptOut[]): string {
+  return `^(?=${pathsSource(optOuts)})${src.source.slice(1)}`;
 }
 
-function pathsSource(paths: RegExp[]): string {
-  const sources = paths.map((path) =>
-    path.source.slice(1, -1).replace(/\(\?<(?![=!])[^>]*>/g, "(?:")
+function pathsSource(optOuts: OptOut[]): string {
+  const sources = optOuts.map((optOut) =>
+    optOut.src.source.slice(1, -1).replace(/\(\?<(?![=!])[^>]*>/g, "(?:")
   );
   return `(?:${sources.join("|")})$`;
 }

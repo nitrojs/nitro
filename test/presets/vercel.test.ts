@@ -221,7 +221,7 @@ describe("nitro:preset:vercel:web", async () => {
                 "headers": {
                   "x-cdn": "cdn",
                 },
-                "src": "^(?!(?:\\/rules\\/cdn-optout\\/keep(?:\\/(?:(?:[\\s\\S]*[^/])?\\/*?))??\\/?)$)\\/rules\\/cdn-optout(?:\\/(?<_0>(?:[\\s\\S]*[^/])?\\/*?))??\\/?$",
+                "src": "^(?!.*(?:%(?:2[146-9A-Ea-e]|3[0-9ABDabd]|4[0-9A-Fa-f]|5[0-9ABDFabdf]|6[1-9A-Fa-f]|7[0-9ACEace])|\\/\\.\\.?(?:\\/|$)))(?!(?:\\/rules\\/cdn-optout\\/keep(?:\\/(?:(?:[\\s\\S]*[^/])?\\/*?))??\\/?)$)\\/rules\\/cdn-optout(?:\\/(?<_0>(?:[\\s\\S]*[^/])?\\/*?))??\\/?$",
               },
               {
                 "dest": "https://cdn.jsdelivr.net/$1",
@@ -249,7 +249,7 @@ describe("nitro:preset:vercel:web", async () => {
                   "Location": "/base",
                   "x-test": "test",
                 },
-                "src": "^(?!(?:\\/rules\\/nested\\/keep\\/?)$)\\/rules\\/nested(?:\\/(?<_0>(?:[\\s\\S]*[^/])?\\/*?))??\\/?$",
+                "src": "^(?!.*(?:%(?:2[146-9A-Ea-e]|3[0-9ABDabd]|4[0-9A-Fa-f]|5[0-9ABDFabdf]|6[1-9A-Fa-f]|7[0-9ACEace])|\\/\\.\\.?(?:\\/|$)))(?!(?:\\/rules\\/nested\\/keep\\/?)$)\\/rules\\/nested(?:\\/(?<_0>(?:[\\s\\S]*[^/])?\\/*?))??\\/?$",
                 "status": 307,
               },
               {

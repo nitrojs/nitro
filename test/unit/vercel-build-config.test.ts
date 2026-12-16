@@ -438,6 +438,55 @@ describe("vercel config with overlapping opt-outs", () => {
     }
   );
 
+  // Vercel matches the raw path, which h3 normalizes first
+  describe("with other spellings of an opted out path", () => {
+    const routeRules = {
+      "/api/**": { proxy: { to: "https://up.example.com/**" } },
+      "/api/me/**": { proxy: false },
+      "/api/@me/**": { proxy: false },
+      "/r/**": { redirect: { to: "https://r.example.com/**", status: 307 } },
+      "/r/me/**": { redirect: false },
+      "/plain/**": { proxy: { to: "https://up.example.com/**" } },
+      "/self/**": { redirect: { to: "/self/v2/**", status: 302 } },
+    } as Partial<NitroOptions>["routeRules"];
+    const isCDN = (route?: Route) => !!(route?.dest?.startsWith("https:") || route?.status);
+
+    it.each([
+      "/api/%6De/x",
+      "/api/%6de/x",
+      "/api/x/../me/y",
+      "/api/./me/y",
+      "/api/x/..",
+      "/r/%6De/x",
+      "/r/x/../me/y",
+    ])("keeps %s off the CDN", async (path) => {
+      const routes = await buildRoutes({ routeRules });
+      expect(firstMatch(routes, path)?.dest).toBe("/__server");
+      const staticRoutes = await buildRoutes({ routeRules, static: true });
+      expect(isCDN(firstMatch(staticRoutes, path))).toBe(false);
+    });
+
+    it.each(["/api/a%20b", "/api/caf%C3%A9", "/api/a%2Fb", "/api/.well-known/a..b", "/api/..."])(
+      "keeps %s at the CDN",
+      async (path) => {
+        expect(isCDN(firstMatch(await buildRoutes({ routeRules }), path))).toBe(true);
+      }
+    );
+
+    it("leaves escapes of reserved characters to the server function, if there is one", async () => {
+      const routes = await buildRoutes({ routeRules });
+      expect(firstMatch(routes, "/api/%40me/x")?.dest).toBe("/__server");
+      const staticRoutes = await buildRoutes({ routeRules, static: true });
+      expect(isCDN(firstMatch(staticRoutes, "/api/users/a%40b.com"))).toBe(true);
+    });
+
+    it("does not change rules without an opt-out", async () => {
+      const routes = await buildRoutes({ routeRules });
+      expect(isCDN(firstMatch(routes, "/plain/%6De/../x"))).toBe(true);
+      expect(isCDN(firstMatch(routes, "/self/%6De"))).toBe(true);
+    });
+  });
+
   it("keeps strictly nested opt-outs at the CDN", async () => {
     const routes = await buildRoutes({
       routeRules: {

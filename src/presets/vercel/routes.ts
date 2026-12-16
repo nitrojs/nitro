@@ -42,6 +42,8 @@ export interface RouteContext {
   rules: [string, NormalizedRouteRules][];
   /** Regex of a route rule key or handler route, under the baseURL. */
   routeSrc: (route: string) => RegExp;
+  /** Regex source of a CDN redirect or rewrite, without its opted out paths. */
+  cdnSrc: (src: RegExp, optOuts: OptOut[]) => string;
   /** Proxy rules offloaded to Vercel CDN rewrites, with the opted out paths of each. */
   cdnProxyPaths: Map<string, OptOut[]>;
   /** Redirect rules offloaded to Vercel CDN redirects, with the opted out paths of each. */
@@ -56,17 +58,16 @@ export function createRouteContext(nitro: Nitro): RouteContext {
   // Route rule keys and handler routes are relative to the baseURL, as at runtime
   const routeSrc = (route: string) => routeToRegExp(joinURL(nitro.options.baseURL, route));
 
+  const isStatic = nitro.options.static;
+  const cdnSrc = (src: RegExp, optOuts: OptOut[]) => excludePaths(src, optOuts, { isStatic });
+
   // Opted out paths of a rule offloaded to the CDN, `undefined` to leave it to the server function
   const cdnOptOutPaths = (path: string, optOuts: OptOut[]) => {
-    const isStatic = nitro.options.static;
     const optOutPaths = getOptOutPaths(path, optOuts, { isStatic });
-    const src =
+    if (
       optOutPaths &&
-      excludePaths(
-        routeSrc(parseRouteKey(path).path),
-        optOutPaths.map((optOut) => optOut.src)
-      );
-    if (src && src.length > MAX_SRC_LENGTH) {
+      cdnSrc(routeSrc(parseRouteKey(path).path), optOutPaths).length > MAX_SRC_LENGTH
+    ) {
       if (isStatic) {
         nitro.logger.warn(
           `Route rule \`${path}\` has too many opted out paths for a Vercel route (\`src\` is limited to ${MAX_SRC_LENGTH} characters), so it is not applied with \`vercel-static\`.`
@@ -118,7 +119,7 @@ export function createRouteContext(nitro: Nitro): RouteContext {
     }
   }
 
-  return { rules, routeSrc, cdnProxyPaths, cdnRedirectPaths };
+  return { rules, routeSrc, cdnSrc, cdnProxyPaths, cdnRedirectPaths };
 }
 
 /**
@@ -182,12 +183,7 @@ export function getHeaderRoutes(ctx: RouteContext) {
       const { path: route, methods } = parseRouteKey(path);
       const optOutPaths = proxyOptOutPaths(path);
       return {
-        src: optOutPaths
-          ? onlyPaths(
-              routeSrc(route),
-              optOutPaths.map((optOut) => optOut.src)
-            )
-          : routeSrc(route).source,
+        src: optOutPaths ? onlyPaths(routeSrc(route), optOutPaths) : routeSrc(route).source,
         ...(methods && { methods }),
         headers: routeRules.headers,
         continue: true,
@@ -200,17 +196,14 @@ export function getHeaderRoutes(ctx: RouteContext) {
  * and redirects, and a route without `dest` for those left to the server function.
  */
 export function getRedirectAndProxyRoutes(ctx: RouteContext) {
-  const { rules, routeSrc, cdnProxyPaths, cdnRedirectPaths } = ctx;
+  const { rules, routeSrc, cdnSrc, cdnProxyPaths, cdnRedirectPaths } = ctx;
   return rules.flatMap(([path, routeRules]) => {
     const { path: pattern, methods } = parseRouteKey(path);
     const src = routeSrc(pattern);
     const proxyOptOutPaths = cdnProxyPaths.get(path);
     if (proxyOptOutPaths) {
       const route: Record<string, any> = {
-        src: excludePaths(
-          src,
-          proxyOptOutPaths.map((optOut) => optOut.src)
-        ),
+        src: cdnSrc(src, proxyOptOutPaths),
         ...(methods && { methods }),
         dest: (routeRules.proxy as ProxyRuleOptions).to.replaceAll("**", catchAllRef(src)),
       };
@@ -223,10 +216,7 @@ export function getRedirectAndProxyRoutes(ctx: RouteContext) {
     if (optOutPaths) {
       const redirect = routeRules.redirect as RedirectRuleOptions;
       let route = {
-        src: excludePaths(
-          src,
-          optOutPaths.map((optOut) => optOut.src)
-        ),
+        src: cdnSrc(src, optOutPaths),
         ...(methods && { methods }),
         status: redirect.status,
         headers: {
