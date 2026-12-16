@@ -186,7 +186,7 @@ export default defineConfig({
 });
 ```
 
-The broader rule is kept as a runtime proxy instead when a route cannot express where `proxy: false` applies: when it is method-scoped (for example `"GET /api/me/**"`) and covers only some of the methods of the broader rule, or when its path overlaps the broader rule without being nested in it (for example `/api/*/private` with `/api/v1/**`). With `vercel-static`, which has no server function, such paths are kept out of the CDN rewrite for every method.
+The broader rule is kept as a runtime proxy instead when a route cannot express where `proxy: false` applies: when it is method-scoped (for example `"GET /api/me/**"`) and covers only some of the methods of the broader rule, or when its path overlaps the broader rule without being nested in it (for example `/api/*/private` with `/api/v1/**`). With `vercel_static`, which has no server function, such paths are kept out of the CDN rewrite for every method.
 
 Vercel matches the raw request path. Under a rule with a `proxy: false` path, requests with a needless escape (`/api/%6De` for `/api/me`) or a dot segment are left to the server function, so that they cannot bypass it.
 
