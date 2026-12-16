@@ -17,6 +17,7 @@ type Route = {
 };
 
 const dirs: string[] = [];
+const warnings: string[] = [];
 
 afterAll(async () => {
   await Promise.all(dirs.map((dir) => rm(dir, { recursive: true, force: true })));
@@ -27,6 +28,7 @@ async function buildRoutes(options: Partial<NitroOptions>): Promise<Route[]> {
   dirs.push(dir);
   const nitro = {
     _prerenderedRoutes: [],
+    logger: { warn: (message: string) => warnings.push(message) },
     options: {
       baseURL: "/",
       static: false,
@@ -362,6 +364,142 @@ describe("vercel config with `proxy: false`", () => {
       dest: "https://up.example.com/$1",
       headers: { "x-api": "1" },
     });
+  });
+
+  it("keeps the headers of the broader proxy off opted out paths with `headers: false`", async () => {
+    const routes = await buildRoutes({
+      routeRules: {
+        "/api/**": { proxy: { to: "https://up.example.com/**" }, headers: { "x-api": "1" } },
+        "/api/me/**": { proxy: false, headers: false },
+        "/api/other/**": { proxy: false },
+      },
+    } as Partial<NitroOptions>);
+    const headers = (path: string) =>
+      routes.filter((r) => r.continue && r.src && new RegExp(r.src).test(path));
+    expect(headers("/api/me/x")).toEqual([]);
+    expect(headers("/api/other/x")).toMatchObject([{ headers: { "x-api": "1" } }]);
+  });
+});
+
+// Opt-outs that h3 may or may not apply over a rule, depending on the order of
+// the route patterns, so that a route cannot tell where they apply
+describe("vercel config with overlapping opt-outs", () => {
+  const cases: [Record<string, string>, string][] = [
+    [{ rule: "/api/v1/**", optOut: "/api/*/private" }, "/api/v1/private"],
+    [{ rule: "/api/:v/**", optOut: "/api/*/private" }, "/api/v1/private"],
+    [{ rule: "/:t/api/**", optOut: "/acme/**" }, "/acme/api/a"],
+    [{ rule: "/a/**", optOut: "/a/*" }, "/a/x"],
+    [{ rule: "/a/:x/**", optOut: "/a/:y/**" }, "/a/1/z"],
+    // reversed: h3 applies the rule here
+    [{ rule: "/api/*/private", optOut: "/api/v1/**" }, "/api/v1/private"],
+    [{ rule: "/a/*", optOut: "/a/**" }, "/a/x"],
+  ];
+
+  for (const [{ rule, optOut }, path] of cases) {
+    it(`leaves \`${rule}\` with \`${optOut}\` opted out to the server function`, async () => {
+      const routes = await buildRoutes({
+        routeRules: {
+          [rule]: { proxy: { to: "https://up.example.com/**" } },
+          [optOut]: { proxy: false },
+          [`/r${rule}`]: { redirect: { to: "https://r.example.com/**", status: 307 } },
+          [`/r${optOut}`]: { redirect: false },
+        },
+      } as Partial<NitroOptions>);
+      for (const prefix of ["", "/r"]) {
+        const route = firstMatch(routes, prefix + path);
+        expect(route).toMatchObject({ src: expect.any(String) });
+        expect(route?.dest).toBeUndefined();
+        expect(route?.status).toBeUndefined();
+      }
+    });
+  }
+
+  // h3 applies a `false` on the same path with every method, whatever the order of the keys
+  it("keeps a method-scoped rule from the same path with an opt-out", async () => {
+    const routes = await buildRoutes({
+      routeRules: {
+        "GET /a/**": { proxy: { to: "https://up.example.com/**" } },
+        "/a/**": { proxy: false },
+        "GET /r/**": { redirect: { to: "https://r.example.com/**", status: 307 } },
+        "/r/**": { redirect: false },
+      },
+    } as Partial<NitroOptions>);
+    expect(firstMatch(routes, "/a/x", "GET")?.dest).toBe("/__server");
+    expect(firstMatch(routes, "/r/x", "GET")?.dest).toBe("/__server");
+  });
+
+  it("keeps strictly nested opt-outs at the CDN", async () => {
+    const routes = await buildRoutes({
+      routeRules: {
+        "/api/:v/**": { proxy: { to: "https://up.example.com/**" } },
+        "/api/v1/private/**": { proxy: false },
+        "/api/:w/private/x": { proxy: false },
+      },
+    } as Partial<NitroOptions>);
+    expect(firstMatch(routes, "/api/v1/private/y")?.dest).toBe("/__server");
+    expect(firstMatch(routes, "/api/v2/private/x")?.dest).toBe("/__server");
+    const route = firstMatch(routes, "/api/v2/private/y");
+    expect("/api/v2/private/y".replace(new RegExp(route!.src!), route!.dest!)).toBe(
+      "https://up.example.com/private/y"
+    );
+  });
+
+  it("leaves a rule with too many opt-outs for a route to the server function", async () => {
+    const optOuts = Object.fromEntries(
+      Array.from({ length: 100 }, (_, i) => [`/api/item-${i}/**`, { proxy: false }])
+    );
+    const routes = await buildRoutes({
+      routeRules: { "/api/**": { proxy: { to: "https://up.example.com/**" } }, ...optOuts },
+    } as Partial<NitroOptions>);
+    // https://github.com/vercel/vercel/blob/main/packages/routing-utils/src/schemas.ts
+    expect(routes.every((r) => !r.src || r.src.length <= 4096)).toBe(true);
+    const route = firstMatch(routes, "/api/a");
+    expect(route).toMatchObject({ src: expect.any(String) });
+    expect(route?.dest).toBeUndefined();
+  });
+});
+
+// `vercel-static` has no server function to leave a rule to
+describe("vercel-static config with opt-outs", () => {
+  let routes: Route[];
+
+  beforeAll(async () => {
+    routes = await buildRoutes({
+      static: true,
+      routeRules: {
+        "/mp/**": { proxy: { to: "https://up.example.com/**" } },
+        "GET /mp/me/**": { proxy: false },
+        "/m/**": { redirect: { to: "https://r.example.com/**", status: 307 } },
+        "GET /m/keep": { redirect: false },
+        "/api/v1/**": { proxy: { to: "https://up.example.com/**" } },
+        "/api/*/private": { proxy: false },
+        "/many/**": { proxy: { to: "https://up.example.com/**" } },
+        ...Object.fromEntries(
+          Array.from({ length: 100 }, (_, i) => [`/many/item-${i}/**`, { proxy: false }])
+        ),
+      },
+    } as Partial<NitroOptions>);
+  });
+
+  it("keeps rules with a method-scoped opt-out at the CDN, without the opted out paths", () => {
+    for (const method of ["GET", "POST"]) {
+      expect(firstMatch(routes, "/mp/other", method)?.dest).toBe("https://up.example.com/$1");
+      expect(firstMatch(routes, "/mp/me/a", method)).toBeUndefined();
+      expect(firstMatch(routes, "/m/other", method)?.headers?.Location).toBe(
+        "https://r.example.com/$1"
+      );
+      expect(firstMatch(routes, "/m/keep", method)).toBeUndefined();
+    }
+  });
+
+  it("keeps rules with an overlapping opt-out at the CDN, without the opted out paths", () => {
+    expect(firstMatch(routes, "/api/v1/other")?.dest).toBe("https://up.example.com/$1");
+    expect(firstMatch(routes, "/api/v1/private")).toBeUndefined();
+  });
+
+  it("warns about a rule with too many opt-outs for a route", () => {
+    expect(routes.every((r) => !r.src || r.src.length <= 4096)).toBe(true);
+    expect(warnings).toContainEqual(expect.stringContaining("`/many/**`"));
   });
 });
 
