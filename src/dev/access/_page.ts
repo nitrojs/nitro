@@ -6,6 +6,8 @@ export const ACCESS_HEADER = "x-dev-access";
 /** Request header of the calls of the access page (any other origin needs a CORS preflight). */
 export const PAGE_CALL_HEADER = "x-dev-access";
 export const PAGE_SECRET_HEADER = "x-dev-access-secret";
+export const PAGE_CODE_HEADER = "x-dev-access-code";
+export const PAGE_IP_HEADER = "x-dev-access-ip";
 
 const style = /* css */ `
 :root{color-scheme:light dark;font-family:system-ui,sans-serif}
@@ -26,13 +28,12 @@ const script = /* js */ `
   const key = "dev-access";
   let secret = sessionStorage.getItem(key);
   const show = (text) => ($("status").textContent = text);
-  const call = (kind, body) =>
+  const call = (kind, headers) =>
     fetch(url, {
       method: "POST",
       cache: "no-store",
       credentials: "same-origin",
-      headers: { "x-dev-access": kind, "x-dev-access-secret": secret || "", "content-type": "application/json" },
-      body: body ? JSON.stringify(body) : undefined,
+      headers: { "x-dev-access": kind, "x-dev-access-secret": secret || "", ...headers },
     });
   const read = (res) => (res ? res.json().catch(() => ({})) : Promise.resolve({}));
   const step = (verify) => {
@@ -60,7 +61,10 @@ const script = /* js */ `
   $("verify").addEventListener("submit", async (event) => {
     event.preventDefault();
     $("submit").disabled = true;
-    const res = await call("verify", { code: $("code").value, ip: $("ip").checked }).catch(() => undefined);
+    const res = await call("verify", {
+      "x-dev-access-code": $("code").value.replace(/[^a-z0-9]/gi, ""),
+      "x-dev-access-ip": $("ip").checked ? "1" : "0",
+    }).catch(() => undefined);
     $("submit").disabled = false;
     const data = await read(res);
     if (res && res.ok) {

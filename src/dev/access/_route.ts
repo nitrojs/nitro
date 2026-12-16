@@ -4,7 +4,14 @@ import { CODE_TTL, formatCode } from "./_codes.ts";
 import { GRANT_TTL } from "./_grants.ts";
 import { normalizeIP, refuseIPGrant } from "./_ip.ts";
 import { describeClient, printable } from "./_notify.ts";
-import { PAGE_CALL_HEADER, PAGE_SECRET_HEADER, accessPage, securityHeaders } from "./_page.ts";
+import {
+  PAGE_CALL_HEADER,
+  PAGE_CODE_HEADER,
+  PAGE_IP_HEADER,
+  PAGE_SECRET_HEADER,
+  accessPage,
+  securityHeaders,
+} from "./_page.ts";
 import { forbiddenResponse } from "./_page.ts";
 
 /**
@@ -65,13 +72,9 @@ export async function handleAccessRoute(
   }
 
   const secret = ctx.header(PAGE_SECRET_HEADER) || "";
-  const input = parseInput(
-    await ctx
-      .request()
-      .text()
-      .catch(() => "")
-  );
-  const result = secret ? codes.verify(secret, input.code) : ({ status: "unknown" } as const);
+  // Headers only: calls of clients without access never read a body
+  const code = (ctx.header(PAGE_CODE_HEADER) || "").slice(0, 32);
+  const result = secret ? codes.verify(secret, code) : ({ status: "unknown" } as const);
   if (result.status === "wrong") {
     if (result.paused) {
       notifyPaused(access);
@@ -91,7 +94,7 @@ export async function handleAccessRoute(
   const session = await access.state.grants.add("session");
   let message = "Approved.";
   let ipApproved = false;
-  if (input.ip) {
+  if (ctx.header(PAGE_IP_HEADER) === "1") {
     const refused = peer ? await refuseIPGrant(peer) : "it is unknown.";
     if (refused) {
       message =
@@ -129,18 +132,6 @@ function notifyPaused(access: DevAccess) {
       `Access codes are paused for ${minutes} minutes: too many wrong codes were typed. Approve clients with \`nitro approve --ip <address>\` or \`nitro approve --token\` meanwhile.`,
       { interval: 5 * 60_000, channel: "codes" }
     );
-  }
-}
-
-function parseInput(body: string): { code: string; ip: boolean } {
-  try {
-    const data = JSON.parse(body) as { code?: unknown; ip?: unknown };
-    return {
-      code: typeof data.code === "string" ? data.code.slice(0, 32) : "",
-      ip: data.ip === true,
-    };
-  } catch {
-    return { code: "", ip: false };
   }
 }
 

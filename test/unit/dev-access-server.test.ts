@@ -208,6 +208,29 @@ describe("dev server access", () => {
     expect((await verifyCode(foreign, secret, code)).status).toBe(410);
   });
 
+  it("answers access calls without reading a request body", async () => {
+    for (const kind of ["request", "verify"]) {
+      const status = await new Promise<number>((resolve, reject) => {
+        const req = httpRequest({
+          host: "127.0.0.1",
+          port,
+          path: "/_nitro/access",
+          method: "POST",
+          headers: { host: "dev.example", "x-dev-access": kind, "x-dev-access-secret": "unknown" },
+        });
+        req.setTimeout(2000, () => req.destroy(new Error(`${kind}: no answer`)));
+        req.on("error", reject);
+        req.on("response", (res) => {
+          resolve(res.statusCode!);
+          req.destroy();
+        });
+        // Chunked, never ended
+        req.write("x".repeat(1024));
+      });
+      expect(status).toBe(kind === "request" ? 201 : 410);
+    }
+  });
+
   it("gives no access to readers of the access directory", async () => {
     const cookie = await approveDevice(foreign);
     const dir = accessDir(rootDir);
@@ -540,8 +563,12 @@ async function requestCode(remote: Remote) {
 function verifyCode(remote: Remote, secret: string, code: string, ip = false) {
   return remote("/_nitro/access", {
     method: "POST",
-    headers: { "x-dev-access": "verify", "x-dev-access-secret": secret },
-    body: JSON.stringify({ code, ip }),
+    headers: {
+      "x-dev-access": "verify",
+      "x-dev-access-secret": secret,
+      "x-dev-access-code": code,
+      ...(ip ? { "x-dev-access-ip": "1" } : {}),
+    },
   });
 }
 
