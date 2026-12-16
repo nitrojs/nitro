@@ -4,7 +4,7 @@ import { join } from "pathe";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Nitro, NitroOptions } from "nitro/types";
 
-import { generateStaticFiles } from "../../src/presets/vercel/utils.ts";
+import { generateStaticFiles } from "../../src/presets/vercel/build-output.ts";
 
 type Route = {
   src?: string;
