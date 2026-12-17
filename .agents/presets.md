@@ -21,6 +21,7 @@
 - `genezio/` — Genezio
 - `heroku/` — Heroku
 - `koyeb/` — Koyeb
+- `modelence/` — Modelence
 - `netlify/` — Netlify Functions/Edge
 - `render.com/` — Render
 - `stormkit/` — Stormkit
