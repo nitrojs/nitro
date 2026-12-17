@@ -38,7 +38,12 @@ export async function extractLinks(
       }
 
       const link = escapeHtml(node.attributes.href);
-      if (!decodeURIComponent(link).startsWith("#") && allowedExtensions.has(getExtension(link))) {
+      const decodedLink = tryDecodeURIComponent(link);
+      if (
+        decodedLink !== undefined &&
+        !decodedLink.startsWith("#") &&
+        allowedExtensions.has(getExtension(link))
+      ) {
         _links.push(link);
       }
     });
@@ -46,7 +51,12 @@ export async function extractLinks(
 
   // Extract from x-nitro-prerender headers
   const header = res.headers.get("x-nitro-prerender") || "";
-  _links.push(...header.split(",").map((i) => decodeURIComponent(i.trim())));
+  for (const value of header.split(",")) {
+    const link = tryDecodeURIComponent(value.trim());
+    if (link) {
+      _links.push(link);
+    }
+  }
 
   for (const link of _links.filter(Boolean)) {
     const _link = parseURL(link);
@@ -75,6 +85,14 @@ export async function extractLinks(
     }
   }
   return links;
+}
+
+function tryDecodeURIComponent(value: string): string | undefined {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return undefined;
+  }
 }
 
 const EXT_REGEX = /\.[\da-z]+$/;

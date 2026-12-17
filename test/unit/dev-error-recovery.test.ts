@@ -2,6 +2,7 @@ import type { H3Event } from "h3";
 import { describe, expect, it, vi } from "vitest";
 import {
   devErrorRecoveryScript,
+  extractCspScriptNonce,
   isDocumentRequest,
   appendDevErrorRecovery,
   isRecoverableDevErrorPage,
@@ -217,6 +218,48 @@ describe("dev error page recovery", () => {
     );
     expect(await page({ "sec-fetch-dest": "empty" })).toBe("<p>error</p>");
     expect(await page({ "sec-fetch-dest": "document" }, "POST")).toBe("<p>error</p>");
+  });
+
+  it("extracts script nonces from Content-Security-Policy headers", () => {
+    expect(extractCspScriptNonce(null)).toBeUndefined();
+    expect(extractCspScriptNonce("default-src 'self'")).toBeUndefined();
+    expect(extractCspScriptNonce("default-src 'self'; script-src 'self' 'nonce-abc123+/_='")).toBe(
+      "abc123+/_="
+    );
+    expect(
+      extractCspScriptNonce(
+        "default-src 'nonce-def'; script-src 'nonce-scr'; script-src-elem 'nonce-elem'"
+      )
+    ).toBe("elem");
+    expect(extractCspScriptNonce("default-src 'self' 'nonce-def'")).toBe("def");
+    // script-src without a nonce overrides default-src and does not inherit its nonce
+    expect(extractCspScriptNonce("default-src 'nonce-def'; script-src 'self'")).toBeUndefined();
+    // Multiple enforced policies: select a nonce accepted by every policy
+    expect(
+      extractCspScriptNonce("script-src 'nonce-YWFh' 'nonce-YmJi', script-src 'nonce-YmJi'")
+    ).toBe("YmJi");
+    expect(
+      extractCspScriptNonce("script-src 'nonce-YWFh', script-src 'nonce-YmJi'")
+    ).toBeUndefined();
+    expect(extractCspScriptNonce("script-src 'nonce-YWFh', script-src 'self'")).toBeUndefined();
+    expect(extractCspScriptNonce("script-src 'nonce-YWFh', img-src 'self'")).toBe("YWFh");
+  });
+
+  it("attaches the response CSP script nonce to the appended recovery script", async () => {
+    const signal = new DevReloadSignal();
+    const res = new Response("<p>error</p>", {
+      status: 500,
+      headers: {
+        "content-type": "text/html; charset=utf-8",
+        "content-security-policy": "default-src 'self'; script-src 'self' 'nonce-r4nd0m=='",
+      },
+    });
+    const html = await withDevErrorRecovery(
+      new Request("http://localhost/", { headers: { "sec-fetch-dest": "document" } }),
+      res,
+      { signal, base: "/" }
+    ).text();
+    expect(html).toContain(`<script type="module" nonce="r4nd0m==">`);
   });
 
   it("escapes the embedded state to ASCII", () => {

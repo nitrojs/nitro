@@ -25,7 +25,7 @@ icon: i-logos-preact
     "@tailwindcss/vite": "^4.3.5",
     "nitro": "latest",
     "preact": "^11.3.0",
-    "preact-render-to-string": "^6.8.3",
+    "preact-render-to-string": "^6.8.4",
     "tailwindcss": "^4.3.5",
     "vite": "latest"
   }
