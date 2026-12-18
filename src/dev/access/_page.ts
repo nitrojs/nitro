@@ -10,15 +10,36 @@ export const PAGE_CODE_HEADER = "x-dev-access-code";
 export const PAGE_IP_HEADER = "x-dev-access-ip";
 
 const style = /* css */ `
-:root{color-scheme:light dark;font-family:system-ui,sans-serif}
-body{margin:0;min-height:100vh;display:grid;place-items:center;background:Canvas;color:CanvasText}
-main{max-width:28rem;padding:2rem;text-align:center;line-height:1.5}
-h1{font-size:1.4rem;margin:0 0 .5rem}
-p{margin:.5rem 0;opacity:.85}
-button{font:inherit;padding:.6rem 1.4rem;margin-top:1rem;border-radius:.5rem;border:1px solid;cursor:pointer}
-input[type=text]{font:700 1.8rem ui-monospace,monospace;letter-spacing:.2rem;width:10ch;text-align:center;text-transform:uppercase;margin:1rem 0 .5rem;padding:.3rem}
-label{display:block;margin:.5rem 0}
-[hidden]{display:none}`;
+:root{color-scheme:dark;background:#0a0a0a;color:#ededed;font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;-webkit-font-smoothing:antialiased;-webkit-text-size-adjust:100%;-webkit-tap-highlight-color:transparent}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;min-height:100dvh;display:grid;place-items:center;padding:max(1.5rem,env(safe-area-inset-top)) max(1.5rem,env(safe-area-inset-right)) max(1.5rem,env(safe-area-inset-bottom)) max(1.5rem,env(safe-area-inset-left))}
+main{width:100%;max-width:22rem;text-align:center}
+.mark{display:inline-grid;place-items:center;width:3rem;height:3rem;margin-bottom:1.5rem;border:1px solid #2e2e2e;border-radius:.75rem;background:#111;color:#ededed}
+h1{margin:0;font-size:1.25rem;font-weight:600;line-height:1.3;letter-spacing:-.015em;text-wrap:balance}
+p{margin:.5rem 0 0;color:#a1a1a1;font-size:.875rem;text-wrap:pretty}
+.steps{display:grid;grid-template-rows:auto minmax(3.25rem,auto);margin-top:2rem}
+#request,#verify{grid-area:1/1}
+#request{align-self:start}
+#verify{display:flex;flex-direction:column;gap:1rem}
+#request[hidden],#verify[hidden]{display:flex;visibility:hidden}
+#verify p{margin:0;text-wrap:balance}
+#code{width:100%;height:3.5rem;padding:0 0 0 .3em;border:1px solid #2e2e2e;border-radius:.5rem;background:#000;color:#ededed;font:500 1.5rem ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.3em;text-align:center;text-transform:uppercase;outline:none;transition:border-color .15s,box-shadow .15s}
+#code::placeholder{color:#3d3d3d}
+#code:hover{border-color:#454545}
+#code:focus{border-color:#8f8f8f;box-shadow:0 0 0 3px rgba(255,255,255,.12)}
+label{display:flex;align-items:center;justify-content:center;gap:.625rem;min-height:2.75rem;margin-top:-.5rem;color:#a1a1a1;font-size:.875rem;cursor:pointer;user-select:none}
+#ip{width:1rem;height:1rem;margin:0;accent-color:#ededed;cursor:pointer}
+#ip:focus-visible{outline:2px solid #8f8f8f;outline-offset:2px}
+button{display:flex;align-items:center;justify-content:center;gap:.5rem;width:100%;height:2.75rem;padding:0 1rem;border:0;border-radius:.5rem;background:#ededed;color:#0a0a0a;font:inherit;font-weight:500;cursor:pointer;transition:background-color .15s,opacity .15s}
+button:hover{background:#fff}
+button:focus-visible{outline:none;box-shadow:0 0 0 2px #0a0a0a,0 0 0 4px #8f8f8f}
+button:disabled{opacity:.6;cursor:default}
+button:disabled::before{content:"";width:.875rem;height:.875rem;border:2px solid;border-right-color:transparent;border-radius:50%;animation:spin .7s linear infinite}
+#status{grid-area:2/1;margin:0;padding-top:1rem;color:#ededed;text-wrap:balance}
+#status:empty{padding:0}
+.steps:has(#verify[hidden]) #status{grid-area:1/1;padding-top:3.75rem}
+@keyframes spin{to{transform:rotate(1turn)}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}button:disabled::before{display:none}}`;
 
 const script = /* js */ `
 (() => {
@@ -110,23 +131,28 @@ export function accessPage(opts: { accessURL: string; baseURL: string; status: n
 <html lang="en" data-access="${escapeAttr(opts.accessURL)}" data-base="${escapeAttr(opts.baseURL)}">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex">
+<meta name="theme-color" content="#0a0a0a">
+<meta name="color-scheme" content="dark">
 <title>Development server</title>
 <style>${style}</style>
 </head>
 <body>
 <main>
+<div class="mark" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="4.5" y="10.5" width="15" height="10" rx="2"/><path d="M8 10.5V7a4 4 0 0 1 8 0v3.5"/></svg></div>
 <h1>This development server is protected</h1>
 <p>Only approved devices can open it.</p>
+<div class="steps">
 <button id="request" type="button">Request access</button>
 <form id="verify" hidden>
-<p>Type the access code shown in the terminal of the development server.</p>
-<input id="code" type="text" autocomplete="one-time-code" autocapitalize="characters" autocorrect="off" spellcheck="false" maxlength="9" aria-label="Access code" required>
+<p id="hint">Type the access code shown in the terminal of the development server.</p>
+<input id="code" type="text" autocomplete="one-time-code" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="go" maxlength="9" placeholder="XXX-XXX" aria-label="Access code" aria-describedby="hint" required>
 <label><input id="ip" type="checkbox"> Also allow other apps on this device</label>
 <button id="submit" type="submit">Continue</button>
 </form>
 <p id="status" role="status"></p>
+</div>
 </main>
 <script>${script}</script>
 </body>
