@@ -17,9 +17,9 @@ const TYPES = ["bytes", "text"] as const;
 type ImportType = (typeof TYPES)[number];
 
 const ATTR_RE = /["']?type["']?\s*:\s*["'](bytes|text)["']/;
-const CLAUSE_KEYWORD_RE = /with|assert|\\[ux]/g;
-const LINE_TERMINATOR_RE = /[\n\r\u2028\u2029]/g;
-const BLOCK_COMMENT_END_RE = /\*\//g;
+// `type: "text"` alone is common in UI code, so modules are only parsed with a `with` (or `assert`)
+// keyword or option followed by `{`. Comments and escaped keys are left to the parser.
+const CLAUSE_RE = /(?:with|assert)["']?\s*(?::\s*)?[{/]|\\[ux]/;
 const JS_ID_RE = /\.[cm]?[jt]sx?(\?.*)?$/;
 
 // A module specifier with a `bytes` or `text` type attribute
@@ -36,7 +36,7 @@ export async function importAttributes(
   nitro: Nitro
 ): Promise<Plugin & Pick<VitePlugin, "perEnvironmentStartEndDuringDev">> {
   let oxc = await importOXC({ dir: nitro.options.rootDir, paths: viteDepPaths(nitro) });
-  const sourcemap = needsTransformSourcemaps(nitro);
+  const needsSourcemap = needsTransformSourcemaps(nitro);
 
   return {
     name: "nitro:import-attributes",
@@ -58,8 +58,7 @@ export async function importAttributes(
         if (!JS_ID_RE.test(id) || RAW_RE.test(id) || !ATTR_RE.test(code)) {
           return; // In case the builder does not support filters
         }
-        // `type: "text"` alone is common in UI code
-        if (!hasAttributesClause(code)) {
+        if (!CLAUSE_RE.test(code)) {
           return;
         }
         const filename = id.split("?")[0]!;
@@ -84,7 +83,9 @@ export async function importAttributes(
 
         return {
           code: s.toString(),
-          map: sourcemap ? s.generateMap({ hires: true, source: filename }).toString() : undefined,
+          map: needsSourcemap()
+            ? s.generateMap({ hires: true, source: filename }).toString()
+            : undefined,
         };
       },
     },
@@ -128,78 +129,6 @@ function findTypedImports(
     }
   });
   return imports;
-}
-
-// Whether a `with` or `assert` keyword (or option key) is followed by `{`, past whitespace and
-// comments. Comment ends are looked up in sorted lists and whitespace ends are reused, so the
-// scan does not go over the same code for each keyword. Escapes (e.g. a `"w\u0069th"` key) are
-// left to the parser.
-function hasAttributesClause(code: string): boolean {
-  let blockEnds: number[] | undefined;
-  let lineEnds: number[] | undefined;
-  const spaceEnds = new Map<number, number>();
-  for (const match of code.matchAll(CLAUSE_KEYWORD_RE)) {
-    if (match[0][0] === "\\") {
-      return true;
-    }
-    let i = match.index + match[0].length;
-    if (code[i] === '"' || code[i] === "'") {
-      i++;
-    }
-    let colon = false;
-    while (i < code.length) {
-      const char = code[i]!;
-      if (char === "{") {
-        return true;
-      }
-      if (char === ":" && !colon) {
-        colon = true;
-        i++;
-      } else if (code.startsWith("/*", i)) {
-        blockEnds ??= indexesOf(code, BLOCK_COMMENT_END_RE);
-        const end = firstFrom(blockEnds, i + 2);
-        if (end === undefined) {
-          return true; // Unterminated: left to the parser
-        }
-        i = end + 2;
-      } else if (code.startsWith("//", i)) {
-        lineEnds ??= indexesOf(code, LINE_TERMINATOR_RE);
-        i = (firstFrom(lineEnds, i + 2) ?? code.length) + 1;
-      } else if (/\s/.test(char)) {
-        let end = spaceEnds.get(i);
-        if (end === undefined) {
-          end = i + 1;
-          while (end < code.length && /\s/.test(code[end]!)) {
-            end++;
-          }
-          spaceEnds.set(i, end);
-        }
-        i = end;
-      } else {
-        break;
-      }
-    }
-  }
-  return false;
-}
-
-function indexesOf(code: string, re: RegExp): number[] {
-  return Array.from(code.matchAll(re), (match) => match.index);
-}
-
-// First of the sorted `indexes` that is at least `from`
-function firstFrom(indexes: number[], from: number): number | undefined {
-  let low = 0;
-  let high = indexes.length;
-  while (low < high) {
-    const mid = (low + high) >>> 1;
-    if (indexes[mid]! < from) {
-      low = mid + 1;
-    } else {
-      high = mid;
-    }
-  }
-  return indexes[low];
 }
 
 // The `with { ... }` clause has no node of its own: its closing brace is the first

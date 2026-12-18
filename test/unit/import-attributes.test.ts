@@ -114,6 +114,17 @@ describe("import attributes transform", () => {
     expect(withMap?.code).toBe(withoutMap?.code);
     expect(JSON.parse(withMap!.map!).mappings).not.toBe("");
   });
+
+  it("returns a source map when a `build:config` hook enables source maps", async () => {
+    const nitro = await nitroFor();
+    const { handler } = (await importAttributes(nitro)).transform as unknown as TransformHook;
+    await nitro.hooks.callHook("build:config", nitro, {
+      builder: "rolldown",
+      rolldown: { output: { sourcemap: true } },
+    });
+    const code = `import txt from "./a.txt" with { type: "text" };`;
+    expect(handler.call({}, code, "/src/index.ts")?.map).toBeDefined();
+  });
 });
 
 // Rollup 4 defaults to `assert`, which Node.js removed in v22.

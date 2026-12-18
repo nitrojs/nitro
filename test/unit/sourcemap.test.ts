@@ -232,7 +232,7 @@ describe("needsTransformSourcemaps", () => {
         compatibilityDate: "latest",
         ...config,
       })
-    );
+    )();
 
   it("is only disabled for production builds without source maps", async () => {
     expect(await needsMaps({ sourcemap: false })).toBe(false);
