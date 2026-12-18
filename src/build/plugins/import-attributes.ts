@@ -18,6 +18,7 @@ type ImportType = (typeof TYPES)[number];
 
 const ATTR_RE = /["']?type["']?\s*:\s*["'](bytes|text)["']/;
 const CLAUSE_KEYWORD_RE = /with|assert|\\[ux]/g;
+const LINE_TERMINATOR_RE = /[\n\r\u2028\u2029]/g;
 const JS_ID_RE = /\.[cm]?[jt]sx?(\?.*)?$/;
 
 // A module specifier with a `bytes` or `text` type attribute
@@ -161,7 +162,8 @@ function hasAttributesClause(code: string): boolean {
         i = blockEnd + 2;
       } else if (code.startsWith("//", i)) {
         if (lineEnd < i + 2) {
-          lineEnd = code.indexOf("\n", i + 2);
+          LINE_TERMINATOR_RE.lastIndex = i + 2;
+          lineEnd = LINE_TERMINATOR_RE.exec(code)?.index ?? -1;
           if (lineEnd === -1) {
             return false;
           }

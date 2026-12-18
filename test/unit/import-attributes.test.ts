@@ -63,6 +63,9 @@ describe("import attributes transform", () => {
       `import txt from "./a.txt" with { /* } */ type: "text" };`,
       `import txt from "./a.txt" with /* { */ { type: "text" };`,
       `import txt from "./a.txt" with // {\n{ type: "text" };`,
+      ...["\r", "\u2028", "\u2029"].map(
+        (eol) => `await import("./a.txt", { with // {${eol}: { type: "text" } });`
+      ),
       `import txt from "./a.txt" with { lang: ";", type: "text" };`,
       `import txt from "./a.txt" with {${" ".repeat(300)}type: "text" };`,
       `import txt from "./a.txt" assert { type: "text" };`,
