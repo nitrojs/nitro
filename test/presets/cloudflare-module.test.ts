@@ -363,6 +363,12 @@ describe.skipIf(skip)("nitro:preset:cloudflare-module", async () => {
               "x-cf-depth-merge-ztjltt": "1",
             },
           },
+          "/_header/*.png": {
+            headers: {
+              "x-cf-test": "ubizrf",
+              "x-cf-png-splat": ":splat",
+            },
+          },
           "//leading-slash": {
             headers: {
               "x-leading-slash": "1",
@@ -406,6 +412,10 @@ ${baseURL}_header/*
   x-cf-test: 0
   x-cf-inherit: 0
   x-cf-splat: :splat
+${baseURL}_header/*.png
+  ! x-cf-test
+  x-cf-test: ubizrf
+  x-cf-png-splat: :splat
 ${baseURL}_header/1/*
   ! x-cf-test
   x-cf-test: 1
@@ -631,6 +641,22 @@ ${baseURL}
             "x-cf-depth-merge-ctrlyc": "1",
             "x-cf-depth-merge-ydadeo": "1",
             "x-cf-depth-merge-ztjltt": "1",
+          },
+        ],
+        [
+          "_header/test.png",
+          {
+            "x-cf-test": "ubizrf",
+            "x-cf-splat": "test.png",
+            "x-cf-png-splat": "test",
+          },
+        ],
+        [
+          "_header/depth/test.png",
+          {
+            "x-cf-test": "ubizrf",
+            "x-cf-splat": "depth/test.png",
+            "x-cf-png-splat": "depth/test",
           },
         ],
         [
