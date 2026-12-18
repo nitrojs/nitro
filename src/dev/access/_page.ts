@@ -75,7 +75,11 @@ const script = /* js */ `
       }
       if (location.pathname !== url) return location.reload();
       const back = new URLSearchParams(location.search).get("return");
-      return location.replace(back && /^\\/(?![\\/\\\\])/.test(back) ? back : root.dataset.base);
+      const safe =
+        back &&
+        /^\\/(?!\\/)[^\\\\\\u0000-\\u001F\\u007F]*$/.test(back) &&
+        new URL(back, location.origin).origin === location.origin;
+      return location.replace(safe ? back : root.dataset.base);
     }
     const text = data.message || "The code cannot be checked right now.";
     if (!res || res.status === 410 || data.remaining === 0) return reset(text);

@@ -105,6 +105,26 @@ describe("dev server access", () => {
     );
   });
 
+  it("sends approved clients back to paths of the site only", async () => {
+    const back = (value: string) => local(`/_nitro/access?return=${value}`);
+    for (const value of [
+      "/%09/evil.example/x",
+      "/%0A/evil.example",
+      "/%0D/evil.example",
+      "/%09%5Cevil.example",
+      "//evil.example",
+      "/%5Cevil.example",
+      "https://evil.example",
+    ]) {
+      const res = await back(value);
+      expect(res.status, value).toBe(303);
+      expect(res.headers.location, value).toBe("/");
+    }
+    expect((await back(encodeURIComponent("/some/path?x=1"))).headers.location).toBe(
+      "/some/path?x=1"
+    );
+  });
+
   it("refuses cross-site requests of the local browser, but not navigations", async () => {
     const crossSite = { origin: "https://site.example", "sec-fetch-site": "cross-site" };
     expect(

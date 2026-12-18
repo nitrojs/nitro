@@ -31,7 +31,7 @@ export async function handleAccessRoute(
   if (ctx.method === "GET" || ctx.method === "HEAD") {
     if (info.allowed) {
       const back = new URL(ctx.url, "http://localhost").searchParams.get("return");
-      const location = back && /^\/(?![/\\])/.test(back) ? back : baseURL;
+      const location = isSitePath(back) ? back : baseURL;
       return new Response(null, {
         status: 303,
         headers: { ...securityHeaders("allowed"), location },
@@ -133,6 +133,14 @@ function notifyPaused(access: DevAccess) {
       { interval: 5 * 60_000, channel: "codes" }
     );
   }
+}
+
+function isSitePath(path: string | null): path is string {
+  return (
+    !!path &&
+    /^\/(?!\/)[^\\\u0000-\u001F\u007F]*$/.test(path) &&
+    new URL(path, "http://localhost").origin === "http://localhost"
+  );
 }
 
 function json(status: number, data: unknown) {
