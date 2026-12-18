@@ -168,10 +168,17 @@ export function accessPage(opts: { accessURL: string; baseURL: string; status: n
 }
 
 /** A refused request: a short JSON or text body, with a hint on how to approve a client. */
-export function forbiddenResponse(opts: { reason: string; json: boolean; message: string }) {
+export function forbiddenResponse(opts: {
+  reason: string;
+  json: boolean;
+  message: string;
+  hint?: string[];
+}) {
   const body = opts.json
-    ? JSON.stringify({ error: "Forbidden", message: opts.message })
-    : `Forbidden: ${opts.message}\n`;
+    ? JSON.stringify({ error: "Forbidden", message: opts.message, hint: opts.hint })
+    : [`Forbidden: ${opts.message}`, ...(opts.hint?.length ? ["", ...opts.hint] : []), ""].join(
+        "\n"
+      );
   return new Response(body, {
     status: 403,
     headers: {

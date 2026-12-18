@@ -7,7 +7,12 @@ import { matchesCIDR, normalizeIP } from "./_ip.ts";
 import { describeClient, printable } from "./_notify.ts";
 import { accessPage, forbiddenResponse } from "./_page.ts";
 import { type AccessState, useAccessState } from "./_state.ts";
-import { isCrossSiteRequest, isLocalRequest, isNavigationRequest } from "./_trust.ts";
+import {
+  isCrossSiteRequest,
+  isLocalRequest,
+  isNavigationRequest,
+  parseHostname,
+} from "./_trust.ts";
 import {
   TASK_RUN_RE,
   ipApprovalApplies,
@@ -219,12 +224,21 @@ export class DevAccess {
       `blocked:${address}`,
       `Blocked ${address} (${client}). If this is your device: \`nitro approve --ip ${address}\`, or \`nitro approve --token\` for a token.`
     );
-    return this.#refuse(ctx, "blocked", "This development server is protected.");
+    return this.#refuse(ctx, "blocked", "This development server is protected.", [
+      `To get access (your address is ${address}):`,
+      "- Run the command shown in the terminal of the development server, which approves this address or creates a token.",
+      `- Or open ${this.#accessLink(ctx)} in a browser on this device, check "Also allow other apps on this device" and type the access code.`,
+    ]);
   }
 
-  #refuse(ctx: AccessContext, reason: string, message: string): AccessDecision {
+  #refuse(ctx: AccessContext, reason: string, message: string, hint?: string[]): AccessDecision {
     const json = !isPageRequest(ctx) && /json/.test(ctx.header("accept") || "json");
-    return { response: forbiddenResponse({ reason, json, message }) };
+    return { response: forbiddenResponse({ reason, json, message, hint }) };
+  }
+
+  #accessLink(ctx: AccessContext): string {
+    const host = parseHostname(ctx.host) ? ctx.host : undefined;
+    return host ? `${ctx.secure ? "https" : "http"}://${host}${this.accessURL}` : this.accessURL;
   }
 }
 

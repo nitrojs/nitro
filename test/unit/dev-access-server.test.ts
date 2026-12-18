@@ -176,7 +176,18 @@ describe("dev server access", () => {
 
     const api = await foreign("/api", { headers: { accept: "application/json" } });
     expect(JSON.parse(api.body)).toMatchObject({ error: "Forbidden" });
-    expect(api.body).not.toMatch(/nitro/i);
+    expect(api.body.replaceAll("/_nitro/access", "")).not.toMatch(/nitro/i);
+
+    // Clients without a browser are told how to get access
+    const text = await foreign("/api", { headers: { accept: "*/*", "user-agent": "curl/8.5.0" } });
+    expect(text.status).toBe(403);
+    expect(text.body).toMatch("Forbidden: This development server is protected.");
+    expect(text.body).toMatch("your address is 127.0.0.1");
+    expect(text.body).toMatch("command shown in the terminal");
+    expect(text.body).toMatch("open http://dev.example/_nitro/access in a browser");
+    expect(logs.join("\n")).toMatch("nitro approve --ip 127.0.0.1");
+    const badHost = await foreign("/api", { headers: { accept: "*/*", host: "a b<c>" } });
+    expect(badHost.body).toMatch("open /_nitro/access in a browser");
   });
 
   it("lets approved devices in, without passing their credentials on", async () => {
