@@ -65,8 +65,9 @@ export function serverAccessContext(req: ServerRequest): AccessContext {
     return nodeAccessContext(nodeReq, req);
   }
   const header = (name: string) => req.headers.get(name) ?? undefined;
+  const peer = webPeer(req);
   return {
-    peer: webPeer(req),
+    peer,
     // The URL is built from `Host` by the server (or given by the code passing the request in)
     host: header("host") ?? URL.parse(req.url)?.host,
     header,
@@ -79,7 +80,7 @@ export function serverAccessContext(req: ServerRequest): AccessContext {
       token: header(TOKEN_HEADER),
     }),
     strip: (cookieName) => stripWebHeaders(req, cookieName),
-    request: () => req,
+    request: () => withPeerIP(req, peer),
     targets: () => [req],
   };
 }
@@ -197,7 +198,7 @@ function stripWebHeaders(req: Request, cookieName: string) {
 
 function withPeerIP(request: ServerRequest, peer: string | undefined): ServerRequest {
   const ip = normalizeIP(peer);
-  if (ip && request.ip !== ip) {
+  if (ip) {
     Object.defineProperty(request, "ip", { value: ip, enumerable: true, configurable: true });
   }
   return request;
