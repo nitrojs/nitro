@@ -27,6 +27,21 @@ export interface NitroPluginConfig extends NitroConfig {
   _nitro?: Nitro;
 }
 
+/**
+ * API of the `nitro` Vite plugin, for frameworks building on Nitro:
+ * `config.plugins.find((p) => p.name === "nitro")?.api`.
+ */
+export interface NitroVitePluginAPI {
+  /**
+   * The Nitro instance, available once the Vite `config` hook of Nitro has run.
+   *
+   * In development, `nitro.routing.hasRoute(method, url)` also matches dev handlers, dev proxies
+   * and public asset dirs without fallthrough, and never matches what the Vite dev server serves
+   * itself (`/@vite/`, `/@fs/` and `/@id/` paths, middleware mounted on a route).
+   */
+  readonly nitro: Nitro | undefined;
+}
+
 export interface NitroPluginContext {
   nitro?: Nitro;
   pluginConfig: NitroPluginConfig;

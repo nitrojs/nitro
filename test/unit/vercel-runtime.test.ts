@@ -5,7 +5,8 @@ import type { Nitro } from "nitro/types";
 import { isBun } from "std-env";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createNitro } from "../../src/builder.ts";
-import { generateFunctionFiles, resolveVercelRuntime } from "../../src/presets/vercel/utils.ts";
+import { generateFunctionFiles } from "../../src/presets/vercel/build-output.ts";
+import { resolveVercelRuntime } from "../../src/presets/vercel/function-runtime.ts";
 
 describe("vercel: resolveVercelRuntime", () => {
   let rootDir: string;

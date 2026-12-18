@@ -65,7 +65,7 @@ function watchRendererTemplate(nitro: Nitro) {
 }
 
 // Public dirs are served from disk in development, but the public assets manifest of the dev worker
-// is rendered at build time: rebuild when a public dir is removed, so its files are no longer served
+// is rendered at build time: rebuild when a public dir is added or removed, so its manifest stays in sync
 function watchPublicDirs(nitro: Nitro) {
   const dirs = [
     ...new Set([nitro.options.rootDir, ...nitro.options.scanDirs].map((dir) => resolve(dir))),
@@ -76,9 +76,9 @@ function watchPublicDirs(nitro: Nitro) {
     ...nitro.options.watchOptions,
     ignoreInitial: true,
     depth: 0,
-  }).on("unlinkDir", (path) => {
+  }).on("all", (event, path) => {
     // Event paths are relative to `cwd` when it is set
-    if (publicDirs.has(resolve(cwd, path))) {
+    if ((event === "addDir" || event === "unlinkDir") && publicDirs.has(resolve(cwd, path))) {
       nitro.hooks.callHook("build:reload");
     }
   });

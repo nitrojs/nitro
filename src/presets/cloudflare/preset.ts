@@ -3,7 +3,7 @@ import { writeFile } from "../_utils/fs.ts";
 import type { Nitro } from "nitro/types";
 import { join, resolve } from "pathe";
 import { presetsDir } from "#nitro/meta";
-import { unenvCfExternals } from "./unenv/preset.ts";
+import { unenvCfExternals, unenvCfPrerender } from "./unenv/preset.ts";
 import { extendEnv } from "../../build/env.ts";
 import {
   enableNodeCompat,
@@ -55,6 +55,9 @@ const cloudflarePages = defineNitroPreset(
         extendEnv(nitro, unenvCfExternals);
         await enableNodeCompat(nitro);
         setupEntryExports(nitro);
+      },
+      "prerender:init": (prerenderer) => {
+        extendEnv(prerenderer, unenvCfPrerender);
       },
       async compiled(nitro: Nitro) {
         await writeWranglerConfig(nitro, "pages");
@@ -148,6 +151,9 @@ const cloudflareModule = defineNitroPreset(
         await enableNodeCompat(nitro);
         setupEntryExports(nitro);
         setupTracingBridge(nitro);
+      },
+      "prerender:init": (prerenderer) => {
+        extendEnv(prerenderer, unenvCfPrerender);
       },
       async compiled(nitro: Nitro) {
         await writeWranglerConfig(nitro, "module");

@@ -21,3 +21,8 @@ test("ssr entry", async () => {
   const res = await serverFetch("/about");
   expect(await res.text()).toBe("<h1>hello from /about</h1>");
 });
+
+test("routes importing external dependencies", async () => {
+  const res = await serverFetch("/external");
+  expect(await res.json()).toEqual({ value: "external" });
+});

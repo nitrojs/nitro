@@ -53,7 +53,11 @@ for (const mode of ["nitro", "vite", "build", "vite-build"] as const) {
         await ready;
         bundlerWarnings = consoleWarn.mock.calls.map((args) => String(args[0]));
         consoleWarn.mockRestore();
-        fetchPath = async (path) => server.fetch(new Request(new URL(path, "http://localhost")));
+        // Requests from the loopback interface (the `/_nitro/tasks` routes only accept local requests)
+        fetchPath = async (path) =>
+          server.fetch(
+            Object.assign(new Request(new URL(path, "http://localhost")), { ip: "127.0.0.1" })
+          );
         reload = async () => {
           await nitro.hooks.callHook("dev:reload");
         };
@@ -162,6 +166,16 @@ for (const mode of ["nitro", "vite", "build", "vite-build"] as const) {
         await expect.poll(body, reloadPoll).toContain("<h1>cloudflare-dev</h1>");
       }
     });
+
+    it.runIf(mode === "nitro" || mode === "vite")(
+      "runs dev tasks with the cloudflare context",
+      async () => {
+        const response = await fetchPath("/_nitro/tasks/env");
+        const body = await response.text();
+        expect(response.status, body).toBe(200);
+        expect(JSON.parse(body)).toEqual({ result: { variable: "configured" } });
+      }
+    );
 
     it.runIf(mode === "nitro")("keeps binding state across reloads", async () => {
       await reload!();

@@ -36,6 +36,21 @@ describe("prerender utils", () => {
     expect(getLinkParents("/café")).toEqual(["/"]);
   });
 
+  it("skips crawled links it cannot decode", async () => {
+    const links = await extractLinks(
+      `<a href="/price/100%">price</a><a href="/a%20b">a</a><a href="/about">about</a>`,
+      "/",
+      new Response(),
+      true
+    );
+    expect(links).toEqual(["/a%20b", "/about"]);
+  });
+
+  it("skips header links it cannot decode", async () => {
+    const res = new Response(null, { headers: { "x-nitro-prerender": "/ignored%,/api/ok" } });
+    expect(await extractLinks("", "/", res, false)).toEqual(["/api/ok"]);
+  });
+
   it("does not throw when a header link cannot be decoded", async () => {
     const res = new Response(null, { headers: { "x-nitro-prerender": "/ignored%25" } });
     expect(await extractLinks("", "/", res, false)).toEqual(["/ignored%"]);

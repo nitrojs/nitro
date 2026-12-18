@@ -10,7 +10,7 @@ export function nitroPreviewPlugin(ctx: NitroPluginContext): VitePlugin {
     config(config) {
       return {
         preview: {
-          port: config.preview?.port || 3000,
+          port: config.preview?.port ?? 3000,
         },
       };
     },

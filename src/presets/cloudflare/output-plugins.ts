@@ -4,12 +4,13 @@ import MagicString from "magic-string";
 import { importOXC, walkAST } from "../../utils/oxc.ts";
 
 // Some bundlers (e.g. rolldown-vite) emit `createRequire(import.meta.url)` in
-// shared chunks. On Cloudflare Workers `import.meta.url` is `undefined`, which
-// causes `createRequire` to throw at runtime. Those call sites are rewritten to
-// fall back to a synthetic `file:///` URL so that `createRequire` succeeds and
-// any subsequent `require()` calls go through the normal Node.js compat layer
-// provided by the Workers runtime.
+// shared chunks, and dependencies often resolve adjacent paths with
+// `new URL("./file", import.meta.url)`. On Cloudflare Workers `import.meta.url`
+// is `undefined`, which causes both to throw at runtime. Those call sites are
+// rewritten to fall back to a synthetic `file:///` URL so that `createRequire`
+// and `new URL` succeed at module load time.
 // Ref: https://github.com/nitrojs/nitro/issues/4132
+// Ref: https://github.com/nitrojs/nitro/issues/5148
 //
 // When code-splitting is enabled, bundlers also hoist externalized `node:*`
 // built-in imports as bare side-effect imports (`import "node:buffer"`) into
@@ -17,7 +18,7 @@ import { importOXC, walkAST } from "../../utils/oxc.ts";
 // module-level side effects) but they can cause issues on worker runtimes where
 // `node:*` modules may not be available or trigger unnecessary warnings.
 //
-// Both rewrites target syntax, so they run on the parsed chunk rather than on
+// All rewrites target syntax, so they run on the parsed chunk rather than on
 // its text: chunks also carry module sources as string and template data, and
 // replacing inside those corrupts the data they ship.
 // Ref: https://github.com/nitrojs/nitro/issues/4526
@@ -71,11 +72,11 @@ const BARE_NODE_IMPORT_HINT_RE = /import\s*["']node:/;
 function mayNeedRewrites(code: string): boolean {
   return (
     BARE_NODE_IMPORT_HINT_RE.test(code) ||
-    (code.includes("createRequire") && code.includes("import.meta.url"))
+    (code.includes("import.meta.url") && (code.includes("createRequire") || code.includes("URL")))
   );
 }
 
-const CREATE_REQUIRE_GUARD = 'import.meta.url || "file:///"';
+const IMPORT_META_URL_GUARD = 'import.meta.url || "file:///"';
 
 // `content` is the replacement text, or `undefined` to remove the range
 type Edit = { start: number; end: number; content?: string };
@@ -83,11 +84,14 @@ type Edit = { start: number; end: number; content?: string };
 function collectEdits(program: ESTree.Program): Edit[] {
   const edits: Edit[] = [];
 
-  // Minifiers rename the imported binding, so call sites are matched against it
-  // rather than against the `createRequire` name alone.
+  // Minifiers rename imported bindings, so call sites are matched against them
+  // rather than against the unminified names alone.
   const createRequireNames = new Set<string>(["createRequire"]);
   // Namespace imports of `node:module` (e.g. Rspack externals): `ns.createRequire(...)`
   const moduleNamespaces = new Set<string>();
+  const urlNames = new Set<string>(["URL"]);
+  // Global and `node:url` namespace access: `globalThis.URL(...)`, `ns.URL(...)`
+  const urlNamespaces = new Set<string>(["globalThis"]);
   for (const node of program.body) {
     if (node.type !== "ImportDeclaration") {
       continue;
@@ -97,46 +101,63 @@ function collectEdits(program: ESTree.Program): Edit[] {
       continue;
     }
     for (const specifier of node.specifiers) {
-      if (specifier.type === "ImportSpecifier" && importedName(specifier) === "createRequire") {
-        createRequireNames.add(specifier.local.name);
-      } else if (
-        specifier.type === "ImportNamespaceSpecifier" &&
-        /^(node:)?module$/.test(node.source.value)
-      ) {
-        moduleNamespaces.add(specifier.local.name);
+      if (specifier.type === "ImportSpecifier") {
+        const name = importedName(specifier);
+        if (name === "createRequire") {
+          createRequireNames.add(specifier.local.name);
+        } else if (name === "URL" && /^(node:)?url$/.test(node.source.value)) {
+          urlNames.add(specifier.local.name);
+        }
+      } else if (specifier.type === "ImportNamespaceSpecifier") {
+        if (/^(node:)?module$/.test(node.source.value)) {
+          moduleNamespaces.add(specifier.local.name);
+        } else if (/^(node:)?url$/.test(node.source.value)) {
+          urlNamespaces.add(specifier.local.name);
+        }
       }
     }
   }
 
   walkAST<ESTree.Node>(program, (node) => {
-    if (node.type !== "CallExpression") {
-      return;
-    }
-    const arg = node.arguments[0];
-    if (
-      isCreateRequire(node.callee, createRequireNames, moduleNamespaces) &&
-      node.arguments.length === 1 &&
-      arg &&
-      isImportMetaURL(arg)
-    ) {
-      edits.push({ start: arg.start, end: arg.end, content: CREATE_REQUIRE_GUARD });
+    if (node.type === "CallExpression") {
+      const arg = node.arguments[0];
+      if (
+        isCallee(node.callee, createRequireNames, moduleNamespaces, "createRequire") &&
+        node.arguments.length === 1 &&
+        arg &&
+        isImportMetaURL(arg)
+      ) {
+        edits.push({ start: arg.start, end: arg.end, content: IMPORT_META_URL_GUARD });
+      }
+    } else if (node.type === "NewExpression") {
+      const arg = node.arguments[1];
+      if (
+        isCallee(node.callee, urlNames, urlNamespaces, "URL") &&
+        node.arguments.length === 2 &&
+        node.arguments[0]?.type !== "SpreadElement" &&
+        arg &&
+        isImportMetaURL(arg)
+      ) {
+        edits.push({ start: arg.start, end: arg.end, content: IMPORT_META_URL_GUARD });
+      }
     }
   });
 
   return edits;
 }
 
-// `createRequire`, `ns.createRequire` and `(0, ns.createRequire)`
-function isCreateRequire(
+// `fn`, `ns.fn` and `(0, ns.fn)`
+function isCallee(
   callee: ESTree.Node,
   names: Set<string>,
-  namespaces: Set<string>
+  namespaces: Set<string>,
+  property: string
 ): boolean {
   if (callee.type === "ParenthesizedExpression") {
-    return isCreateRequire(callee.expression, names, namespaces);
+    return isCallee(callee.expression, names, namespaces, property);
   }
   if (callee.type === "SequenceExpression") {
-    return isCreateRequire(callee.expressions.at(-1)!, names, namespaces);
+    return isCallee(callee.expressions.at(-1)!, names, namespaces, property);
   }
   if (callee.type === "Identifier") {
     return names.has(callee.name);
@@ -147,7 +168,7 @@ function isCreateRequire(
     callee.object.type === "Identifier" &&
     namespaces.has(callee.object.name) &&
     callee.property.type === "Identifier" &&
-    callee.property.name === "createRequire"
+    callee.property.name === property
   );
 }
 
@@ -158,6 +179,9 @@ function importedName(specifier: ESTree.ImportSpecifier): string {
 }
 
 function isImportMetaURL(node: ESTree.Node): boolean {
+  if (node.type === "ParenthesizedExpression") {
+    return isImportMetaURL(node.expression);
+  }
   return (
     node.type === "MemberExpression" &&
     !node.computed &&

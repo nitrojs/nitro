@@ -55,6 +55,11 @@ describe("nitro:preset:vercel:web", async () => {
         "/rules/cors-only": { cors: true },
         "/rules/cors-empty-headers/**": { cors: true, headers: {} },
         "/rules/cdn-empty-headers/**": { proxy: "https://cdn.jsdelivr.net/**", headers: {} },
+        "/rules/cdn-optout/**": {
+          proxy: "https://cdn.jsdelivr.net/**",
+          headers: { "x-cdn": "cdn" },
+        },
+        "/rules/cdn-optout/keep/**": { proxy: false },
         // Public asset dirs are served without the server function, that applies `cors`
         "/build/**": { cors: true },
       },
@@ -89,7 +94,7 @@ describe("nitro:preset:vercel:web", async () => {
         return res;
       };
     },
-    () => {
+    (_ctx, callHandler) => {
       it("should add route rules to config", async () => {
         const config = await fsp
           .readFile(resolve(ctx.outDir, "config.json"), "utf8")
@@ -156,6 +161,13 @@ describe("nitro:preset:vercel:web", async () => {
               {
                 "continue": true,
                 "headers": {
+                  "x-test": "test",
+                },
+                "src": "^\\/rules\\/nested(?:\\/(?<_0>(?:[\\s\\S]*[^/])?\\/*?))??\\/?$",
+              },
+              {
+                "continue": true,
+                "headers": {
                   "x-keep": "keep",
                 },
                 "src": "^\\/rules\\/nested\\/keep\\/?$",
@@ -166,6 +178,13 @@ describe("nitro:preset:vercel:web", async () => {
                   "x-scoped": "scoped",
                 },
                 "src": "^\\/rules\\/scoped(?:\\/(?<_0>(?:[\\s\\S]*[^/])?\\/*?))??\\/?$",
+              },
+              {
+                "continue": true,
+                "headers": {
+                  "x-cdn": "cdn",
+                },
+                "src": "^\\/rules\\/cdn-optout(?:\\/(?<_0>(?:[\\s\\S]*[^/])?\\/*?))??\\/?$",
               },
               {
                 "continue": true,
@@ -203,6 +222,13 @@ describe("nitro:preset:vercel:web", async () => {
                 ],
                 "src": "^\\/rules\\/method-scoped\\/redirect\\/?$",
                 "status": 307,
+              },
+              {
+                "dest": "https://cdn.jsdelivr.net/$1",
+                "headers": {
+                  "x-cdn": "cdn",
+                },
+                "src": "^(?!(?:\\/rules\\/cdn-optout\\/keep(?:\\/(?:(?:[\\s\\S]*[^/])?\\/*?))??\\/?)$)\\/rules\\/cdn-optout(?:\\/(?<_0>(?:[\\s\\S]*[^/])?\\/*?))??\\/?$",
               },
               {
                 "dest": "https://cdn.jsdelivr.net/$1",
@@ -419,6 +445,10 @@ describe("nitro:preset:vercel:web", async () => {
                 "src": "^\\/jsx\\/?$",
               },
               {
+                "dest": "/json-import",
+                "src": "^\\/json-import\\/?$",
+              },
+              {
                 "dest": "/imports",
                 "src": "^\\/imports\\/?$",
               },
@@ -481,6 +511,10 @@ describe("nitro:preset:vercel:web", async () => {
               {
                 "dest": "/cjs-builtins",
                 "src": "^\\/cjs-builtins\\/?$",
+              },
+              {
+                "dest": "/bundler-esm",
+                "src": "^\\/bundler-esm\\/?$",
               },
               {
                 "dest": "/build-plugins",
@@ -739,6 +773,28 @@ describe("nitro:preset:vercel:web", async () => {
         });
       });
 
+      it("should keep `proxy: false` paths out of broader CDN rewrites", async () => {
+        const config = await fsp
+          .readFile(resolve(ctx.outDir, "config.json"), "utf8")
+          .then((r) => JSON.parse(r));
+        const firstMatch = (path: string) =>
+          config.routes.find(
+            (route: { src?: string; continue?: boolean }) =>
+              route.src && !route.continue && new RegExp(route.src).test(path)
+          );
+
+        expect(firstMatch("/rules/cdn-optout/a")).toMatchObject({
+          dest: "https://cdn.jsdelivr.net/$1",
+          headers: { "x-cdn": "cdn" },
+        });
+        expect(firstMatch("/rules/cdn-optout/keep/a")).toMatchObject({ dest: "/rules/[...slug]" });
+
+        // The server function applies the headers of the broader rule
+        const { data, headers } = await callHandler({ url: "/rules/cdn-optout/keep/a" });
+        expect(data).toBe("/rules/cdn-optout/keep/a");
+        expect(headers["x-cdn"]).toBe("cdn");
+      });
+
       it("should generate prerender config", async () => {
         const readPrerenderConfig = (route: string) =>
           fsp
@@ -845,6 +901,7 @@ describe("nitro:preset:vercel:web", async () => {
             "functions/assets/all.func (symlink)",
             "functions/assets/md.func (symlink)",
             "functions/build-plugins.func (symlink)",
+            "functions/bundler-esm.func (symlink)",
             "functions/cjs-builtins.func (symlink)",
             "functions/config.func (symlink)",
             "functions/context.func (symlink)",
@@ -861,6 +918,7 @@ describe("nitro:preset:vercel:web", async () => {
             "functions/icon.png.func (symlink)",
             "functions/import-attributes.func (symlink)",
             "functions/imports.func (symlink)",
+            "functions/json-import.func (symlink)",
             "functions/jsx.func (symlink)",
             "functions/literal--v1----.func (symlink)",
             "functions/modules.func (symlink)",
@@ -1020,6 +1078,10 @@ describe("nitro:preset:vercel:node", async () => {
           route: "/_ws",
           handler: resolve(presetFixturesDir, "websocket.ts"),
         },
+        {
+          route: "/_request-info",
+          handler: resolve(presetFixturesDir, "request-info.ts"),
+        },
       ],
       vercel: { entryFormat: "node", schedules: "private" },
     },
@@ -1063,7 +1125,7 @@ describe("nitro:preset:vercel:node", async () => {
         expect(waitUntil.mock.calls[0][0]).toBeInstanceOf(Promise);
       });
 
-      it.skipIf(isBun)("should handle multiple requests on a keep-alive socket", async () => {
+      it.skipIf(isBun)("should resolve forwarded url and ip on a keep-alive socket", async () => {
         const nodeHandler = await import(
           resolve(ctx.outDir, "functions/__server.func/index.mjs")
         ).then((r) => r.default || r);
@@ -1089,8 +1151,12 @@ describe("nitro:preset:vercel:node", async () => {
                 agent,
                 port,
                 host: "127.0.0.1",
-                path: "/wait-until",
-                headers: { "x-forwarded-for": ip },
+                path: "/_request-info?q=1",
+                headers: {
+                  "x-forwarded-for": ip,
+                  "x-forwarded-proto": "https",
+                  "x-forwarded-host": "app.vercel.app",
+                },
               },
               (res) => {
                 let body = "";
@@ -1104,7 +1170,12 @@ describe("nitro:preset:vercel:node", async () => {
           });
         try {
           for (const ip of ["203.0.113.1", "203.0.113.2", "203.0.113.3"]) {
-            expect(await get(ip)).toEqual({ status: 200, body: "done" });
+            const res = await get(ip);
+            expect(res.status).toBe(200);
+            expect(JSON.parse(res.body)).toEqual({
+              url: "https://app.vercel.app/_request-info?q=1",
+              ip,
+            });
           }
           expect(errors).toEqual([]);
           expect(connections).toBe(1);

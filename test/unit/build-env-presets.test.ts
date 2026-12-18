@@ -68,4 +68,15 @@ describe("build env precedence with presets", () => {
     expect(env.alias["node:fs"]).toBe("/user/fs");
     expect(env.inject.Buffer).toBeUndefined();
   });
+
+  it.each(["cloudflare-module", "netlify-edge"])(
+    "%s does not alias npm packages named after builtins that only have a `node:` id",
+    async (preset) => {
+      const { env } = await setup({ preset });
+      expect(env.alias.events).toBe("node:events");
+      expect(env.alias["node:test"]).toBe("node:test");
+      expect(env.alias.test).toBeUndefined();
+      expect(env.alias.sqlite).toBeUndefined();
+    }
+  );
 });

@@ -1,5 +1,6 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
+import commonjs from "@rollup/plugin-commonjs";
 import { dirname, join } from "pathe";
 import { rolldown, type OutputChunk } from "rolldown";
 import { rollup } from "rollup";
@@ -175,6 +176,49 @@ describe("libManualChunks", () => {
         manualChunks: libManualChunks,
       });
       expect(output.map((chunk) => chunk.fileName).sort()).toEqual(["_libs/lib.mjs", "entry.js"]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("keeps commonjs helpers out of library chunks (nitrojs/nitro#4053)", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "nitro-manual-chunks-"));
+    const files = {
+      "node_modules/a/package.json": `{ "name": "a", "main": "index.js" }`,
+      "node_modules/a/index.js": `const b = require("b"); module.exports = [b, typeof global];`,
+      "node_modules/b/package.json": `{ "name": "b", "main": "index.js" }`,
+      "node_modules/b/index.js": `module.exports = typeof global;`,
+      "entry.mjs": `import a from "a"; export default a;`,
+    };
+    try {
+      for (const [path, code] of Object.entries(files)) {
+        mkdirSync(dirname(join(dir, path)), { recursive: true });
+        writeFileSync(join(dir, path), code);
+      }
+      const bundle = await rollup({
+        input: join(dir, "entry.mjs"),
+        plugins: [
+          {
+            name: "resolve-node-modules",
+            resolveId(id) {
+              if (id === "a" || id === "b") {
+                return join(dir, `node_modules/${id}/index.js`);
+              }
+            },
+          },
+          (commonjs as unknown as typeof commonjs.default)(),
+        ],
+      });
+      const { output } = await bundle.generate({
+        format: "esm",
+        chunkFileNames: "[name].mjs",
+        manualChunks: libManualChunks,
+      });
+      const imports = Object.fromEntries(
+        output.flatMap((chunk) => (chunk.type === "chunk" ? [[chunk.fileName, chunk.imports]] : []))
+      );
+      expect(imports["_runtime.mjs"]).toEqual([]);
+      expect(imports["_libs/b.mjs"]).toEqual(["_runtime.mjs"]);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

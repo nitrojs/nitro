@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Nitro, NitroEventHandler, NormalizedRouteRules, PrerenderRoute } from "nitro/types";
 
-import { getObservabilityRoutes } from "../../src/presets/vercel/utils.ts";
+import { getObservabilityRoutes } from "../../src/presets/vercel/functions.ts";
 
 function createNitroStub(opts: {
   compatibilityDate?: string;

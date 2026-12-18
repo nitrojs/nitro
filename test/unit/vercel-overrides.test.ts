@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { getPrerenderOverrides } from "../../src/presets/vercel/utils.ts";
+import { getPrerenderOverrides } from "../../src/presets/vercel/build-config.ts";
 
 describe("getPrerenderOverrides", () => {
   it("returns no overrides without prerendered routes", () => {

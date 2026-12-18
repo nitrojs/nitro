@@ -71,6 +71,60 @@ describe(`dev deleted public asset (${builder})`, () => {
     },
     60_000
   );
+
+  it.skipIf(builder === "rspack" && isWindows)(
+    "is served via serverFetch again after `public/` is removed and recreated",
+    async () => {
+      const rootDir = mkdtempSync(join(tmpdir(), "nitro-dev-public-restore-"));
+      tmpDirs.push(rootDir);
+      writeFiles(rootDir, {
+        "package.json": JSON.stringify({ type: "module" }),
+        ...publicAssetCase.files,
+      });
+
+      const nitro = await createNitro({
+        rootDir,
+        serverDir: ".",
+        builder,
+        dev: true,
+        compatibilityDate: "latest",
+        logLevel: 0,
+      });
+      const server = await createDevServer(nitro).listen({ port: 0 });
+      const fetchPath: Fetch = (path) => fetch(new URL(path, server.url));
+      let onReload: (() => void) | undefined;
+      nitro.hooks.hook("dev:reload", () => onReload?.());
+      const nextReload = () =>
+        new Promise<void>((resolve, reject) => {
+          const timer = setTimeout(() => reject(new Error("reload timed out")), 15_000);
+          onReload = () => {
+            clearTimeout(timer);
+            resolve();
+          };
+        });
+      try {
+        let reloaded = nextReload();
+        await prepare(nitro);
+        await build(nitro);
+        await reloaded;
+        expect(await publicAssetCase.observe(fetchPath)).toEqual(publicAssetCase.existing);
+
+        reloaded = nextReload();
+        rmSync(join(rootDir, "public"), { recursive: true });
+        await reloaded;
+        expect(await publicAssetCase.observe(fetchPath)).toEqual(publicAssetCase.removed);
+
+        reloaded = nextReload();
+        writeFiles(rootDir, { [publicAssetCase.file]: "asset" });
+        await reloaded;
+        expect(await publicAssetCase.observe(fetchPath)).toEqual(publicAssetCase.existing);
+      } finally {
+        await server.close();
+        await nitro.close();
+      }
+    },
+    60_000
+  );
 });
 
 async function runCase(c: ScanDirCase, opts: { watchCwd?: boolean } = {}) {

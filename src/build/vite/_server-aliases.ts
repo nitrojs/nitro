@@ -5,7 +5,9 @@ import { normalizeAliases, resolveAlias } from "pathe/utils";
 /**
  * Resolves server environment ids aliased to `node:` builtins (externalized when Vite cannot
  * resolve them). `resolveAlias` re-normalizes a plain alias map on each call, so the map is
- * normalized once per bundler config instead, as this hook runs for every module id.
+ * normalized once per bundler config instead. The alias keys are only known after the plugin is
+ * created, so the hook filter statically skips ids that are never aliased to a builtin (relative,
+ * absolute and virtual ones), which are most of the ids of a server build.
  */
 export function nitroServerAliases(ctx: NitroPluginContext): VitePlugin {
   let source: Record<string, string> | undefined;
@@ -15,23 +17,28 @@ export function nitroServerAliases(ctx: NitroPluginContext): VitePlugin {
     enforce: "pre",
     applyToEnvironment: (env) => env.name !== "client" && env.config?.consumer !== "client",
 
-    async resolveId(id, importer, options) {
-      if (!ctx.bundlerConfig) {
-        return;
-      }
-      if (source !== ctx.bundlerConfig.base.aliases) {
-        source = ctx.bundlerConfig.base.aliases;
-        aliases = normalizeAliases(source);
-      }
-      const resolved = resolveAlias(id, aliases);
-      if (resolved !== id && resolved.startsWith("node:")) {
-        return (
-          (await this.resolve(resolved, importer, { ...options, skipSelf: true })) || {
-            id: resolved,
-            external: true,
-          }
-        );
-      }
+    resolveId: {
+      filter: { id: { exclude: NON_ALIASED_ID_RE } },
+      async handler(id, importer, options) {
+        if (!ctx.bundlerConfig) {
+          return;
+        }
+        if (source !== ctx.bundlerConfig.base.aliases) {
+          source = ctx.bundlerConfig.base.aliases;
+          aliases = normalizeAliases(source);
+        }
+        const resolved = resolveAlias(id, aliases);
+        if (resolved !== id && resolved.startsWith("node:")) {
+          return (
+            (await this.resolve(resolved, importer, { ...options, skipSelf: true })) || {
+              id: resolved,
+              external: true,
+            }
+          );
+        }
+      },
     },
   };
 }
+
+const NON_ALIASED_ID_RE = /^(?:\.{0,2}\/|\0|[A-Za-z]:[\\/])/;

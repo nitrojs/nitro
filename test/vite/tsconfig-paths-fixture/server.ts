@@ -6,7 +6,7 @@ import { greeting } from "@greeting";
 import { HTTPError } from "nitro/h3";
 import { sum } from "~app/utils/math";
 // CommonJS packages mapped to types
-import etag from "etag";
+import { etag } from "etag";
 import xml2js from "xml2js";
 
 export default {

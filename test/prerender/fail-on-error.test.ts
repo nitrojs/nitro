@@ -50,9 +50,33 @@ describe("prerender failOnError", () => {
     expect(summary).toContain("/status/500");
     expect(summary).not.toContain("/status/404");
   }, 120_000);
+
+  it("fails the build when generating a route throws", async () => {
+    const { error, nitro, failedRoutes } = await prerenderRoutes(
+      ["/", "/about"],
+      { failOnError: true, ignoreStatusCodes: [500] },
+      {
+        "prerender:generate"(route) {
+          if (route.route === "/about") {
+            throw new Error("boom");
+          }
+        },
+      }
+    );
+    expect(error).toMatchObject({ message: "Exiting due to prerender errors." });
+    expect((error as Error).cause).toContain("  - /about\n");
+    expect(nitro._prerenderedRoutes!.map((r) => r.route)).toEqual(["/"]);
+    expect(failedRoutes.map((r) => [r.route, r.error?.status, r.error?.message])).toEqual([
+      ["/about", undefined, "boom"],
+    ]);
+  }, 120_000);
 });
 
-async function prerenderRoutes(routes: string[], options: NitroConfig["prerender"]) {
+async function prerenderRoutes(
+  routes: string[],
+  options: NitroConfig["prerender"],
+  hooks?: NitroConfig["hooks"]
+) {
   const outDir = await mkdtemp(join(tmpdir(), "nitro-prerender-errors-"));
 
   const nitro = await createNitro({
@@ -60,6 +84,7 @@ async function prerenderRoutes(routes: string[], options: NitroConfig["prerender
     preset: "static",
     output: { dir: outDir },
     prerender: { crawlLinks: false, routes, ...options },
+    hooks,
   });
 
   const logs: string[] = [];

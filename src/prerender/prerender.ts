@@ -22,7 +22,7 @@ import {
 } from "./utils.ts";
 import { getPrerenderMeta } from "./_meta.ts";
 import { scanUnprefixedPublicAssets } from "../build/assets.ts";
-import { toRequest } from "h3";
+import { toRequest, type HTTPError } from "h3";
 import { EnvServer } from "env-runner";
 
 const JsonSigRx = /^\s*["[{]|^\s*-?\d{1,16}(\.\d{1,17})?([Ee][+-]?\d+)?\s*$/; // From unjs/destr
@@ -383,7 +383,30 @@ export async function prerender(nitro: Nitro) {
 
   clearLinkParents();
 
-  await runParallel(routes, generateRoute, {
+  // A route whose generation throws (e.g. in a `prerender:generate` hook) is never
+  // written, so report it as failed instead of only logging the error (#5033)
+  const generateRouteOrFail = async (route: string) => {
+    const start = Date.now();
+    try {
+      return await generateRoute(route);
+    } catch (error) {
+      const _route: PrerenderRoute = {
+        route: safeDecodeURI(route),
+        generateTimeMS: Date.now() - start,
+        error: {
+          status: (error as Partial<HTTPError>)?.status,
+          statusText: (error as Partial<HTTPError>)?.statusText,
+          message: error instanceof Error ? error.message : String(error),
+        },
+      };
+      _route.linkedFrom = getLinkParents(_route.route);
+      failedRoutes.add(_route);
+      nitro.logger.log(formatPrerenderRoute(_route));
+      throw error;
+    }
+  };
+
+  await runParallel(routes, generateRouteOrFail, {
     concurrency: nitro.options.prerender.concurrency || 1,
     interval: nitro.options.prerender.interval,
   });
@@ -501,6 +524,14 @@ function missingRendererHint(nitro: Nitro): string {
     return " No Vite SSR entry was detected. If the app renders HTML, place `entry-server` in `app/`, `src/` or the project root, or set `environments.ssr.build.rollupOptions.input` in the Vite config.";
   }
   return " No `renderer` is configured. Check that the app has a route or renderer able to serve the prerendered routes.";
+}
+
+function safeDecodeURI(route: string): string {
+  try {
+    return decodeURI(route);
+  } catch {
+    return route;
+  }
 }
 
 function hashContents(data: Buffer): string {

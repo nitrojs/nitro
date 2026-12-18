@@ -11,7 +11,10 @@ const taskHandler = async (event: H3Event) => {
     ...((body.payload as Record<string, unknown>) ?? body),
   };
   return await runTask(name!, {
-    context: { waitUntil: event.req.waitUntil },
+    context: {
+      waitUntil: event.req.waitUntil,
+      ...(event.req.runtime?.cloudflare && { cloudflare: event.req.runtime.cloudflare }),
+    },
     payload,
   });
 };

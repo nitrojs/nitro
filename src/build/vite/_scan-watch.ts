@@ -9,7 +9,7 @@ const watchReloadEvents = new Set(["add", "addDir", "unlink", "unlinkDir"]);
 
 /**
  * Calls `onChange` when files are added to or removed from the scan dirs (or a root `server.*`
- * entry), when a `public/` dir is removed, and on the `build:reload` hook.
+ * entry), when a `public/` dir is added or removed, and on the `build:reload` hook.
  */
 export function watchScanDirs(nitro: Nitro, server: ViteDevServer, onChange: () => void): void {
   const scanDirs = nitro.options.scanDirs.flatMap((dir) => [
@@ -40,7 +40,7 @@ export function watchScanDirs(nitro: Nitro, server: ViteDevServer, onChange: () 
   server.watcher.on("all", (event, path) => {
     if (
       (watchReloadEvents.has(event) && shouldReload(path)) ||
-      (event === "unlinkDir" && publicDirs.includes(normalize(path)))
+      ((event === "addDir" || event === "unlinkDir") && publicDirs.includes(normalize(path)))
     ) {
       onChange();
     }

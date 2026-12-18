@@ -22,19 +22,24 @@ const nitroApp = useNitroApp();
 // The Node runtime has no per-request `context` argument, so the request
 // context (`waitUntil`, ...) is read from the global symbol the runtime
 // populates per request, the same channel `@vercel/functions` uses.
-const handler = toNodeHandler((req: ServerRequest) => {
-  const context = (globalThis as Record<symbol, VercelRequestContextReader | undefined>)[
-    REQUEST_CONTEXT_SYMBOL
-  ]?.get?.();
+// Vercel's edge sets the `x-forwarded-*` headers itself and does not pass client values through.
+// https://vercel.com/docs/headers/request-headers
+const handler = toNodeHandler(
+  (req: ServerRequest) => {
+    const context = (globalThis as Record<symbol, VercelRequestContextReader | undefined>)[
+      REQUEST_CONTEXT_SYMBOL
+    ]?.get?.();
 
-  if (context) {
-    req.runtime ??= { name: "vercel" };
-    req.runtime.vercel = { context };
-    req.waitUntil = context.waitUntil;
-  }
+    if (context) {
+      req.runtime ??= { name: "vercel" };
+      req.runtime.vercel = { context };
+      req.waitUntil = context.waitUntil;
+    }
 
-  return nitroApp.fetch(req);
-});
+    return nitroApp.fetch(req);
+  },
+  { trustProxy: true }
+);
 
 const ws = import.meta._websocket ? wsAdapter({ resolve: resolveWebsocketHooks }) : undefined;
 
