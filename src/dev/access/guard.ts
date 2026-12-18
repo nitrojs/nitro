@@ -1,9 +1,9 @@
 import type { Nitro, DevServerAccessControlOptions } from "nitro/types";
-import type { AccessContext } from "./_request.ts";
+import { type AccessContext, TOKEN_HEADER } from "./_request.ts";
 import type { Grant } from "./_grants.ts";
 import { provider } from "std-env";
 import { joinURL } from "ufo";
-import { matchesCIDR, normalizeIP } from "./_ip.ts";
+import { matchesCIDR, normalizeIP, refuseIPGrant } from "./_ip.ts";
 import { describeClient, printable } from "./_notify.ts";
 import { accessPage, forbiddenResponse } from "./_page.ts";
 import { type AccessState, useAccessState } from "./_state.ts";
@@ -208,7 +208,7 @@ export class DevAccess {
     return await grants.find("ip", ip);
   }
 
-  #blocked(ctx: AccessContext, ip: string | undefined): AccessDecision {
+  async #blocked(ctx: AccessContext, ip: string | undefined): Promise<AccessDecision> {
     if (isPageRequest(ctx)) {
       return {
         response: accessPage({
@@ -224,10 +224,14 @@ export class DevAccess {
       `blocked:${address}`,
       `Blocked ${address} (${client}). If this is your device: \`nitro approve --ip ${address}\`, or \`nitro approve --token\` for a token.`
     );
+    const command =
+      ip && !(await refuseIPGrant(ip))
+        ? `nitro approve --ip ${ip}`
+        : `nitro approve --token (then send the token in the \`${TOKEN_HEADER}\` header)`;
     return this.#refuse(ctx, "blocked", "This development server is protected.", [
       `To get access (your address is ${address}):`,
-      `- Open ${this.#approveLink(ctx)} in a browser on this device and type the access code shown in the terminal of the development server.`,
-      "- Or run the command shown in that terminal, which approves this address or creates a token.",
+      `- In the project of the development server, run: ${command}`,
+      `- Or open ${this.#approveLink(ctx)} in a browser on this device and type the access code shown in the terminal of the development server.`,
     ]);
   }
 

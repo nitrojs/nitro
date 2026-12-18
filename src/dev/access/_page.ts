@@ -77,7 +77,7 @@ export function accessPage(opts: AccessPageOptions) {
 <input type="hidden" name="secret" value="${escapeHTML(opts.secret || "")}">${back}
 <p id="hint">Type the access code shown in the terminal of the development server.</p>
 <input id="code" name="code" type="text" autocomplete="one-time-code" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="go" maxlength="4" placeholder="XXXX" aria-label="Access code" aria-describedby="hint" required autofocus>
-<label><input id="ip" name="ip" value="1" type="checkbox"${opts.approveIP ? " checked" : ""}> Also allow any request from ${escapeHTML(opts.ip || "this address")}</label>
+<label><input id="ip" name="ip" value="1" type="checkbox"${opts.approveIP ? " checked" : ""}> Allow any request from ${escapeHTML(opts.ip || "this address")}</label>
 <button type="submit">Continue</button>
 </form>`,
     done: /* html */ `<div class="done"><a class="button" href="${escapeHTML(opts.location || "/")}">Continue</a></div>`,

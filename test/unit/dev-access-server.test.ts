@@ -191,7 +191,7 @@ describe("dev server access", () => {
       ip: "1",
     });
     expect(verify.body).toMatch(
-      /name="ip" value="1" type="checkbox" checked> Also allow any request from 127\.0\.0\.1</
+      /name="ip" value="1" type="checkbox" checked> Allow any request from 127\.0\.0\.1</
     );
     expect(verify.body).toMatch('autocomplete="one-time-code"');
     expect(verify.body).toMatch('autocapitalize="characters"');
@@ -202,18 +202,25 @@ describe("dev server access", () => {
 
     const api = await foreign("/api", { headers: { accept: "application/json" } });
     expect(JSON.parse(api.body)).toMatchObject({ error: "Forbidden" });
-    expect(api.body.replaceAll("/_nitro/access", "")).not.toMatch(/nitro/i);
+    expect(JSON.parse(api.body).hint.join("\n")).toMatch("nitro approve --token");
 
     // Clients without a browser are told how to get access
     const text = await foreign("/api", { headers: { accept: "*/*", "user-agent": "curl/8.5.0" } });
     expect(text.status).toBe(403);
     expect(text.body).toMatch("Forbidden: This development server is protected.");
     expect(text.body).toMatch("your address is 127.0.0.1");
-    expect(text.body).toMatch("command shown in that terminal");
-    expect(text.body).toMatch("Open http://dev.example/?ip in a browser");
+    // Loopback cannot be approved as an address: a token instead
+    expect(text.body).toMatch(
+      "run: nitro approve --token (then send the token in the `x-nitro-dev-token` header)"
+    );
+    if (lanIP) {
+      const lan = await send(lanIP, port, "/api", { headers: { accept: "*/*" } });
+      expect(lan.body).toMatch(`run: nitro approve --ip ${lanIP}\n`);
+    }
+    expect(text.body).toMatch("open http://dev.example/?ip in a browser");
     expect(logs.join("\n")).toMatch("nitro approve --ip 127.0.0.1");
     const badHost = await foreign("/api", { headers: { accept: "*/*", host: "a b<c>" } });
-    expect(badHost.body).toMatch("Open /?ip in a browser");
+    expect(badHost.body).toMatch("open /?ip in a browser");
   });
 
   it("lets approved devices in, without passing their credentials on", async () => {
