@@ -77,7 +77,9 @@ export async function handleAccessRoute(
         message: "Access cannot be requested right now. Try again later.",
       });
     }
-    ringTerminal("Development server: a device requests access");
+    if (info.opts.notify) {
+      ringTerminal("Development server: a device requests access");
+    }
     return accessPage({
       accessURL,
       returnTo,

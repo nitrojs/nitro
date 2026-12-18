@@ -515,6 +515,39 @@ describe("dev server access options", () => {
     );
   });
 
+  it.each([
+    ["rings the terminal for access requests", {}, true],
+    ["does not ring the terminal with notify: false", { notify: false }, false],
+  ])("%s", async (_, accessControl, rings) => {
+    const stderr = process.stderr as { isTTY?: boolean };
+    const { isTTY } = stderr;
+    const term = process.env.TERM;
+    stderr.isTTY = true;
+    process.env.TERM = "xterm";
+    const write = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    let rang: boolean;
+    try {
+      await withServer({ accessControl }, async (port) => {
+        const remote: Remote = (path, opts = {}) =>
+          send("127.0.0.1", port, path, {
+            ...opts,
+            headers: { host: "dev.example", ...opts.headers },
+          });
+        await requestCode(remote);
+      });
+    } finally {
+      rang = write.mock.calls.some(([data]) => String(data).includes("\u0007"));
+      write.mockRestore();
+      stderr.isTTY = isTTY;
+      if (term === undefined) {
+        delete process.env.TERM;
+      } else {
+        process.env.TERM = term;
+      }
+    }
+    expect(rang).toBe(rings);
+  });
+
   it("pauses access codes after too many wrong codes, from any client", async () => {
     await withServer({}, async (port) => {
       const remote: Remote = (path, opts = {}) =>

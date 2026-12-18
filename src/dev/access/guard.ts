@@ -44,6 +44,7 @@ export interface AccessDecision {
 export interface ResolvedAccessControl extends DevServerAccessControlOptions {
   enabled: boolean;
   trustLocal: boolean;
+  notify: boolean;
 }
 
 const localRequests = new WeakSet<object>();
@@ -93,6 +94,7 @@ export class DevAccess {
       ...opts,
       enabled: !disabled && (forced || option !== undefined || mode === "listener"),
       trustLocal: opts.trustLocal !== false,
+      notify: opts.notify !== false,
     };
   }
 

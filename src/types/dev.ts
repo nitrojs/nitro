@@ -37,6 +37,14 @@ export interface DevServerAccessControlOptions {
   trustLocal?: boolean;
 
   /**
+   * Ring the terminal bell and show a desktop notification (where the terminal supports one) when
+   * a device requests access. The access code is printed either way.
+   *
+   * @default true
+   */
+  notify?: boolean;
+
+  /**
    * Called for every request (and WebSocket upgrade) that is not local, before the approved
    * devices are checked.
    *
