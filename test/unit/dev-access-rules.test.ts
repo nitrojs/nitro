@@ -6,6 +6,7 @@ import { ipApprovalApplies, isInternalPath, normalizePath } from "../../src/dev/
 import {
   type AccessRequest,
   isCrossSiteRequest,
+  isLocalHost,
   isLocalRequest,
   parseHostname,
 } from "../../src/dev/access/_trust.ts";
@@ -136,6 +137,32 @@ describe("dev access: local requests", () => {
     expect(parseHostname("[::ffff:127.0.0.1]")).toBe("127.0.0.1");
     expect(parseHostname("a b")).toBeUndefined();
     expect(parseHostname("")).toBeUndefined();
+  });
+
+  it.each([
+    "localhost:3000",
+    "LOCALHOST.",
+    "[::1]",
+    "[::1]:3000",
+    "[::ffff:127.0.0.1]",
+    "a.localhost.",
+  ])("accepts the local host %s", (host) => {
+    expect(isLocalHost(host)).toBe(true);
+  });
+
+  it.each([
+    "[::1]evil.com",
+    "[::1].evil.com:80",
+    "[::1]:3000x",
+    "[::1",
+    "[localhost]",
+    "localhost:3000x",
+    "localhost:3000:3000",
+    "localhost]",
+    "::1",
+  ])("rejects the malformed host %s", (host) => {
+    expect(parseHostname(host)).toBeUndefined();
+    expect(isLocalHost(host)).toBe(false);
   });
 });
 

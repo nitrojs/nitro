@@ -134,14 +134,12 @@ export function isNavigationRequest(req: AccessRequest): boolean {
 
 /** Host name of a `Host` value, lower case, without port, brackets or trailing dot. */
 export function parseHostname(host: string | undefined): string | undefined {
-  if (!host || !/^[\w.:[\]%~-]+$/.test(host)) {
-    return;
+  const match = /^(?:\[([\w.:%~-]+)\]|([\w.%~-]+))(?::\d*)?$/.exec(host?.toLowerCase() || "");
+  if (match?.[1]) {
+    return normalizeIP(match[1]);
   }
-  const value = host.toLowerCase();
-  const hostname = value.startsWith("[")
-    ? value.slice(1, value.indexOf("]"))
-    : value.replace(/:\d*$/, "");
-  return normalizeIP(hostname) ?? (hostname.replace(/\.$/, "") || undefined);
+  const hostname = match?.[2];
+  return hostname && (normalizeIP(hostname) ?? (hostname.replace(/\.$/, "") || undefined));
 }
 
 function originHost(origin: string): string | undefined {
