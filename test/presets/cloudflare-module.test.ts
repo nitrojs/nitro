@@ -446,6 +446,9 @@ ${baseURL}_header/with-splat-value/with-param/same-param/:param/*
   x-cf-splat: :splat
   ! x-cf-param
   x-cf-param: :param
+${baseURL}_header/splat-param-overlap/*
+  ! x-cf-test
+  x-cf-test: 0
 ${baseURL}_header/splat-param-overlap/:param/*
   ! x-cf-test
   x-cf-test: 1
