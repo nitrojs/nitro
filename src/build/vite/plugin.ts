@@ -33,7 +33,7 @@ import { nitroAssetsImport } from "./_assets.ts";
 import { defu } from "defu";
 import { nitroAPI } from "./_api.ts";
 import type { Nitro, NitroConfig, NitroModule } from "nitro/types";
-import { nitroDevServiceProxy, SERVICE_MANIFEST_FILE, viteServiceLoader } from "./services.ts";
+import { nitroDevServiceProxy, nitroServiceEntry, viteServiceLoader } from "./services.ts";
 import { checkServerEntry, findSSREntry, useSSRServiceRenderer } from "../services.ts";
 import { resolveServiceEntry, resolveServices } from "../../config/resolvers/services.ts";
 import { nitroRequireExternals } from "./_require-externals.ts";
@@ -61,6 +61,7 @@ export function nitro(pluginConfig: NitroPluginConfig = {}): VitePlugin[] {
     nitroRootOutDir(),
     nitroServerAliases(ctx),
     nitroMain(ctx),
+    nitroServiceEntry(ctx),
     nitroPrepare(ctx),
     nitroDevServiceProxy(ctx),
     nitroRequireExternals(),
@@ -340,49 +341,6 @@ function nitroMain(ctx: NitroPluginContext): VitePlugin {
       handler(builder) {
         debug("[main] Building environments");
         return buildEnvironments(ctx, builder);
-      },
-    },
-
-    generateBundle: {
-      handler(_options, bundle) {
-        const environment = this.environment;
-        debug("[main] Generating manifest and entry points for environment:", environment.name);
-        const serviceNames = Object.keys(ctx.services);
-        const isRegisteredService = serviceNames.includes(environment.name);
-
-        // Find entry point of this service
-        let entryFile: string | undefined;
-        const serviceEntry =
-          isRegisteredService && ctx.services[environment.name]?.entry
-            ? resolve(ctx.services[environment.name].entry)
-            : undefined;
-        for (const [_name, file] of Object.entries(bundle)) {
-          if (file.type === "chunk" && isRegisteredService && file.isEntry) {
-            if (
-              serviceEntry &&
-              file.facadeModuleId &&
-              resolve(file.facadeModuleId) === serviceEntry
-            ) {
-              entryFile = file.fileName;
-              break;
-            }
-            // Fallback: use first entry chunk if no facadeModuleId match
-            if (entryFile === undefined) {
-              entryFile = file.fileName;
-            }
-          }
-        }
-        if (isRegisteredService) {
-          if (entryFile === undefined) {
-            this.error(`No entry point found for service "${this.environment.name}".`);
-          }
-          ctx._entryPoints![this.environment.name] = entryFile!;
-          this.emitFile({
-            type: "asset",
-            fileName: SERVICE_MANIFEST_FILE,
-            source: JSON.stringify({ entry: entryFile }),
-          });
-        }
       },
     },
 
