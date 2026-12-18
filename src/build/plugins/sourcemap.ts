@@ -58,6 +58,14 @@ export function sourcemap(opts: { virtualIds: Iterable<string>; minify: boolean 
             changed = true;
           }
 
+          // Remove scopes (Rollup 5), only read by debuggers (along with the removed sources)
+          for (const key of ["scopes", "ranges"]) {
+            if (key in sourcemap) {
+              delete (sourcemap as unknown as Record<string, unknown>)[key];
+              changed = true;
+            }
+          }
+
           if (
             sourcemap.mappings !== "" &&
             (sourcemap.sources || []).every((s) => s?.includes("node_modules"))

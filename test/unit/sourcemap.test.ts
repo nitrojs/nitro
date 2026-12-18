@@ -17,6 +17,8 @@ function createSourcemapAsset(sourcemap: {
   sourcesContent?: string[];
   mappings?: string;
   x_google_ignoreList?: number[];
+  scopes?: string;
+  ranges?: string;
 }): BundleAsset {
   return {
     type: "asset",
@@ -68,6 +70,21 @@ describe("sourcemap", () => {
     };
     const results = runPlugin(bundle);
     expect(results["index.mjs.map"].x_google_ignoreList).toBeUndefined();
+  });
+
+  it("removes scopes and ranges only when minifying", () => {
+    const createBundle = () => ({
+      "index.mjs.map": createSourcemapAsset({
+        sources: ["src/index.ts"],
+        scopes: "BAAA,CAA",
+        ranges: "B",
+      }),
+    });
+    const minified = runPlugin(createBundle())["index.mjs.map"];
+    expect(minified).not.toHaveProperty("scopes");
+    expect(minified).not.toHaveProperty("ranges");
+    const kept = runPlugin(createBundle(), { minify: false })["index.mjs.map"];
+    expect(kept).toMatchObject({ scopes: "BAAA,CAA", ranges: "B" });
   });
 
   it("wipes mappings for pure library chunks", () => {
