@@ -26,7 +26,7 @@ export default defineConfig({});
     "dev": "nitro dev"
   },
   "devDependencies": {
-    "fastify": "^5.12.8",
+    "fastify": "^5.12.10",
     "nitro": "latest",
     "rolldown": "latest"
   }

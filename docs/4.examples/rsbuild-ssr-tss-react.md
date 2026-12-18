@@ -31,7 +31,7 @@ icon: i-simple-icons-tanstack
   "devDependencies": {
     "@rsbuild/core": "^2.3.10",
     "@rsbuild/plugin-react": "^2.1.1",
-    "@types/react": "^19.3.3",
+    "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0"
   }
 }

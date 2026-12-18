@@ -27,7 +27,7 @@ icon: i-logos-vue
     "vite": "latest",
     "vite-plugin-devtools-json": "^1.1.2",
     "vue": "^3.5.47",
-    "vue-router": "^5.6.1"
+    "vue-router": "^5.7.5"
   }
 }
 ```
