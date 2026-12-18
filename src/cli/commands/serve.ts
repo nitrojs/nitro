@@ -1,29 +1,36 @@
-import { defineCommand } from "citty";
+import { defineCommand, parseArgs } from "citty";
 import { consola } from "consola";
 import { colors } from "consola/utils";
 import { resolve } from "pathe";
 import { commonArgs } from "../common.ts";
+import { normalizeHostArgs } from "../_host.ts";
 import { startUnbundledServer } from "../../build/unbundled/serve.ts";
 import { runDev } from "./dev.ts";
+
+const serveArgs = {
+  ...commonArgs,
+  port: { type: "string", description: "specify port" },
+  host: {
+    type: "string",
+    description: "specify hostname (`--host` alone listens on all addresses)",
+  },
+  dev: { type: "boolean", description: "start in development mode (with hot reloading)" },
+  envName: {
+    type: "string",
+    alias: "mode",
+    description:
+      "The environment name used to apply `$env.<name>` config overrides and exposed as `import.meta.envName` (default: `production`, or `development` with `--dev`).",
+  },
+} as const;
 
 export default defineCommand({
   meta: {
     name: "serve",
     description: "Start the server from the sources, without a build (`builder: false`)",
   },
-  args: {
-    ...commonArgs,
-    port: { type: "string", description: "specify port" },
-    host: { type: "string", description: "specify hostname" },
-    dev: { type: "boolean", description: "start in development mode (with hot reloading)" },
-    envName: {
-      type: "string",
-      alias: "mode",
-      description:
-        "The environment name used to apply `$env.<name>` config overrides and exposed as `import.meta.envName` (default: `production`, or `development` with `--dev`).",
-    },
-  },
-  async run({ args }) {
+  args: serveArgs,
+  async run({ rawArgs }) {
+    const args = parseArgs(normalizeHostArgs(rawArgs), serveArgs);
     const rootDir = resolve((args.dir || args._dir || ".") as string);
 
     if (args.dev) {
@@ -44,7 +51,7 @@ export default defineCommand({
       envName: args.envName,
       listen: {
         port: args.port,
-        hostname: args.host,
+        hostname: args.host === "true" ? undefined : args.host,
         silent: false,
       },
       onClose(cause) {
