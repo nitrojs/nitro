@@ -16,6 +16,14 @@ export function excludeSourcemapSources(nitro: Nitro): boolean {
   );
 }
 
+/** Whether transform hooks need to return source maps (always in development). */
+export function needsTransformSourcemaps(nitro: Nitro): boolean {
+  const outputs = [nitro.options.rolldownConfig?.output, nitro.options.rollupConfig?.output].flat();
+  return (
+    nitro.options.dev || !!nitro.options.sourcemap || outputs.some((output) => !!output?.sourcemap)
+  );
+}
+
 export function sourcemap(opts: { virtualIds: Iterable<string>; minify: boolean }): Plugin {
   const virtualIds = [...opts.virtualIds];
 

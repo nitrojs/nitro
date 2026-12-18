@@ -6,6 +6,7 @@ import MagicString from "magic-string";
 import { viteDepPaths } from "../vite/_import.ts";
 import { importOXC, walkAST } from "../../utils/oxc.ts";
 import { RESOLVED_RE as RAW_RE } from "./raw.ts";
+import { needsTransformSourcemaps } from "./sourcemap.ts";
 
 // Bundlers parse the syntax but do not implement the semantics, so imports with a
 // `bytes` or `text` type attribute are rewritten to the internal prefixes of the raw plugin.
@@ -15,7 +16,9 @@ import { RESOLVED_RE as RAW_RE } from "./raw.ts";
 const TYPES = ["bytes", "text"] as const;
 type ImportType = (typeof TYPES)[number];
 
-const ATTR_RE = /["']?type["']?\s*:\s*["'](bytes|text)["']/;
+// A `type` attribute in a `with` clause or option (`type: "text"` alone is common in UI code).
+// No `\b`: word boundaries make Rolldown's (Rust) code filter several times slower.
+const ATTR_RE = /with["']?\s*:?\s*\{[^}]*?["']?type["']?\s*:\s*["'](?:bytes|text)["']/;
 const JS_ID_RE = /\.[cm]?[jt]sx?(\?.*)?$/;
 
 // A module specifier with a `bytes` or `text` type attribute
@@ -32,6 +35,7 @@ export async function importAttributes(
   nitro: Nitro
 ): Promise<Plugin & Pick<VitePlugin, "perEnvironmentStartEndDuringDev">> {
   let oxc = await importOXC({ dir: nitro.options.rootDir, paths: viteDepPaths(nitro) });
+  const sourcemap = needsTransformSourcemaps(nitro);
 
   return {
     name: "nitro:import-attributes",
@@ -75,7 +79,7 @@ export async function importAttributes(
 
         return {
           code: s.toString(),
-          map: s.generateMap({ hires: true, source: filename }).toString(),
+          map: sourcemap ? s.generateMap({ hires: true, source: filename }).toString() : undefined,
         };
       },
     },

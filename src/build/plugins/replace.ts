@@ -5,10 +5,14 @@ import { RESOLVED_RE as rawModulesRE } from "./raw.ts";
 
 const JSON_RE = /\.json(?:\?|$)/;
 
-export function replace(values: Record<string, string | ((id: string) => string)>): Plugin {
+export function replace(
+  values: Record<string, string | ((id: string) => string)>,
+  opts: { sourcemap?: boolean } = {}
+): Plugin {
   const plugin = (_replace as unknown as typeof _replace.default)({
     preventAssignment: true,
     values,
+    sourceMap: opts.sourcemap !== false,
     // Raw modules and JSON files hold data as string literals; replacing inside them
     // corrupts the content (and can break the syntax with quoted values)
     exclude: [rawModulesRE, JSON_RE],

@@ -44,6 +44,21 @@ describe("replace plugin", () => {
     expect(typeof (plugin.transform as ObjectHook<unknown>)).toBe("function");
   });
 
+  it("generates source maps unless disabled", async () => {
+    const transform = async (opts?: { sourcemap?: boolean }) => {
+      const { handler } = replace({ "import.meta.dev": "false" }, opts).transform as TransformHook;
+      return (await handler.call(ctx, "if (import.meta.dev) {}", "/src/index.ts")) as Exclude<
+        TransformResult,
+        string
+      >;
+    };
+    expect((await transform())?.map).toBeDefined();
+    expect((await transform({ sourcemap: true }))?.map).toBeDefined();
+    const withoutMap = await transform({ sourcemap: false });
+    expect(withoutMap?.code).toBe("if (false) {}");
+    expect(withoutMap?.map).toBeUndefined();
+  });
+
   it("does not replace in chunks", () => {
     expect(replace({ "import.meta.dev": "false" }).renderChunk).toBeUndefined();
   });
