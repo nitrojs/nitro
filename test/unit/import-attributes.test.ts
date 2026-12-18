@@ -1,13 +1,31 @@
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { NitroConfig } from "nitro/types";
 import { createNitro } from "../../src/nitro.ts";
 import { getRollupConfig } from "../../src/build/rollup/config.ts";
 import { getBundlerConfig } from "../../src/build/vite/bundler.ts";
 import type { NitroPluginContext } from "../../src/build/vite/types.ts";
 import { importAttributes } from "../../src/build/plugins/import-attributes.ts";
+
+const parsed = vi.hoisted(() => [] as string[]);
+vi.mock("../../src/utils/oxc.ts", async (importOriginal) => {
+  const mod = await importOriginal<typeof import("../../src/utils/oxc.ts")>();
+  return {
+    ...mod,
+    importOXC: async (...args: Parameters<typeof mod.importOXC>) => {
+      const oxc = await mod.importOXC(...args);
+      return {
+        ...oxc,
+        parseSync: (filename: string, code: string) => {
+          parsed.push(code);
+          return oxc.parseSync(filename, code);
+        },
+      };
+    },
+  };
+});
 
 type TransformHook = {
   filter: { code: RegExp };
@@ -34,8 +52,8 @@ const viteRollupOutput = async (config?: NitroConfig) => {
 };
 
 describe("import attributes transform", () => {
-  it("filters modules by the syntax of typed imports", async () => {
-    const { filter } = await transformHook();
+  it("rewrites typed imports of any syntax", async () => {
+    const { filter, handler } = await transformHook();
     const typedImports = [
       `import bin from "./a.bin" with { type: "bytes" };`,
       `import txt from "./a.txt" with {type:'text'};`,
@@ -44,24 +62,36 @@ describe("import attributes transform", () => {
       `import txt from "./a.txt" with {\n  type: "text"\n};`,
       `import txt from "./a.txt" with { /* } */ type: "text" };`,
       `import txt from "./a.txt" with /* { */ { type: "text" };`,
+      `import txt from "./a.txt" with // {\n{ type: "text" };`,
+      `import txt from "./a.txt" with { lang: ";", type: "text" };`,
+      `import txt from "./a.txt" with {${" ".repeat(300)}type: "text" };`,
+      `import txt from "./a.txt" assert { type: "text" };`,
       `export { default } from "./a.txt" with { type: "text" };`,
       `export * from "./a.txt" with { type: "bytes" };`,
       `await import("./a.txt", { with: { type: "text" } });`,
-      `await import("./a.txt", { "with": { "type": "bytes" } });`,
+      `await import("./a.txt", { "with" /* : */ : { "type": "bytes" } });`,
+      `await import("./a.txt", { "w\\u0069th": { type: "text" } });`,
     ];
     for (const code of typedImports) {
       expect(filter.code.test(code), code).toBe(true);
+      expect(handler.call({}, code, "/src/index.ts")?.code, code).toMatch(/"(text|bytes):\.\/a\./);
     }
+  });
+
+  it("does not parse modules without an attributes clause", async () => {
+    const { handler } = await transformHook();
     const untypedCode = [
       `const input = { type: "text", placeholder: "Search" };`,
-      `export default { props: { type: { type: String, default: "text" } } };`,
       `h("input", { type: 'text' });`,
       `const button = { withIcon: true, type: "text" };`,
-      `import data from "./a.json" with { type: "json" };`,
+      `const button = { with: true, type: "text" }; // {`,
     ];
+    parsed.length = 0;
     for (const code of untypedCode) {
-      expect(filter.code.test(code), code).toBe(false);
+      expect(handler.call({}, code, "/src/index.ts"), code).toBeUndefined();
     }
+    handler.call({}, `import txt from "./a.txt" with { type: "text" };`, "/src/index.ts");
+    expect(parsed).toHaveLength(1);
   });
 
   it("returns a source map only when source maps are enabled", async () => {

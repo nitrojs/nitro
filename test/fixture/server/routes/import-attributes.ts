@@ -17,6 +17,9 @@ import replacements from "../files/replacements.txt" with { type: "text" };
 // `export ... from ... with { type: "..." }` goes through the same path
 import { reexportedText, reexportedBytes } from "./_import-attributes-reexport.ts";
 
+// Scripts imported as text are not evaluated
+import { commentedScript } from "./_import-attributes-commented.ts";
+
 // Source files imported as text must keep their contents, attribute syntax included
 // @ts-ignore
 import source from "./_import-attributes-reexport.ts" with { type: "text" };
@@ -77,6 +80,10 @@ export default async () => {
     commented: {
       isString: typeof commented === "string",
       text: (commented as unknown as string).trim(),
+    },
+    commentedScript: {
+      isSource: (commentedScript as string).includes("__nitroInertAssetEvaluated"),
+      evaluated: !!(globalThis as any).__nitroInertAssetEvaluated,
     },
   };
 };

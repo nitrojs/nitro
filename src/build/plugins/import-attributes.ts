@@ -16,9 +16,8 @@ import { needsTransformSourcemaps } from "./sourcemap.ts";
 const TYPES = ["bytes", "text"] as const;
 type ImportType = (typeof TYPES)[number];
 
-// A `type` attribute following `with` in the same statement (`type: "text"` alone is common in
-// UI code). No `\b`: word boundaries make Rolldown's (Rust) code filter several times slower.
-const ATTR_RE = /with[^\w$][^;]{0,200}["']?type["']?\s*:\s*["'](?:bytes|text)["']/;
+const ATTR_RE = /["']?type["']?\s*:\s*["'](bytes|text)["']/;
+const CLAUSE_KEYWORD_RE = /with|assert|\\[ux]/g;
 const JS_ID_RE = /\.[cm]?[jt]sx?(\?.*)?$/;
 
 // A module specifier with a `bytes` or `text` type attribute
@@ -56,6 +55,10 @@ export async function importAttributes(
       handler(code, id) {
         if (!JS_ID_RE.test(id) || RAW_RE.test(id) || !ATTR_RE.test(code)) {
           return; // In case the builder does not support filters
+        }
+        // `type: "text"` alone is common in UI code
+        if (!hasAttributesClause(code)) {
+          return;
         }
         const filename = id.split("?")[0]!;
         const { program, comments, errors } = oxc.parseSync(filename, code);
@@ -123,6 +126,55 @@ function findTypedImports(
     }
   });
   return imports;
+}
+
+// Whether a `with` or `assert` keyword (or option key) is followed by `{`, past whitespace and
+// comments. Comment ends are reused across keywords so that the scan stays linear. Escapes
+// (e.g. a `"w\u0069th"` key) are left to the parser.
+function hasAttributesClause(code: string): boolean {
+  let blockEnd = -1;
+  let lineEnd = -1;
+  for (const match of code.matchAll(CLAUSE_KEYWORD_RE)) {
+    if (match[0][0] === "\\") {
+      return true;
+    }
+    let i = match.index + match[0].length;
+    if (code[i] === '"' || code[i] === "'") {
+      i++;
+    }
+    let colon = false;
+    while (i < code.length) {
+      const char = code[i]!;
+      if (char === "{") {
+        return true;
+      }
+      if (char === ":" && !colon) {
+        colon = true;
+        i++;
+      } else if (code.startsWith("/*", i)) {
+        if (blockEnd < i + 2) {
+          blockEnd = code.indexOf("*/", i + 2);
+          if (blockEnd === -1) {
+            return true; // Unterminated: left to the parser
+          }
+        }
+        i = blockEnd + 2;
+      } else if (code.startsWith("//", i)) {
+        if (lineEnd < i + 2) {
+          lineEnd = code.indexOf("\n", i + 2);
+          if (lineEnd === -1) {
+            return false;
+          }
+        }
+        i = lineEnd + 1;
+      } else if (/\s/.test(char)) {
+        i++;
+      } else {
+        break;
+      }
+    }
+  }
+  return false;
 }
 
 // The `with { ... }` clause has no node of its own: its closing brace is the first
