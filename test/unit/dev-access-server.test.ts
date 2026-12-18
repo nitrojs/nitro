@@ -174,9 +174,25 @@ describe("dev server access", () => {
     expect(page.headers["content-security-policy"]).toMatch("form-action 'self'");
     expect(page.body).toMatch('<form method="post" action="/_nitro/access">');
     expect(page.body).toMatch('name="return" value="/somewhere"');
+    // Browsers send `Origin: null` with form posts of a `no-referrer` page
+    expect(page.headers["referrer-policy"]).toBe("same-origin");
+    expect(page.body).not.toMatch('name="ip"');
+    // `?ip` checks the option to approve the address of the client
+    const withIP = await foreign("/somewhere?a=1&ip", {
+      headers: { "sec-fetch-mode": "navigate" },
+    });
+    expect(withIP.body).toMatch('name="return" value="/somewhere?a=1"');
+    expect(withIP.body).toMatch('<input type="hidden" name="ip" value="1">');
     const quoted = await foreign("/a\"><b>?x='", { headers: { "sec-fetch-mode": "navigate" } });
     expect(quoted.body).not.toMatch(/"><b>|x='/);
-    const verify = await postForm(foreign, { action: "request", return: "/somewhere" });
+    const verify = await postForm(foreign, {
+      action: "request",
+      return: "/somewhere",
+      ip: "1",
+    });
+    expect(verify.body).toMatch(
+      /name="ip" value="1" type="checkbox" checked> Also allow any request from 127\.0\.0\.1</
+    );
     expect(verify.body).toMatch('autocomplete="one-time-code"');
     expect(verify.body).toMatch('autocapitalize="characters"');
     expect(verify.body).toMatch('name="return" value="/somewhere"');
@@ -193,11 +209,11 @@ describe("dev server access", () => {
     expect(text.status).toBe(403);
     expect(text.body).toMatch("Forbidden: This development server is protected.");
     expect(text.body).toMatch("your address is 127.0.0.1");
-    expect(text.body).toMatch("command shown in the terminal");
-    expect(text.body).toMatch("open http://dev.example/_nitro/access in a browser");
+    expect(text.body).toMatch("command shown in that terminal");
+    expect(text.body).toMatch("Open http://dev.example/?ip in a browser");
     expect(logs.join("\n")).toMatch("nitro approve --ip 127.0.0.1");
     const badHost = await foreign("/api", { headers: { accept: "*/*", host: "a b<c>" } });
-    expect(badHost.body).toMatch("open /_nitro/access in a browser");
+    expect(badHost.body).toMatch("Open /?ip in a browser");
   });
 
   it("lets approved devices in, without passing their credentials on", async () => {
@@ -340,7 +356,7 @@ describe("dev server access", () => {
     const { secret, code } = await requestCode(foreign);
     const res = await verifyCode(foreign, secret, code, true);
     expect(res.status).toBe(200);
-    expect(res.body).toMatch("Other apps of this device are not");
+    expect(res.body).toMatch("Other requests from this address are not");
     expect(res.body).toMatch('<a class="button" href="/">Continue</a>');
     expect(res.headers["set-cookie"]![0]).toMatch(/^dev_session_/);
     expect((await foreign("/api")).status).toBe(403);

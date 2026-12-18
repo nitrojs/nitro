@@ -5,6 +5,9 @@ import { normalizeIP, refuseIPGrant } from "./_ip.ts";
 import { boxed, describeClient, printable, ringTerminal } from "./_notify.ts";
 import { accessPage, forbiddenResponse, securityHeaders } from "./_page.ts";
 
+/** Query parameter of a page that checks the option to approve the address of the client. */
+export const IP_PARAM = "ip";
+
 const MAX_FORM_LENGTH = 4096;
 const FORM_TIMEOUT = 5000;
 
@@ -24,11 +27,17 @@ export async function handleAccessRoute(
   }
   const accessURL = access.accessURL;
   if (ctx.method === "GET" || ctx.method === "HEAD") {
-    const back = new URL(ctx.url, "http://localhost").searchParams.get("return");
+    const query = new URL(ctx.url, "http://localhost").searchParams;
+    const back = query.get("return");
     if (info.allowed) {
       return redirect(isSitePath(back) ? back : baseURL);
     }
-    return accessPage({ accessURL, status: 200, returnTo: isSitePath(back) ? back : undefined });
+    return accessPage({
+      accessURL,
+      status: 200,
+      returnTo: isSitePath(back) ? back : undefined,
+      approveIP: query.has(IP_PARAM),
+    });
   }
   const form = ctx.method === "POST" && !info.crossSite ? await readForm(ctx) : undefined;
   const action = form?.get("action");
@@ -43,6 +52,7 @@ export async function handleAccessRoute(
   const { codes, notices } = access.state;
   const peer = normalizeIP(ctx.peer);
   const ip = printable(peer || "an unknown address", 64);
+  const approveIP = form.get("ip") === "1";
 
   if (action === "request") {
     const label = describeClient(ctx.header("user-agent"));
@@ -68,7 +78,15 @@ export async function handleAccessRoute(
       });
     }
     ringTerminal("Development server: a device requests access");
-    return accessPage({ accessURL, returnTo, status: 200, step: "verify", secret: created.secret });
+    return accessPage({
+      accessURL,
+      returnTo,
+      status: 200,
+      step: "verify",
+      secret: created.secret,
+      ip: peer,
+      approveIP,
+    });
   }
 
   const secret = (form.get("secret") || "").slice(0, 128);
@@ -86,6 +104,8 @@ export async function handleAccessRoute(
           status: 403,
           step: "verify",
           secret,
+          ip: peer,
+          approveIP,
           message: `Wrong code. ${left} ${left === 1 ? "try" : "tries"} left.`,
         })
       : accessPage({ accessURL, returnTo, status: 403, message: "Wrong code. Request a new one." });
@@ -105,7 +125,7 @@ export async function handleAccessRoute(
   const session = await access.state.grants.add("session");
   let ipRefused = false;
   let ipApproved = false;
-  if (form.get("ip") === "1") {
+  if (approveIP) {
     const refused = peer ? await refuseIPGrant(peer) : "it is unknown.";
     if (refused) {
       ipRefused = true;
@@ -135,10 +155,21 @@ export async function handleAccessRoute(
       location,
       headers: { "set-cookie": cookie },
       message:
-        "This browser is approved. Other apps of this device are not: its IP address cannot be approved.",
+        "This browser is approved. Other requests from this address are not: it cannot be approved.",
     });
   }
   return redirect(location, { "set-cookie": cookie });
+}
+
+/** The path a blocked page request returns to once approved, and whether it asks for the IP option. */
+export function pageReturn(url: string): { returnTo?: string; approveIP: boolean } {
+  if (!isSitePath(url)) {
+    return { approveIP: false };
+  }
+  const parsed = new URL(url, "http://localhost");
+  const approveIP = parsed.searchParams.has(IP_PARAM);
+  parsed.searchParams.delete(IP_PARAM);
+  return { returnTo: approveIP ? parsed.pathname + parsed.search : url, approveIP };
 }
 
 /** Whether a value is a path of this site (to send a client back to). */

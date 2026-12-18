@@ -20,7 +20,7 @@ import {
   isPageRequest,
   normalizePath,
 } from "./_rules.ts";
-import { handleAccessRoute, isSitePath } from "./_route.ts";
+import { IP_PARAM, handleAccessRoute, pageReturn } from "./_route.ts";
 
 /**
  * Where a request reaches Nitro:
@@ -214,7 +214,7 @@ export class DevAccess {
         response: accessPage({
           accessURL: this.accessURL,
           status: 403,
-          returnTo: ctx.method === "GET" && isSitePath(ctx.url) ? ctx.url : undefined,
+          ...(ctx.method === "GET" ? pageReturn(ctx.url) : {}),
         }),
       };
     }
@@ -226,8 +226,8 @@ export class DevAccess {
     );
     return this.#refuse(ctx, "blocked", "This development server is protected.", [
       `To get access (your address is ${address}):`,
-      "- Run the command shown in the terminal of the development server, which approves this address or creates a token.",
-      `- Or open ${this.#accessLink(ctx)} in a browser on this device, check "Also allow other apps on this device" and type the access code.`,
+      `- Open ${this.#approveLink(ctx)} in a browser on this device and type the access code shown in the terminal of the development server.`,
+      "- Or run the command shown in that terminal, which approves this address or creates a token.",
     ]);
   }
 
@@ -236,9 +236,10 @@ export class DevAccess {
     return { response: forbiddenResponse({ reason, json, message, hint }) };
   }
 
-  #accessLink(ctx: AccessContext): string {
+  #approveLink(ctx: AccessContext): string {
+    const path = `${this.nitro.options.baseURL || "/"}?${IP_PARAM}`;
     const host = parseHostname(ctx.host) ? ctx.host : undefined;
-    return host ? `${ctx.secure ? "https" : "http"}://${host}${this.accessURL}` : this.accessURL;
+    return host ? `${ctx.secure ? "https" : "http"}://${host}${path}` : path;
   }
 }
 

@@ -48,6 +48,10 @@ export interface AccessPageOptions {
   message?: string;
   /** Path to open once approved. */
   returnTo?: string;
+  /** Address of the client, when it can ask to have it approved too. */
+  ip?: string;
+  /** The option to approve the address is checked. */
+  approveIP?: boolean;
   location?: string;
   headers?: Record<string, string>;
 }
@@ -62,9 +66,10 @@ export function accessPage(opts: AccessPageOptions) {
   const back = opts.returnTo
     ? `<input type="hidden" name="return" value="${escapeHTML(opts.returnTo)}">`
     : "";
+  const approveIP = opts.approveIP ? '<input type="hidden" name="ip" value="1">' : "";
   const steps = {
     request: /* html */ `<form method="post" action="${action}">
-<input type="hidden" name="action" value="request">${back}
+<input type="hidden" name="action" value="request">${back}${approveIP}
 <button type="submit">Request access</button>
 </form>`,
     verify: /* html */ `<form method="post" action="${action}" autocomplete="off">
@@ -72,7 +77,7 @@ export function accessPage(opts: AccessPageOptions) {
 <input type="hidden" name="secret" value="${escapeHTML(opts.secret || "")}">${back}
 <p id="hint">Type the access code shown in the terminal of the development server.</p>
 <input id="code" name="code" type="text" autocomplete="one-time-code" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="go" maxlength="4" placeholder="XXXX" aria-label="Access code" aria-describedby="hint" required autofocus>
-<label><input id="ip" name="ip" value="1" type="checkbox"> Also allow other apps on this device</label>
+<label><input id="ip" name="ip" value="1" type="checkbox"${opts.approveIP ? " checked" : ""}> Also allow any request from ${escapeHTML(opts.ip || "this address")}</label>
 <button type="submit">Continue</button>
 </form>`,
     done: /* html */ `<div class="done"><a class="button" href="${escapeHTML(opts.location || "/")}">Continue</a></div>`,
@@ -135,7 +140,7 @@ export function securityHeaders(reason: string): Record<string, string> {
     "cache-control": "no-store",
     "x-content-type-options": "nosniff",
     "x-frame-options": "DENY",
-    "referrer-policy": "no-referrer",
+    "referrer-policy": "same-origin",
     [ACCESS_HEADER]: reason,
   };
 }
