@@ -42,6 +42,8 @@ describe("import attributes transform", () => {
       `import txt from "./a.txt" with { "type": "text" };`,
       `import txt from "./a.txt" with { lang: "sql", type: "text" };`,
       `import txt from "./a.txt" with {\n  type: "text"\n};`,
+      `import txt from "./a.txt" with { /* } */ type: "text" };`,
+      `import txt from "./a.txt" with /* { */ { type: "text" };`,
       `export { default } from "./a.txt" with { type: "text" };`,
       `export * from "./a.txt" with { type: "bytes" };`,
       `await import("./a.txt", { with: { type: "text" } });`,
@@ -54,6 +56,7 @@ describe("import attributes transform", () => {
       `const input = { type: "text", placeholder: "Search" };`,
       `export default { props: { type: { type: String, default: "text" } } };`,
       `h("input", { type: 'text' });`,
+      `const button = { withIcon: true, type: "text" };`,
       `import data from "./a.json" with { type: "json" };`,
     ];
     for (const code of untypedCode) {
