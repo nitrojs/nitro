@@ -18,7 +18,7 @@ type ImportType = (typeof TYPES)[number];
 
 // A `type` attribute following `with` in the same statement (`type: "text"` alone is common in
 // UI code). No `\b`: word boundaries make Rolldown's (Rust) code filter several times slower.
-const ATTR_RE = /with[^\w$][^;]*?["']?type["']?\s*:\s*["'](?:bytes|text)["']/;
+const ATTR_RE = /with[^\w$][^;]{0,200}["']?type["']?\s*:\s*["'](?:bytes|text)["']/;
 const JS_ID_RE = /\.[cm]?[jt]sx?(\?.*)?$/;
 
 // A module specifier with a `bytes` or `text` type attribute
