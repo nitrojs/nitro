@@ -24,9 +24,6 @@ const defaultRuntimeConfig = {
 const nitroConfig: NitroConfig = {
   runtimeConfig: defaultRuntimeConfig,
   baseURL: "https://example.com",
-  experimental: {
-    envExpansion: false,
-  },
 };
 
 describe("normalizeRuntimeConfig", () => {

@@ -20,6 +20,7 @@ export default function kv(nitro: Nitro) {
 import { createStorage } from 'unstorage'
 ${tracingEnabled ? `import { withTracing } from 'unstorage/tracing'` : ""}
 import { assets } from '#nitro/virtual/server-assets'
+import { expandEnv } from '#nitro/runtime/env-expansion'
 
 ${driverImports.map((i) => genImport(i, genSafeVariableName(i))).join("\n")}
 
@@ -29,7 +30,7 @@ export function initKV() {
   ${mounts
     .map(
       (m) =>
-        `storage.mount('${m.path}', ${genSafeVariableName(m.driver)}(${genDriverOptions(nitro, m)}))`
+        `storage.mount('${m.path}', ${genSafeVariableName(m.driver)}(expandEnv(${genDriverOptions(nitro, m)}, ${JSON.stringify(`kv mount "${m.path}"`)})))`
     )
     .join("\n")}
   return ${tracingEnabled ? "withTracing(storage)" : "storage"}
