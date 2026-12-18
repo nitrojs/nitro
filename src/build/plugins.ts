@@ -4,6 +4,7 @@ import type { BaseBuildConfig } from "./config.ts";
 import type { ExternalsTraceOptions } from "nf3";
 
 import { virtualTemplates } from "./virtual/_all.ts";
+import { unwasm } from "unwasm/plugin";
 import { routeMeta } from "./plugins/route-meta.ts";
 import { serverMain } from "./plugins/server-main.ts";
 import { virtual, virtualDeps } from "./plugins/virtual.ts";
@@ -16,7 +17,6 @@ import { unenv } from "./plugins/unenv.ts";
 import { runtimeDeps } from "./plugins/runtime-deps.ts";
 import { tsconfigPaths } from "./plugins/tsconfig-paths.ts";
 import { requireExternal } from "./plugins/require-external.ts";
-import { wasm } from "./plugins/wasm.ts";
 
 export async function baseBuildPlugins(nitro: Nitro, base: BaseBuildConfig) {
   const plugins: Plugin[] = [];
@@ -40,7 +40,7 @@ export async function baseBuildPlugins(nitro: Nitro, base: BaseBuildConfig) {
 
   // WASM loader
   if (nitro.options.wasm !== false) {
-    plugins.push(wasm(nitro.options.wasm || {}));
+    plugins.push(unwasm(nitro.options.wasm || {}));
   }
 
   // Inject globalThis.__server_main__
