@@ -60,7 +60,7 @@ export async function unbundledPlugins(
     windowsPathPlugin(base.extensions),
     await transformPlugin(nitro, sourceDirs),
     replacePlugin(base.replacements, sourceDirs),
-    withoutSourceMap(fromRollup(await importAttributes(nitro))),
+    withoutSourceMap(fromRollup(await importAttributes(nitro, base))),
     rawVirtualPlugin(nitro),
     fromRollup(raw()),
   ];

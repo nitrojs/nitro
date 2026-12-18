@@ -8,7 +8,7 @@ import { unwasm } from "unwasm/plugin";
 import { routeMeta } from "./plugins/route-meta.ts";
 import { serverMain } from "./plugins/server-main.ts";
 import { virtual, virtualDeps } from "./plugins/virtual.ts";
-import { needsTransformSourcemaps, sourcemap } from "./plugins/sourcemap.ts";
+import { sourcemap } from "./plugins/sourcemap.ts";
 import { raw } from "./plugins/raw.ts";
 import { replace } from "./plugins/replace.ts";
 import { importAttributes } from "./plugins/import-attributes.ts";
@@ -47,7 +47,7 @@ export async function baseBuildPlugins(nitro: Nitro, base: BaseBuildConfig) {
   plugins.push(serverMain(nitro));
 
   // Raw Imports
-  plugins.push(await importAttributes(nitro), raw());
+  plugins.push(await importAttributes(nitro, base), raw());
 
   // Route meta
   if (nitro.options.experimental.openAPI) {
@@ -55,7 +55,7 @@ export async function baseBuildPlugins(nitro: Nitro, base: BaseBuildConfig) {
   }
 
   // Replace
-  plugins.push(replace(base.replacements, { sourcemap: needsTransformSourcemaps(nitro) }));
+  plugins.push(replace(base.replacements, base));
 
   // Externals (require Node.js compatible resolution)
   if (nitro.options.node && nitro.options.noExternals !== true) {

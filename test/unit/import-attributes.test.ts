@@ -2,11 +2,12 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import type { NitroConfig } from "nitro/types";
+import type { Nitro, NitroConfig } from "nitro/types";
 import { createNitro } from "../../src/nitro.ts";
 import { getRollupConfig } from "../../src/build/rollup/config.ts";
 import { getBundlerConfig } from "../../src/build/vite/bundler.ts";
 import type { NitroPluginContext } from "../../src/build/vite/types.ts";
+import { baseBuildConfig } from "../../src/build/config.ts";
 import { importAttributes } from "../../src/build/plugins/import-attributes.ts";
 
 const parsed = vi.hoisted(() => [] as string[]);
@@ -32,15 +33,18 @@ type TransformHook = {
   handler: (this: unknown, code: string, id: string) => { code: string; map?: string } | undefined;
 };
 
-const transformHook = async (config?: NitroConfig) =>
-  (await importAttributes(await nitroFor(config))).transform as unknown as TransformHook;
-
 const nitroFor = (config?: NitroConfig) =>
   createNitro({
     rootDir: mkdtempSync(join(tmpdir(), "nitro-import-attributes-")),
     compatibilityDate: "latest",
     ...config,
   });
+
+const transformHookOf = async (nitro: Nitro) =>
+  (await importAttributes(nitro, await baseBuildConfig(nitro)))
+    .transform as unknown as TransformHook;
+
+const transformHook = async (config?: NitroConfig) => transformHookOf(await nitroFor(config));
 
 const viteRollupOutput = async (config?: NitroConfig) => {
   const nitro = await nitroFor(config);
@@ -117,7 +121,7 @@ describe("import attributes transform", () => {
 
   it("returns a source map when a `build:config` hook enables source maps", async () => {
     const nitro = await nitroFor();
-    const { handler } = (await importAttributes(nitro)).transform as unknown as TransformHook;
+    const { handler } = await transformHookOf(nitro);
     await nitro.hooks.callHook("build:config", nitro, {
       builder: "rolldown",
       rolldown: { output: { sourcemap: true } },

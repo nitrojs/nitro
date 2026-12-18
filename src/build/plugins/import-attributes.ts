@@ -2,11 +2,11 @@ import type { Nitro } from "nitro/types";
 import type { Plugin } from "rollup";
 import type { Plugin as VitePlugin } from "vite";
 import type * as ESTree from "oxbox";
+import type { BaseBuildConfig } from "../config.ts";
 import MagicString from "magic-string";
 import { viteDepPaths } from "../vite/_import.ts";
 import { importOXC, walkAST } from "../../utils/oxc.ts";
 import { RESOLVED_RE as RAW_RE } from "./raw.ts";
-import { needsTransformSourcemaps } from "./sourcemap.ts";
 
 // Bundlers parse the syntax but do not implement the semantics, so imports with a
 // `bytes` or `text` type attribute are rewritten to the internal prefixes of the raw plugin.
@@ -33,10 +33,10 @@ type TypedImport = {
 type Comment = { start: number; end: number };
 
 export async function importAttributes(
-  nitro: Nitro
+  nitro: Nitro,
+  base: Pick<BaseBuildConfig, "transformSourcemaps">
 ): Promise<Plugin & Pick<VitePlugin, "perEnvironmentStartEndDuringDev">> {
   let oxc = await importOXC({ dir: nitro.options.rootDir, paths: viteDepPaths(nitro) });
-  const needsSourcemap = needsTransformSourcemaps(nitro);
 
   return {
     name: "nitro:import-attributes",
@@ -83,7 +83,7 @@ export async function importAttributes(
 
         return {
           code: s.toString(),
-          map: needsSourcemap()
+          map: base.transformSourcemaps
             ? s.generateMap({ hires: true, source: filename }).toString()
             : undefined,
         };

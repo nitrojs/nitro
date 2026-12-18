@@ -57,7 +57,7 @@ export async function baseBuildConfig(nitro: Nitro) {
     "MODULE_LEVEL_DIRECTIVE",
   ]);
 
-  return {
+  const base = {
     extensions,
     isNodeless,
     replacements,
@@ -65,7 +65,21 @@ export async function baseBuildConfig(nitro: Nitro) {
     aliases,
     noExternal,
     ignoreWarningCodes,
+    /**
+     * Whether transform hooks need to return source maps (always in development).
+     *
+     * Read it from the transform hook: it is updated once the bundler config is final.
+     */
+    transformSourcemaps: nitro.options.dev || !!nitro.options.sourcemap,
   };
+
+  nitro.hooks.hookOnce("build:config", (_nitro, { rollup, rolldown, rspack }) => {
+    base.transformSourcemaps ||=
+      !!rspack?.devtool ||
+      [rollup?.output, rolldown?.output].flat().some((output) => !!output?.sourcemap);
+  });
+
+  return base;
 }
 
 function getNoExternals(nitro: Nitro): RegExp[] {

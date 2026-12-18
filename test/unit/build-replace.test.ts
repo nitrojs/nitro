@@ -45,7 +45,7 @@ describe("replace plugin", () => {
   });
 
   it("generates source maps unless disabled", async () => {
-    const transform = async (opts?: { sourcemap?: () => boolean }) => {
+    const transform = async (opts?: { transformSourcemaps?: boolean }) => {
       const { handler } = replace({ "import.meta.dev": "false" }, opts).transform as TransformHook;
       return (await handler.call(ctx, "if (import.meta.dev) {}", "/src/index.ts")) as Exclude<
         TransformResult,
@@ -53,8 +53,8 @@ describe("replace plugin", () => {
       >;
     };
     expect((await transform())?.map).toBeDefined();
-    expect((await transform({ sourcemap: () => true }))?.map).toBeDefined();
-    const withoutMap = await transform({ sourcemap: () => false });
+    expect((await transform({ transformSourcemaps: true }))?.map).toBeDefined();
+    const withoutMap = await transform({ transformSourcemaps: false });
     expect(withoutMap?.code).toBe("if (false) {}");
     expect(withoutMap?.map).toBeUndefined();
   });

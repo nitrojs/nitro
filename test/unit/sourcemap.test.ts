@@ -4,7 +4,8 @@ import { join } from "pathe";
 import { describe, expect, it } from "vitest";
 import type { NitroConfig } from "nitro/types";
 import { createNitro } from "../../src/nitro.ts";
-import { needsTransformSourcemaps, sourcemap } from "../../src/build/plugins/sourcemap.ts";
+import { baseBuildConfig } from "../../src/build/config.ts";
+import { sourcemap } from "../../src/build/plugins/sourcemap.ts";
 import { getRolldownConfig } from "../../src/build/rolldown/config.ts";
 import { getBundlerConfig } from "../../src/build/vite/bundler.ts";
 import type { NitroPluginContext } from "../../src/build/vite/types.ts";
@@ -224,21 +225,35 @@ describe("sourcemapExcludeSources", () => {
   });
 });
 
-describe("needsTransformSourcemaps", () => {
-  const needsMaps = async (config: NitroConfig) =>
-    needsTransformSourcemaps(
-      await createNitro({
-        rootDir: mkdtempSync(join(tmpdir(), "nitro-sourcemap-")),
-        compatibilityDate: "latest",
-        ...config,
-      })
-    )();
+describe("transformSourcemaps", () => {
+  const transformSourcemaps = async (config: NitroConfig) => {
+    const nitro = await createNitro({
+      rootDir: mkdtempSync(join(tmpdir(), "nitro-sourcemap-")),
+      compatibilityDate: "latest",
+      ...config,
+    });
+    const base = await baseBuildConfig(nitro);
+    const rolldown = await getRolldownConfig(nitro);
+    await nitro.hooks.callHook("build:config", nitro, { builder: "rolldown", rolldown });
+    return base.transformSourcemaps;
+  };
 
   it("is only disabled for production builds without source maps", async () => {
-    expect(await needsMaps({ sourcemap: false })).toBe(false);
-    expect(await needsMaps({ dev: true })).toBe(true);
-    expect(await needsMaps({ sourcemap: true })).toBe(true);
-    expect(await needsMaps({ rollupConfig: { output: { sourcemap: true } } })).toBe(true);
-    expect(await needsMaps({ rolldownConfig: { output: { sourcemap: "hidden" } } })).toBe(true);
+    expect(await transformSourcemaps({ sourcemap: false })).toBe(false);
+    expect(await transformSourcemaps({ dev: true })).toBe(true);
+    expect(await transformSourcemaps({ sourcemap: true })).toBe(true);
+    expect(await transformSourcemaps({ rollupConfig: { output: { sourcemap: true } } })).toBe(true);
+    expect(await transformSourcemaps({ rolldownConfig: { output: { sourcemap: "hidden" } } })).toBe(
+      true
+    );
+  });
+
+  it("respects source maps enabled by a `build:config` hook", async () => {
+    const hooks: NitroConfig["hooks"] = {
+      "build:config": (_nitro, { rolldown }) => {
+        rolldown!.output = { ...rolldown!.output, sourcemap: true };
+      },
+    };
+    expect(await transformSourcemaps({ hooks })).toBe(true);
   });
 });

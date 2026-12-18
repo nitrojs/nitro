@@ -1,5 +1,5 @@
 import type { ExistingRawSourceMap, Plugin } from "rollup";
-import type { Nitro, NitroBuildConfig } from "nitro/types";
+import type { Nitro } from "nitro/types";
 
 // Ids of virtual modules already namespaced by their own plugins
 const VIRTUAL_PREFIX_RE = /(?:^|\/)(virtual:.+)$/;
@@ -14,31 +14,6 @@ export function excludeSourcemapSources(nitro: Nitro): boolean {
     !nitro.options.dev &&
     nitro.options.experimental.sourcemapMinify !== false
   );
-}
-
-/**
- * Whether transform hooks need to return source maps (always in development).
- *
- * Plugins are created before the `build:config` hook, which can still enable source maps: call the
- * returned function from the transform hook.
- */
-export function needsTransformSourcemaps(nitro: Nitro): () => boolean {
-  let config: NitroBuildConfig | undefined;
-  nitro.hooks.hookOnce("build:config", (_nitro, buildConfig) => {
-    config = buildConfig;
-  });
-  return () =>
-    nitro.options.dev ||
-    !!nitro.options.sourcemap ||
-    !!config?.rspack?.devtool ||
-    [
-      nitro.options.rolldownConfig?.output,
-      nitro.options.rollupConfig?.output,
-      config?.rolldown?.output,
-      config?.rollup?.output,
-    ]
-      .flat()
-      .some((output) => !!output?.sourcemap);
 }
 
 export function sourcemap(opts: { virtualIds: Iterable<string>; minify: boolean }): Plugin {
