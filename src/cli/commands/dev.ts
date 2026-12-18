@@ -8,6 +8,7 @@ import { commonArgs } from "../common.ts";
 import { createDevServer } from "../../dev/server.ts";
 import { DevAccess } from "../../dev/access/guard.ts";
 import {
+  devListenOptions,
   formatDevServerURLs,
   getDevServerURLs,
   normalizeHostArgs,
@@ -109,8 +110,8 @@ export async function runDev(opts: {
       opts.host || nitro.options.devServer.hostname || process.env.NITRO_HOST || process.env.HOST
     );
     const listener = server.listen({
+      ...devListenOptions(hostname),
       port: opts.port || nitro.options.devServer.port,
-      hostname,
       silent: true,
     });
     listener.ready().then(

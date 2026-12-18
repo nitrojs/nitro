@@ -1,5 +1,6 @@
 import type { NetworkInterfaceInfo } from "node:os";
 import { colors } from "consola/utils";
+import type { ServerOptions } from "srvx";
 import { isLocalHost } from "../dev/access/_trust.ts";
 
 export interface DevServerURLs {
@@ -26,6 +27,20 @@ export function normalizeHostArgs(rawArgs: string[]): string[] {
  */
 export function resolveDevHostname(host: string | undefined): string | undefined {
   return host === "true" ? undefined : host || "localhost";
+}
+
+/**
+ * Server options to listen on `hostname`. For all addresses (`undefined`), each runtime gets no
+ * hostname, so that srvx does not fall back to the `HOST` env var (`""` fails on Deno, `"::"` on
+ * systems without IPv6).
+ */
+export function devListenOptions(
+  hostname: string | undefined
+): Pick<ServerOptions, "hostname" | "node" | "bun" | "deno"> {
+  if (hostname) {
+    return { hostname };
+  }
+  return { node: { host: undefined }, bun: { hostname: undefined }, deno: { hostname: undefined } };
 }
 
 /** URLs to reach a server listening on `hostname` (`undefined` for all addresses). */

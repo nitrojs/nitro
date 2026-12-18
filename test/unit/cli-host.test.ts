@@ -1,8 +1,10 @@
 import type { NetworkInterfaceInfo } from "node:os";
 import { parseArgs } from "citty";
 import { stripAnsi } from "consola/utils";
-import { describe, expect, it } from "vitest";
+import { serve } from "srvx";
+import { afterEach, describe, expect, it } from "vitest";
 import {
+  devListenOptions,
   formatDevServerURLs,
   getDevServerURLs,
   normalizeHostArgs,
@@ -60,6 +62,40 @@ describe("resolveDevHostname", () => {
     ["192.168.1.5", "192.168.1.5"],
   ])("%j -> %j", (host, hostname) => {
     expect(resolveDevHostname(host)).toBe(hostname);
+  });
+});
+
+describe("devListenOptions", () => {
+  const env = process.env.HOST;
+  afterEach(() => {
+    if (env === undefined) {
+      delete process.env.HOST;
+    } else {
+      process.env.HOST = env;
+    }
+  });
+
+  const listen = async (hostname: string | undefined) => {
+    const server = serve({
+      ...devListenOptions(hostname),
+      port: 0,
+      silent: true,
+      fetch: () => new Response("ok"),
+    });
+    await server.ready();
+    const host = new URL(server.url!).hostname;
+    await server.close(true);
+    return host;
+  };
+
+  it("listens on all addresses whatever `HOST` is", async () => {
+    process.env.HOST = "127.0.0.1";
+    expect(["[::]", "0.0.0.0"]).toContain(await listen(resolveDevHostname("true")));
+  });
+
+  it("listens on the given hostname", async () => {
+    process.env.HOST = "0.0.0.0";
+    expect(await listen(resolveDevHostname("127.0.0.1"))).toBe("127.0.0.1");
   });
 });
 
