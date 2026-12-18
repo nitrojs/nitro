@@ -46,7 +46,7 @@ export interface CreateDevServerOptions {
   /**
    * How requests reach `fetch()` and `upgrade()` (requests to `listen()` servers are always
    * `listener` ones). With `embedded` (default), access protection is opt-in
-   * (`devServer.protection`) and only internal routes are local-only.
+   * (`devServer.accessControl`) and only internal routes are local-only.
    *
    * @internal
    */
@@ -281,7 +281,7 @@ class DevServer extends NitroDevApp implements NitroDevServer, RunnerRPCHooks {
     };
   }
 
-  /** Listen for requests. Only trusted clients reach the app (see `devServer.protection`). */
+  /** Listen for requests. Only trusted clients reach the app (see `devServer.accessControl`). */
   listen(opts?: Partial<Omit<ServerOptions, "fetch">>): Server {
     const server = serve({
       ...opts,

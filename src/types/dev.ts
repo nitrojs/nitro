@@ -1,9 +1,9 @@
 /**
  * Who can reach the dev server besides the local machine.
  *
- * @see https://nitro.build/config/dev#devserverprotection
+ * @see https://nitro.build/config/dev#devserveraccesscontrol
  */
-export interface DevServerProtectionOptions {
+export interface DevServerAccessControlOptions {
   /**
    * Host names that count as the local machine, besides `localhost`, `*.localhost` and loopback
    * addresses (for example a custom hosts-file domain). A leading dot also matches subdomains

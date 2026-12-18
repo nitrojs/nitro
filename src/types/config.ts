@@ -24,7 +24,7 @@ import type {
   NitroErrorHandler,
   NitroEventHandler,
 } from "./handler.ts";
-import type { DevServerProtectionOptions } from "./dev.ts";
+import type { DevServerAccessControlOptions } from "./dev.ts";
 import type { NitroHooks } from "./hooks.ts";
 import type { NitroModuleInput } from "./module.ts";
 import type { Nitro, NitroFrameworkInfo } from "./nitro.ts";
@@ -651,12 +651,12 @@ export interface NitroOptions extends PresetOptions {
      *
      * `false` lets any client reach the app. The internal `/_nitro/**` and `/_vfs/**` routes stay
      * local-only either way, and cross-site browser requests are still refused (except page
-     * navigations and `trustedOrigins`). `NITRO_DEV_PROTECTION=false` has the same effect.
+     * navigations and `trustedOrigins`). `NITRO_DEV_ACCESS_CONTROL=false` has the same effect.
      *
      * @default true (`nitro dev`, Vite and Rsbuild dev servers), unset when embedded
-     * @see https://nitro.build/config/dev#devserverprotection
+     * @see https://nitro.build/config/dev#devserveraccesscontrol
      */
-    protection?: boolean | DevServerProtectionOptions;
+    accessControl?: boolean | DevServerAccessControlOptions;
   };
 
   /**

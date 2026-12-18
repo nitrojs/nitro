@@ -1,4 +1,4 @@
-import type { Nitro, DevServerProtectionOptions } from "nitro/types";
+import type { Nitro, DevServerAccessControlOptions } from "nitro/types";
 import type { AccessContext } from "./_request.ts";
 import type { Grant } from "./_grants.ts";
 import { provider } from "std-env";
@@ -36,7 +36,7 @@ export interface AccessDecision {
   grant?: Grant;
 }
 
-export interface ResolvedProtection extends DevServerProtectionOptions {
+export interface ResolvedAccessControl extends DevServerAccessControlOptions {
   enabled: boolean;
   trustLocal: boolean;
 }
@@ -76,10 +76,10 @@ export class DevAccess {
     return joinURL(this.nitro.options.baseURL || "/", ACCESS_ROUTE);
   }
 
-  /** Protection options for requests arriving in `mode`. */
-  resolve(mode: DevAccessMode): ResolvedProtection {
-    const option = this.nitro.options.devServer?.protection;
-    const env = process.env.NITRO_DEV_PROTECTION;
+  /** Access control options for requests arriving in `mode`. */
+  resolve(mode: DevAccessMode): ResolvedAccessControl {
+    const option = this.nitro.options.devServer?.accessControl;
+    const env = process.env.NITRO_DEV_ACCESS_CONTROL;
     const disabled =
       option === false || env === "false" || env === "0" || provider === "stackblitz";
     const forced = env === "true" || env === "1";
@@ -154,7 +154,7 @@ export class DevAccess {
       try {
         result = await opts.authorize(ctx.request(), { ip });
       } catch (error) {
-        this.nitro.logger.error("`devServer.protection.authorize` failed:", error);
+        this.nitro.logger.error("`devServer.accessControl.authorize` failed:", error);
         result = false;
       }
       if (result === true) {
@@ -178,7 +178,7 @@ export class DevAccess {
   /** The approval a non-local request is allowed with, if any. */
   async #approval(
     ctx: AccessContext,
-    opts: ResolvedProtection,
+    opts: ResolvedAccessControl,
     credentials: { sessions: string[]; token?: string }
   ): Promise<Grant | true | undefined> {
     const { grants } = this.state;

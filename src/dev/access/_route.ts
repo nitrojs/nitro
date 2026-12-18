@@ -1,5 +1,5 @@
 import type { AccessContext } from "./_request.ts";
-import type { DevAccess, ResolvedProtection } from "./guard.ts";
+import type { DevAccess, ResolvedAccessControl } from "./guard.ts";
 import { CODE_TTL, formatCode } from "./_codes.ts";
 import { GRANT_TTL } from "./_grants.ts";
 import { normalizeIP, refuseIPGrant } from "./_ip.ts";
@@ -22,7 +22,7 @@ import { forbiddenResponse } from "./_page.ts";
 export async function handleAccessRoute(
   access: DevAccess,
   ctx: AccessContext,
-  info: { opts: ResolvedProtection; allowed: boolean; crossSite: boolean }
+  info: { opts: ResolvedAccessControl; allowed: boolean; crossSite: boolean }
 ): Promise<Response> {
   const baseURL = access.nitro.options.baseURL || "/";
   if (!info.opts.enabled) {

@@ -388,16 +388,16 @@ describe("dev server access options", () => {
     throw new Error("x");
   };
   it.each<[string, NitroConfig["devServer"], number, number?]>([
-    ["protection: false", { protection: false }, 200],
-    ["authorize: true", { protection: { authorize: () => true } }, 200],
-    ["authorize: false", { protection: { authorize: () => false } }, 403],
+    ["accessControl: false", { accessControl: false }, 200],
+    ["authorize: true", { accessControl: { authorize: () => true } }, 200],
+    ["authorize: false", { accessControl: { authorize: () => false } }, 403],
     [
       "authorize: Response",
-      { protection: { authorize: () => new Response("", { status: 401 }) } },
+      { accessControl: { authorize: () => new Response("", { status: 401 }) } },
       401,
     ],
-    ["authorize throws", { protection: { authorize: throws } }, 403],
-    ["trustedHosts", { protection: { trustedHosts: ["dev.example"] } }, 200, 200],
+    ["authorize throws", { accessControl: { authorize: throws } }, 403],
+    ["trustedHosts", { accessControl: { trustedHosts: ["dev.example"] } }, 200, 200],
   ])("%s", async (_, devServerOptions, status, vfsStatus = 403) => {
     await withServer(devServerOptions, async (port) => {
       const headers = { host: "dev.example" };
@@ -407,7 +407,7 @@ describe("dev server access options", () => {
   });
 
   it.runIf(lanIP)("trustedIPs", async () => {
-    await withServer({ protection: { trustedIPs: [`${lanIP}/32`] } }, async (port) => {
+    await withServer({ accessControl: { trustedIPs: [`${lanIP}/32`] } }, async (port) => {
       expect((await send(lanIP!, port, "/api")).status).toBe(200);
       // For requests to the IP address, not to a name (which any site can point there)
       expect((await send(lanIP!, port, "/api", { headers: { host: "dev.example" } })).status).toBe(
@@ -445,7 +445,7 @@ describe("dev server access options", () => {
 
   it("protects embedded requests when the framework opts in", async () => {
     const rootDir = mkdtempSync(join(tmpdir(), "nitro-dev-access-opts-"));
-    const nitro = createNitro(rootDir, { devServer: { protection: true } });
+    const nitro = createNitro(rootDir, { devServer: { accessControl: true } });
     const devServer = createDevServer(nitro);
     await nitro.hooks.callHook("dev:reload");
     try {
