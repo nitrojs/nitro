@@ -130,11 +130,12 @@ function findTypedImports(
 }
 
 // Whether a `with` or `assert` keyword (or option key) is followed by `{`, past whitespace and
-// comments. Comment ends are reused across keywords so that the scan stays linear. Escapes
-// (e.g. a `"w\u0069th"` key) are left to the parser.
+// comments. Comment and whitespace ends are reused across keywords so that the scan stays
+// linear. Escapes (e.g. a `"w\u0069th"` key) are left to the parser.
 function hasAttributesClause(code: string): boolean {
   let blockEnd = -1;
   let lineEnd = -1;
+  const spaceEnds = new Map<number, number>();
   for (const match of code.matchAll(CLAUSE_KEYWORD_RE)) {
     if (match[0][0] === "\\") {
       return true;
@@ -167,7 +168,15 @@ function hasAttributesClause(code: string): boolean {
         }
         i = lineEnd + 1;
       } else if (/\s/.test(char)) {
-        i++;
+        let end = spaceEnds.get(i);
+        if (end === undefined) {
+          end = i + 1;
+          while (end < code.length && /\s/.test(code[end]!)) {
+            end++;
+          }
+          spaceEnds.set(i, end);
+        }
+        i = end;
       } else {
         break;
       }
