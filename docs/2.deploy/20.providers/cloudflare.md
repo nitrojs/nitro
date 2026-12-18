@@ -177,7 +177,7 @@ No manual Wrangler configuration is needed. Nitro handles it for you.
 
 [WebSocket](/docs/websocket) connections are handled by the Worker by default. Each connection is isolated, so [pub/sub](/docs/websocket#pubsub) is not supported.
 
-The Worker entry also exports a `$DurableObject` class. When its binding is declared, WebSocket upgrades are forwarded to a single instance of it, so peers share pub/sub topics and connections can [hibernate](https://developers.cloudflare.com/durable-objects/best-practices/websockets/#websocket-hibernation-api) (via [CrossWS](https://crossws.h3.dev/adapters/cloudflare#durable-objects)). Declare its binding and export in your Wrangler configuration:
+The Worker entry also exports a `$DurableObject` class. When its binding is declared, WebSocket upgrades are forwarded to a single instance of it, so peers share pub/sub topics and connections can [hibernate](https://developers.cloudflare.com/durable-objects/best-practices/websockets/#durable-objects-hibernation-websocket-api) (via [CrossWS](https://crossws.h3.dev/adapters/cloudflare#durable-objects)). Declare its binding and export in your Wrangler configuration:
 
 ```json [wrangler.json]
 {
@@ -278,6 +278,178 @@ Then you can deploy the application with:
 
 :pm-x{command="wrangler pages deploy"}
 
+## Cloudflare `cf` CLI
+
+**Preset:** `cloudflare`
+
+:read-more{title="cf projects" to="https://developers.cloudflare.com/cf/projects/"}
+
+::warning
+The `cloudflare` preset is experimental. `cf` does not detect Nitro yet, so build your app with Nitro and deploy it with `cf deploy --prebuilt`. Running `cf build`, `cf dev` or `cf deploy` without `--prebuilt` is not supported with Nitro yet.
+::
+
+The `cloudflare` preset builds your app for the [`cf` CLI](https://developers.cloudflare.com/cf/), which replaces Wrangler. Nitro writes the Worker bundle, static assets and Worker config to `.cloudflare/output/v1`, the directory `cf` deploys from. It works with both `nitro build` and `vite build`.
+
+Install `cf` as a dev dependency, which provides the `cf/config` import of `cloudflare.config.ts`:
+
+:pm-install{name="-D cf"}
+
+Loading `cloudflare.config.ts` requires Node.js 22.18 or later. Bun is not supported.
+
+Nitro uses the `cloudflare` preset automatically when your project has a `cloudflare.config.ts` file and no preset is set. You can also set it explicitly:
+
+```ts [nitro.config.ts]
+import { defineConfig } from "nitro";
+
+export default defineConfig({
+    preset: "cloudflare"
+})
+```
+
+### Worker configuration
+
+Configure the Worker in a `cloudflare.config.ts` file at the root of your project. Nitro evaluates it at build time with the build mode and writes the result to the Build Output.
+
+```ts [cloudflare.config.ts]
+import { defineConfig } from "cf/config";
+
+export default defineConfig(({ mode }) => ({
+  worker: {
+    name: mode === "staging" ? "my-app-staging" : "my-app",
+    compatibilityDate: "2026-10-01",
+    env: {
+      KV: { type: "kv", id: "<KV_NAMESPACE_ID>" },
+    },
+  },
+}));
+```
+
+Nitro adds the following to the Worker config:
+
+- An `ASSETS` binding to serve public assets, unless an assets binding is already declared.
+- A cron trigger for each of the [scheduled tasks](/docs/tasks#scheduled-tasks).
+- The `$DurableObject` class for [WebSockets](#websockets), when they are enabled.
+
+Without a `cloudflare.config.ts` file, Nitro generates a Worker name and uses the Cloudflare [compatibility date](/config#compatibilitydate).
+
+Nitro does not add the `nodejs_compat` compatibility flag, which is on by default from the `2026-08-04` compatibility date. With an earlier date, add it to `compatibilityFlags`.
+
+::note
+The `cloudflare` preset ignores Wrangler config files and the `cloudflare.wrangler` option. Configure the Worker in `cloudflare.config.ts` instead.
+::
+
+### WebSockets
+
+With [WebSockets](/docs/websocket) enabled, Nitro declares the `$DurableObject` class of the Worker entry in the Worker config, both its namespace (in `exports`) and its binding (in `env`). WebSocket upgrades go to a single instance of it, so peers share [pub/sub](/docs/websocket#pubsub) topics and connections can [hibernate](https://developers.cloudflare.com/durable-objects/best-practices/websockets/#durable-objects-hibernation-websocket-api). See [WebSockets with Durable Objects](#websockets-with-durable-objects).
+
+A `$DurableObject` declared in `cloudflare.config.ts` replaces the one Nitro adds. Once deployed, its namespace stays after you disable WebSockets. To delete it, declare it as deleted:
+
+```ts [cloudflare.config.ts]
+export default defineConfig({
+  worker: {
+    // ...
+    exports: {
+      $DurableObject: { type: "durable-object", state: "deleted" },
+    },
+  },
+});
+```
+
+### Durable Objects
+
+Export your Durable Object classes from [`server.ts`](#durable-objects). In `cloudflare.config.ts`, declare each class in `exports`, which creates its namespace, and bind it in `env` to use it from your routes. The binding's `worker` is the name of your Worker:
+
+```ts [cloudflare.config.ts]
+import { defineConfig } from "cf/config";
+
+export default defineConfig({
+  worker: {
+    name: "my-app",
+    compatibilityDate: "2026-10-01",
+    env: {
+      COUNTER: { type: "durable-object", worker: "my-app", exportName: "Counter" },
+    },
+    exports: {
+      Counter: { type: "durable-object", storage: "sqlite" },
+    },
+  },
+});
+```
+
+Nitro fails the build when a Durable Object of your Worker is bound in `env` but not declared in `exports`.
+
+### Containers
+
+Declare [Containers](https://developers.cloudflare.com/containers/) in `cloudflare.config.ts`, and link each one to a Durable Object exported from [`server.ts`](#durable-objects):
+
+```ts [cloudflare.config.ts]
+import { defineConfig, defineContainer } from "cf/config";
+
+const container = defineContainer({
+  name: "my-container",
+  image: { dockerfile: "./container/Dockerfile" },
+});
+
+export default defineConfig({
+  worker: {
+    name: "my-app",
+    compatibilityDate: "2026-10-01",
+    exports: {
+      MyContainer: { type: "durable-object", storage: "sqlite", container },
+    },
+  },
+  containers: [container],
+});
+```
+
+Nitro writes the Containers to the Build Output with `@cloudflare/containers-shared`, as the Cloudflare Vite plugin does:
+
+- Images from a registry (`image: { reference }`) are written as they are.
+- Images from a Dockerfile are built with Docker (or the binary set in `WRANGLER_DOCKER_BIN`) when building your app. `cf deploy` pushes them from the local Docker daemon, so deploy from the machine that built them.
+
+Containers are only written to the default `.cloudflare/output/v1` directory. A Container that no Durable Object export references is not deployed.
+
+### Local development
+
+Run your development server directly with `nitro dev` or `vite dev`. When the project has a `cloudflare.config.ts` file and no preset is set, Nitro uses the `cloudflare` preset in development too. `cf dev` does not run Nitro's development server yet.
+
+Your app runs in workerd with the bindings and exports of `cloudflare.config.ts`, evaluated with the dev [build mode](#build-mode) (`development` by default). Local data of the bindings is persisted in `.cloudflare/state/v3`, the directory that `cf` commands with `--local` and the Cloudflare Vite plugin use. The other differences from deployed Workers are the same as for [`cloudflare_module`](#access-to-the-bindings-in-local-dev).
+
+### Build mode
+
+`cloudflare.config.ts` receives the build mode, the `cf` equivalent of the Nitro [environment name](/docs/configuration#environment-specific-config). Nitro records it in the Build Output, and `cf deploy --prebuilt` deploys with the recorded mode. Nitro resolves it from, in order:
+
+1. The `cloudflare.mode` option.
+2. The Vite mode with `vite build` and `vite dev` (`production` and `development` by default).
+3. The environment name, set with the `--mode` (or `--envName`) flag of `nitro build` and `nitro dev` (`production` and `development` by default).
+
+```sh
+npx nitro build --mode staging
+npx cf deploy --prebuilt
+```
+
+Passing `--mode` to `cf deploy --prebuilt` is optional. When you pass it, it must match the recorded mode, or the deploy stops before uploading anything.
+
+### Deploy
+
+Build your app with `nitro build` or `vite build`, then deploy the Build Output with `cf`:
+
+:pm-x{command="cf deploy --prebuilt"}
+
+To deploy a [Worker Preview](https://developers.cloudflare.com/cf/projects/#deploy-a-preview), build with the `CLOUDFLARE_PREVIEW_BUILD` environment variable set to `true`, then deploy with `cf previews deploy --prebuilt`. `cf deploy` refuses a preview build, and `cf previews deploy` only accepts one. The preview name defaults to the current branch; pass `--preview-name` to set it.
+
+```sh
+CLOUDFLARE_PREVIEW_BUILD=true npx nitro build
+npx cf previews deploy --prebuilt
+```
+
+::warning
+Always deploy with `--prebuilt`. Without a `cloudflare.config.ts` file in the project root, `cf init`, `cf build`, `cf dev`, and `cf deploy` or `cf previews deploy` without `--prebuilt` run the `cf` project setup. It detects a Vite + Nitro app as a plain Vite app, replaces the `nitro()` Vite plugin with the Cloudflare Vite plugin and configures the app as a static single-page app, so your server routes are lost. In CI and other non-interactive shells, `cf` applies these changes without asking. With a `cloudflare.config.ts` file, `cf` skips the setup but never runs `nitro build` or `nitro dev`: it only runs `vite build` or `vite dev` for apps it detects as Vite apps, and fails for the others, including Nitro apps without Vite.
+::
+
+::warning
+With [Workers Builds](https://developers.cloudflare.com/workers/ci-cd/builds/configuration/), set the build command to `npx nitro build` (or `npx vite build`) and the deploy command to `npx cf deploy --prebuilt`. The default deploy command (`npx wrangler deploy`) and Preview command (`npx wrangler preview`) both fail: Wrangler refuses to deploy a project that has a Build Output in `.cloudflare/output`, including one left over after switching back to the `cloudflare_module` preset.
+::
 
 ## Deploy within CI/CD using GitHub Actions
 

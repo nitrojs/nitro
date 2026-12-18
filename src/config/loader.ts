@@ -5,6 +5,7 @@ import { createDefu } from "defu";
 import { resolveCompatibilityDates } from "compatx";
 import type { CompatibilityDateSpec } from "compatx";
 import { klona } from "klona/full";
+import { resolve } from "pathe";
 import type { PresetName } from "../presets/index.ts";
 import type {
   LoadConfigOptions,
@@ -90,7 +91,7 @@ async function _loadUserConfig(
       process.env.COMPATIBILITY_DATE) as CompatibilityDateSpec);
 
   // Preset resolver
-  const { resolvePreset } = await import("../presets/index.ts");
+  const { resolvePreset, detectPresetFromConfigFile } = await import("../presets/index.ts");
 
   // prettier-ignore
   let preset: string | undefined = (configOverrides.preset as string) || process.env.NITRO_PRESET || process.env.SERVER_PRESET;
@@ -131,6 +132,7 @@ async function _loadUserConfig(
       }
 
       if (configOverrides.dev) {
+        preset ||= detectPresetFromConfigFile(resolve(getConf("rootDir") || "."));
         // Check if preset has compatible dev support
         // Otherwise use default nitro-dev preset
         preset =
@@ -151,6 +153,7 @@ async function _loadUserConfig(
           dev: false,
           compatibilityDate: compatibilityDate || "latest",
           defaultPreset,
+          rootDir: resolve(getConf("rootDir") || "."),
         });
         preset = resolved?._meta?.name;
         // An inline `defaultPreset` object has no resolvable name, inject it directly
