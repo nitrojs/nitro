@@ -163,6 +163,16 @@ export interface VercelOptions {
   config?: VercelBuildConfigV3;
 
   /**
+   * Serve a prerendered `404.html` for requests that do not match a file or an explicit route,
+   * instead of invoking the server fallback function.
+   *
+   * Enable this only when unmatched requests should always return a static 404 page.
+   *
+   * @default false
+   */
+  staticNotFound?: boolean;
+
+  /**
    * If you have enabled skew protection in the Vercel dashboard, it will
    * be enabled by default.
    *
