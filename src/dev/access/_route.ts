@@ -122,7 +122,19 @@ export async function handleAccessRoute(
     });
   }
 
-  const session = await access.state.grants.add("session");
+  const session = await access.state.grants.add("session").catch((error) => {
+    access.nitro.logger.info(
+      `Cannot approve ${ip}: the approval cannot be written to \`${access.state.dir}\` (${error?.message}).`
+    );
+  });
+  if (!session) {
+    return accessPage({
+      accessURL,
+      returnTo,
+      status: 503,
+      message: "The development server cannot save approvals. Check its terminal.",
+    });
+  }
   let ipRefused = false;
   let ipApproved = false;
   if (approveIP) {

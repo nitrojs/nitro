@@ -16,18 +16,13 @@ const SYNC_INTERVAL = 2000;
  */
 export class Grants {
   #dir: string;
-  #log: (message: string) => void;
   #grants = new Map<string, Grant>();
-  /** Sessions kept in memory only, when the directory cannot be written. */
-  #memory = new Map<string, Grant>();
   #connections = new Map<string, Set<() => void>>();
   #timer?: ReturnType<typeof setInterval>;
-  #warned = false;
   ready: Promise<void>;
 
-  constructor(dir: string, log: (message: string) => void) {
+  constructor(dir: string) {
     this.#dir = dir;
-    this.#log = log;
     this.ready = this.sync();
     this.#timer = setInterval(() => this.sync(), SYNC_INTERVAL);
     this.#timer.unref?.();
@@ -40,7 +35,7 @@ export class Grants {
   async find(kind: GrantKind, value: string): Promise<Grant | undefined> {
     const hash = hashSecret(value);
     const id = `${kind}:${hash}`;
-    const cached = kind === "local" ? undefined : this.#grants.get(id) || this.#memory.get(id);
+    const cached = kind === "local" ? undefined : this.#grants.get(id);
     if (cached) {
       return cached.expires > Date.now() ? cached : undefined;
     }
@@ -51,26 +46,15 @@ export class Grants {
     return grant;
   }
 
-  /** Approve a session (returns its secret) or an IP address. */
+  /**
+   * Approve a session (returns its secret) or an IP address. An approval that cannot be written
+   * is not given: `nitro approve --reset` could not revoke it.
+   */
   async add(kind: "session" | "ip", ip?: string): Promise<string> {
     const secret = kind === "ip" ? ip! : randomSecret();
     const grant: Grant = { kind, hash: hashSecret(secret), expires: Date.now() + GRANT_TTL, ip };
-    const id = `${kind}:${grant.hash}`;
-    try {
-      await writeGrant(this.#dir, grant);
-      this.#grants.set(id, grant);
-    } catch (error) {
-      if (kind !== "session") {
-        throw error;
-      }
-      this.#memory.set(id, grant);
-      if (!this.#warned) {
-        this.#warned = true;
-        this.#log(
-          `Cannot write to \`${this.#dir}\` (${(error as Error)?.message}): approved browsers are kept in memory until the dev server stops.`
-        );
-      }
-    }
+    await writeGrant(this.#dir, grant);
+    this.#grants.set(`${kind}:${grant.hash}`, grant);
     return secret;
   }
 
@@ -78,15 +62,9 @@ export class Grants {
   async sync(): Promise<void> {
     const grants = await readGrants(this.#dir);
     const next = new Map(grants.map((grant) => [`${grant.kind}:${grant.hash}`, grant]));
-    const now = Date.now();
-    for (const [id, grant] of this.#memory) {
-      if (grant.expires <= now) {
-        this.#memory.delete(id);
-      }
-    }
     this.#grants = next;
     for (const id of this.#connections.keys()) {
-      if (!next.has(id) && !this.#memory.has(id)) {
+      if (!next.has(id)) {
         this.#revoke(id);
       }
     }

@@ -158,7 +158,7 @@ describe("dev access: grants", () => {
 
   it("are files named by kind and hash, without secrets", async () => {
     const dir = newDir();
-    const grants = new Grants(dir, () => {});
+    const grants = new Grants(dir);
     const session = await grants.add("session");
     await grants.add("ip", "10.0.0.2");
     const local = await createLocalToken(dir);
@@ -181,8 +181,8 @@ describe("dev access: grants", () => {
   it("are shared by dev servers of the project, for 24 hours", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     const dir = newDir();
-    const a = new Grants(dir, () => {});
-    const b = new Grants(dir, () => {});
+    const a = new Grants(dir);
+    const b = new Grants(dir);
     const session = await a.add("session");
     expect(await b.find("session", session)).toBeDefined();
     expect(await b.find("session", "other")).toBeUndefined();
@@ -208,7 +208,7 @@ describe("dev access: grants", () => {
       JSON.stringify({ expires, ip: "10.0.0.3" })
     );
     writeFileSync(join(dir, "token-abc.json"), JSON.stringify({ expires }));
-    const grants = new Grants(dir, () => {});
+    const grants = new Grants(dir);
     await grants.ready;
     expect(await grants.find("session", "s")).toBeUndefined();
     expect(await grants.find("session", "x")).toBeUndefined();
@@ -221,7 +221,7 @@ describe("dev access: grants", () => {
 
   it("close the connections of revoked clients", async () => {
     const dir = newDir();
-    const grants = new Grants(dir, () => {});
+    const grants = new Grants(dir);
     await writeGrant(dir, { kind: "token", hash: hashSecret("t"), expires: Date.now() + 60_000 });
     const grant = (await grants.find("token", "t"))!;
     const close = vi.fn();
@@ -237,16 +237,11 @@ describe("dev access: grants", () => {
     grants.close();
   });
 
-  it("keep sessions in memory when the directory cannot be written", async () => {
+  it("approve nothing when the directory cannot be written", async () => {
     const file = join(root, "file");
     writeFileSync(file, "");
-    const log = vi.fn();
-    const grants = new Grants(join(file, "dev-access"), log);
-    const session = await grants.add("session");
-    await grants.add("session");
-    expect(log).toHaveBeenCalledOnce();
-    await grants.sync();
-    expect(await grants.find("session", session)).toBeDefined();
+    const grants = new Grants(join(file, "dev-access"));
+    await expect(grants.add("session")).rejects.toThrow();
     await expect(grants.add("ip", "10.0.0.2")).rejects.toThrow();
     grants.close();
   });

@@ -489,6 +489,27 @@ describe("dev server access options", () => {
     });
   });
 
+  // An approval that is not written could not be revoked with `nitro approve --reset`
+  it("approves no browser when the approval cannot be written", async () => {
+    await withServer(
+      {},
+      async (port) => {
+        const remote: Remote = (path, opts = {}) =>
+          send("127.0.0.1", port, path, {
+            ...opts,
+            headers: { host: "dev.example", ...opts.headers },
+          });
+        const { secret, code } = await requestCode(remote);
+        const res = await verifyCode(remote, secret, code);
+        expect(res.status).toBe(503);
+        expect(res.headers["set-cookie"]).toBeUndefined();
+        expect(res.body).toMatch("cannot save approvals");
+        expect(logs.at(-1)).toMatch("Cannot approve");
+      },
+      (rootDir) => writeFileSync(join(rootDir, "node_modules"), "")
+    );
+  });
+
   it("pauses access codes after too many wrong codes, from any client", async () => {
     await withServer({}, async (port) => {
       const remote: Remote = (path, opts = {}) =>
@@ -535,9 +556,11 @@ describe("dev server access options", () => {
 
 async function withServer(
   devServerOptions: NitroConfig["devServer"],
-  run: (port: number) => Promise<void>
+  run: (port: number) => Promise<void>,
+  setup?: (rootDir: string) => void
 ) {
   const rootDir = mkdtempSync(join(tmpdir(), "nitro-dev-access-opts-"));
+  setup?.(rootDir);
   const nitro = createNitro(rootDir, { devServer: devServerOptions });
   const devServer = createDevServer(nitro);
   await nitro.hooks.callHook("dev:reload");

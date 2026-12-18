@@ -29,7 +29,7 @@ export function useAccessState(rootDir: string, log: (message: string) => void):
   const state = {
     dir,
     cookieName: `dev_session_${hashSecret(rootDir).slice(0, 8)}`,
-    grants: new Grants(dir, log),
+    grants: new Grants(dir),
     codes: useAccessCodes(rootDir),
     notices: new AccessNotices(log),
     refs: 1,
