@@ -319,6 +319,26 @@ describe.skipIf(skip)("nitro:preset:cloudflare-module", async () => {
               "x-cf-test": "1",
             },
           },
+          "/_header/splat-param-equal/**": {
+            headers: {
+              "x-cf-param-equal": "1", // Must be kept, as the param rule does not match deeper paths.
+            },
+          },
+          "/_header/splat-param-equal/:param": {
+            headers: {
+              "x-cf-param-equal": "1", // Omitted because it matches parent
+            },
+          },
+          "/_header/splat-param-differ/**": {
+            headers: {
+              "x-cf-param-differ": "0",
+            },
+          },
+          "/_header/splat-param-differ/:param": {
+            headers: {
+              "x-cf-param-differ": "1", // Param path overrides parent
+            },
+          },
           "/_header/depth-merging/**": {
             headers: {
               "x-cf-test": "vloalc",
@@ -376,70 +396,37 @@ describe.skipIf(skip)("nitro:preset:cloudflare-module", async () => {
       const config = await fsp.readFile(resolve(ctx.outDir + "/public", "_headers"), "utf8");
       expect(config).toMatch(`${baseURL}*
   x-test: test
-${baseURL}
-  x-cf-test-root: test
+${baseURL}rules/headers
+  cache-control: s-maxage=60
+${baseURL}rules/cors
+  access-control-allow-methods: GET
+${baseURL}single-headers/*
+  x-single: single
 ${baseURL}_header/*
   x-cf-test: 0
   x-cf-inherit: 0
   x-cf-splat: :splat
-${baseURL}_header/a
-  ! x-cf-test
-  x-cf-test: a
-${baseURL}/leading-slash
-  x-leading-slash: 1
-${baseURL}build/*
-  cache-control: public, max-age=3600, immutable
-${baseURL}rules/cors
-  access-control-allow-methods: GET
-${baseURL}rules/headers
-  cache-control: s-maxage=60
-${baseURL}single-headers/*
-  x-single: single
 ${baseURL}_header/1/*
   ! x-cf-test
   x-cf-test: 1
-${baseURL}_header/depth-merging/*
-  ! x-cf-test
-  x-cf-test: vloalc
-  x-cf-depth-merge-hxvjdr: 1
-${baseURL}_header/splat-param-overlap/zbqpol
-  ! x-cf-test
-  x-cf-test: 1
-${baseURL}_header/trailing-slash/
-  x-trailing-slash: 1
-${baseURL}_header/with-parameter/:param
-  x-cf-param-static: 1
-  x-cf-param-dynamic: :param
-${baseURL}_header/with-splat-value/*
-  ! x-cf-splat
-  x-cf-splat: :splat
 ${baseURL}_header/1/2/*
   ! x-cf-test
   x-cf-test: 2
 ${baseURL}_header/1/2/1
   ! x-cf-test
   x-cf-test: 1
-${baseURL}_header/depth-merging/:z/*
-  x-cf-depth-merge-ydadeo: 1
-${baseURL}_header/empty//segment
-  x-empty-segment: 1
-${baseURL}_header/splat-param-overlap/:param/*
+${baseURL}_header/a
   ! x-cf-test
-  x-cf-test: 1
-${baseURL}_header/splat-param-overlap/cjhvmp/*
-  ! x-cf-test
-  x-cf-test: 0
+  x-cf-test: a
 ${baseURL}_header/with-parameter/:param/a
   x-cf-param-static: 2
   x-cf-param-dynamic: :param
-${baseURL}_header/depth-merging/:a/bar/*
-  ! x-cf-test
-  x-cf-test: ijqoma
-  x-cf-depth-merge-ctrlyc: 1
-${baseURL}_header/depth-merging/foo/bar/baz
-  ! x-cf-test
-  x-cf-test: vloalc
-  x-cf-depth-merge-ztjltt: 1
+${baseURL}_header/with-parameter/:param
+  x-cf-param-static: 1
+  x-cf-param-dynamic: :param
+${baseURL}_header/with-splat-value/*
+  ! x-cf-splat
+  x-cf-splat: :splat
 ${baseURL}_header/with-splat-value/with-param/:param/*
   ! x-cf-splat
   x-cf-splat: :splat
@@ -448,7 +435,47 @@ ${baseURL}_header/with-splat-value/with-param/same-param/:param/*
   ! x-cf-splat
   x-cf-splat: :splat
   ! x-cf-param
-  x-cf-param: :param`);
+  x-cf-param: :param
+${baseURL}_header/splat-param-overlap/:param/*
+  ! x-cf-test
+  x-cf-test: 1
+${baseURL}_header/splat-param-overlap/cjhvmp/*
+  ! x-cf-test
+  x-cf-test: 0
+${baseURL}_header/splat-param-overlap/zbqpol
+  ! x-cf-test
+  x-cf-test: 1
+${baseURL}_header/splat-param-equal/*
+  x-cf-param-equal: 1
+${baseURL}_header/splat-param-differ/*
+  x-cf-param-differ: 0
+${baseURL}_header/splat-param-differ/:param
+  ! x-cf-param-differ
+  x-cf-param-differ: 1
+${baseURL}_header/depth-merging/*
+  ! x-cf-test
+  x-cf-test: vloalc
+  x-cf-depth-merge-hxvjdr: 1
+${baseURL}_header/depth-merging/:z/*
+  x-cf-depth-merge-ydadeo: 1
+${baseURL}_header/depth-merging/:a/bar/*
+  ! x-cf-test
+  x-cf-test: ijqoma
+  x-cf-depth-merge-ctrlyc: 1
+${baseURL}_header/depth-merging/foo/bar/baz
+  ! x-cf-test
+  x-cf-test: vloalc
+  x-cf-depth-merge-ztjltt: 1
+${baseURL}_header/trailing-slash/
+  x-trailing-slash: 1
+${baseURL}_header/empty//segment
+  x-empty-segment: 1
+${baseURL}/leading-slash
+  x-leading-slash: 1
+${baseURL}build/*
+  cache-control: public, max-age=3600, immutable
+${baseURL}
+  x-cf-test-root: test`);
     });
 
     it("resolved header values", async () => {
@@ -568,6 +595,10 @@ ${baseURL}_header/with-splat-value/with-param/same-param/:param/*
             "x-cf-test": "1",
           },
         ],
+        ["_header/splat-param-equal/fjwqza", { "x-cf-param-equal": "1" }],
+        ["_header/splat-param-equal/vbnrty/xuqelm", { "x-cf-param-equal": "1" }],
+        ["_header/splat-param-differ/hgtrea", { "x-cf-param-differ": "1" }],
+        ["_header/splat-param-differ/plokmj/wsxedc", { "x-cf-param-differ": "0" }],
         [
           "_header/depth-merging/nedevj", // Matches _header/depth-merging/**
           {

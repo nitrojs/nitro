@@ -8,6 +8,7 @@ import { parseTOML, parseJSONC } from "confbox";
 import { readGitConfig, readPackageJSON, findNearestFile } from "pkg-types";
 import { createDefu, defu } from "defu";
 import { glob } from "tinyglobby";
+import { compareRoutes } from "rou3";
 import { join, resolve } from "pathe";
 import {
   joinURL,
@@ -32,6 +33,9 @@ import { extendEnv } from "../../build/env.ts";
 // https://github.com/nitrojs/nitro/issues/4527
 const NODEJS_COMPAT_SUPPORTED_FROM_DATE = "2024-09-23";
 const NODEJS_COMPAT_DEFAULT_ON_DATE = "2026-08-04";
+
+// `:splat` or `:name` in a `_headers` value, replaced with what the path of the rule matched
+const HEADER_PLACEHOLDER_RE = /:[A-Za-z]\w*/;
 
 export async function writeCFRoutes(nitro: Nitro) {
   const _cfPagesConfig = nitro.options.cloudflare?.pages || {};
@@ -110,98 +114,69 @@ function comparePaths(a: string, b: string) {
 }
 
 /**
- * Test whether a path (e.g. /foo/bar/baz) matches a pattern (e.g. /foo/*; /foo/bar/:param)
- */
-function inheritedPathMatches(inheritedPath: string, path: string) {
-  const inheritedPathParts = inheritedPath.split("/");
-  const pathParts = path.split("/");
-  for (let i = 0; i < pathParts.length; i++) {
-    if (i >= inheritedPathParts.length) return false;
-    if (inheritedPathParts[i] == "*") return true;
-    if (inheritedPathParts[i].startsWith(":")) continue;
-    if (inheritedPathParts[i] != pathParts[i]) return false;
-  }
-  if (inheritedPathParts.at(-1)?.startsWith(":") && inheritedPathParts.length == pathParts.length)
-    return true;
-  return false;
-}
-/**
- * Filter and format header rules for a path.
+ * `_headers` lines for the route rules, where the most specific rule wins like at runtime.
  *
- * Skip any values that match what's inherited from an ancestor splat definition, and
- * first detach the parent value where they differ so they aren't concatenated.
- */
-function processHeaderValues(
-  headers: Record<string, string>,
-  inheritedHeaders: Record<string, string> = {}
-): string[] {
-  return Object.entries(headers)
-    .filter(
-      ([header, value]) =>
-        !inheritedHeaders[header] ||
-        inheritedHeaders[header] !== value ||
-        /:[A-Za-z]\w*/.test(value)
-    )
-    .map(([header, value]) => {
-      const values = [`  ${header}: ${value}`];
-      if (inheritedHeaders[header]) {
-        values.unshift(`  ! ${header}`);
-      }
-      return values;
-    })
-    .reduce((prev, cur) => {
-      prev.push(...cur);
-      return prev;
-    }, []);
-}
-/**
- * Route rules header values as an array of lines for the _headers file.
+ * Cloudflare joins the values of every rule that matches a path, so rules are written from the least
+ * to the most specific, and a header that an earlier rule may set is detached (`! name`) first. It is
+ * left out when every path of the rule already gets the same value.
  */
 function getRouteRulesHeaders(nitro: Nitro): string[] {
+  const { baseURL, routeRules } = nitro.options;
   const contents: string[] = [];
+  // Most specific first
+  const dynamicRules: { path: string; headers: Record<string, string> }[] = [];
 
-  const inheritableHeaders: Map<string, Record<string, string>> = new Map();
-  Object.entries(nitro.options.routeRules)
-    .filter(
-      ([path, routeRules]) =>
-        hasHeaders(routeRules) && !skipUnsupportedRoute(nitro, { route: path, file: "_headers" })
-    )
-    .map(([path, routeRules]): [string, Record<string, string>] => {
-      return [
-        routeToSplat(path),
-        Object.fromEntries(
-          Object.entries(routeRules.headers || {}).map(([header, value]) => [
-            header.toLowerCase(),
-            value,
-          ])
-        ),
-      ];
-    })
-    .sort(([a], [b]) => {
-      if (a == "/*") return -1;
-      if (b == "/*") return 1;
-      return comparePaths(a, b);
-    })
-    .forEach(([path, headers]) => {
-      let inheritedHeaders = {};
-      Array.from(inheritableHeaders.entries()).forEach(([iPath, iHeaders]) => {
-        if (inheritedPathMatches(iPath, path)) {
-          inheritedHeaders = {
-            ...inheritedHeaders,
-            ...iHeaders,
-          };
-        }
-      });
-      const headerValues = processHeaderValues(headers, inheritedHeaders);
-      if (headerValues.length > 0) {
-        contents.push(joinURL(nitro.options.baseURL, path), ...headerValues);
+  for (const route of sortRoutes(Object.keys(routeRules)).reverse()) {
+    if (
+      !hasHeaders(routeRules[route]) ||
+      skipUnsupportedRoute(nitro, { route, file: "_headers" })
+    ) {
+      continue;
+    }
+    const path = routeToSplat(route);
+    const headers = Object.fromEntries(
+      Object.entries({ ...routeRules[route].headers }).map(([name, value]) => [
+        name.toLowerCase(),
+        value,
+      ])
+    );
+    const overlapping = dynamicRules.filter(
+      (rule) => compareRoutes(rule.path, path) !== "disjoint"
+    );
+    const lines = Object.entries(headers).flatMap(([name, value]) => {
+      const rules = overlapping.filter((rule) => Object.hasOwn(rule.headers, name));
+      if (rules.length === 0) {
+        return [`  ${name}: ${value}`];
       }
-
-      if (path.endsWith("*") || /:[A-Za-z]\w*/.test(path)) {
-        inheritableHeaders.set(path, headers);
-      }
+      const covering = rules.findIndex((rule) => splatCovers(rule.path, path));
+      const isInherited =
+        covering !== -1 &&
+        !HEADER_PLACEHOLDER_RE.test(value) &&
+        rules.slice(0, covering + 1).every((rule) => rule.headers[name] === value);
+      return isInherited ? [] : [`  ! ${name}`, `  ${name}: ${value}`];
     });
+    if (lines.length > 0) {
+      contents.push(joinURL(baseURL, path), ...lines);
+    }
+    if (/[*:]/.test(path)) {
+      dynamicRules.unshift({ path, headers });
+    }
+  }
+
   return contents;
+}
+
+/**
+ * Whether a `/*` rule applies to every path of `path`. Unlike in rou3, `/foo/*` does not match `/foo`
+ * in `_headers`.
+ */
+function splatCovers(splat: string, path: string): boolean {
+  if (!splat.endsWith("/*")) {
+    return false;
+  }
+  const [a, b] = [splat, path].map((p) => p.replace(/(.)\/\*$/, "$1/**:_"));
+  const comparison = compareRoutes(a!, b!);
+  return comparison === "equal" || comparison === "superset";
 }
 
 /**
