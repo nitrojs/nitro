@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import type { IncomingMessage } from "node:http";
+import { nodeAccessContext } from "../../src/dev/access/_request.ts";
 import { isLoopbackIP, isPrivateIP, matchesCIDR, normalizeIP } from "../../src/dev/access/_ip.ts";
 import { ipApprovalApplies, isInternalPath, normalizePath } from "../../src/dev/access/_rules.ts";
 import {
@@ -203,4 +205,20 @@ describe("dev access: internal routes", () => {
       expect(isInternalPath(normalizePath(url))).toBe(false);
     }
   );
+});
+
+describe("request of `authorize`", () => {
+  it("has the peer address as `ip`, IPv4-mapped IPv6 addresses as IPv4", () => {
+    const node = (remoteAddress: string) =>
+      ({
+        socket: { remoteAddress },
+        headers: { host: "192.168.1.2:3000", "x-forwarded-for": "10.0.0.1" },
+        rawHeaders: [],
+        method: "GET",
+        url: "/",
+      }) as unknown as IncomingMessage;
+    expect(nodeAccessContext(node("::ffff:192.168.1.5")).request().ip).toBe("192.168.1.5");
+    expect(nodeAccessContext(node("192.168.1.5")).request().ip).toBe("192.168.1.5");
+    expect(nodeAccessContext(node("FE80::1%eth0")).request().ip).toBe("fe80::1");
+  });
 });

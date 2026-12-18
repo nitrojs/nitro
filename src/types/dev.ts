@@ -45,7 +45,7 @@ export interface DevServerAccessControlOptions {
    * - A `Response`: sent as is (for example a redirect to a login page).
    * - `undefined`: continue with the approved devices, then offer to request access.
    *
-   * `req.ip` is the address of the connected peer. Headers such as `x-forwarded-for` can be set
+   * `req.ip` is the address of the connected peer (IPv4-mapped IPv6 addresses as IPv4). Headers such as `x-forwarded-for` can be set
    * by any client unless the peer is a proxy you trust. A thrown error refuses the request.
    */
   authorize?: (

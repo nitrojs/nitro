@@ -197,7 +197,7 @@ function stripWebHeaders(req: Request, cookieName: string) {
 
 function withPeerIP(request: ServerRequest, peer: string | undefined): ServerRequest {
   const ip = normalizeIP(peer);
-  if (ip && request.ip === undefined) {
+  if (ip && request.ip !== ip) {
     Object.defineProperty(request, "ip", { value: ip, enumerable: true, configurable: true });
   }
   return request;
