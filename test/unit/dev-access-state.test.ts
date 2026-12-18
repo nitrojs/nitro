@@ -15,7 +15,13 @@ import {
 } from "../../src/dev/access/_codes.ts";
 import { GRANT_TTL, Grants } from "../../src/dev/access/_grants.ts";
 import { useAccessState } from "../../src/dev/access/_state.ts";
-import { AccessNotices, describeClient, printable } from "../../src/dev/access/_notify.ts";
+import {
+  AccessNotices,
+  boxed,
+  describeClient,
+  printable,
+  ringTerminal,
+} from "../../src/dev/access/_notify.ts";
 import {
   accessDir,
   createLocalToken,
@@ -264,6 +270,24 @@ describe("dev access: notices", () => {
     vi.advanceTimersByTime(60_001);
     notices.notify("a", "later");
     expect(log).toHaveBeenLastCalledWith("later");
+  });
+
+  it("rings interactive terminals only, with a fixed text", () => {
+    vi.stubEnv("TERM", "xterm-256color");
+    const write = vi.fn();
+    expect(ringTerminal("a\u001B]0;b\u0007; c", { isTTY: true, write })).toBe(true);
+    expect(write).toHaveBeenCalledExactlyOnceWith("\u0007\u001B]9;a]0,b, c\u0007");
+    expect(ringTerminal("a", { isTTY: false, write })).toBe(false);
+    vi.stubEnv("TERM", "dumb");
+    expect(ringTerminal("a", { isTTY: true, write })).toBe(false);
+    expect(write).toHaveBeenCalledTimes(1);
+    vi.unstubAllEnvs();
+  });
+
+  it("shows a code in a box", () => {
+    expect(boxed("K7F-2QD")).toBe(
+      ["  ╭─────────────╮", "  │   K7F-2QD   │", "  ╰─────────────╯"].join("\n")
+    );
   });
 
   it("print values of requests without control characters", () => {

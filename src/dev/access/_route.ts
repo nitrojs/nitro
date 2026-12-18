@@ -3,7 +3,7 @@ import type { DevAccess, ResolvedAccessControl } from "./guard.ts";
 import { CODE_TTL, formatCode } from "./_codes.ts";
 import { GRANT_TTL } from "./_grants.ts";
 import { normalizeIP, refuseIPGrant } from "./_ip.ts";
-import { describeClient, printable } from "./_notify.ts";
+import { boxed, describeClient, printable, ringTerminal } from "./_notify.ts";
 import {
   PAGE_CALL_HEADER,
   PAGE_CODE_HEADER,
@@ -58,7 +58,7 @@ export async function handleAccessRoute(
       created &&
       notices.notify(
         `code:${created.request.expires}:${created.request.code}`,
-        `Access code for ${ip} (${label}): ${formatCode(created.request.code)} (valid for 5 minutes)`,
+        `Access code for ${ip} (${label}), valid for 5 minutes:\n\n${boxed(formatCode(created.request.code))}\n`,
         { interval: 0, channel: "codes" }
       );
     if (!created || !shown) {
@@ -68,6 +68,7 @@ export async function handleAccessRoute(
       notifyPaused(access);
       return json(429, { message: "Access cannot be requested right now. Try again later." });
     }
+    ringTerminal("Development server: a device requests access");
     return json(201, { secret: created.secret, expiresIn: CODE_TTL / 1000 });
   }
 

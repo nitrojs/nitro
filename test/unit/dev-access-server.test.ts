@@ -586,7 +586,7 @@ async function requestCode(remote: Remote) {
   const { secret } = JSON.parse(res.body);
   const line = logs.filter((log) => log.startsWith("Access code for")).at(-1)!;
   const code = line
-    .match(/: ([A-Z2-9]{3})-([A-Z2-9]{3}) /)!
+    .match(/│ {3}([A-Z2-9]{3})-([A-Z2-9]{3}) {3}│/)!
     .slice(1)
     .join("");
   expect(res.body).not.toMatch(code);
