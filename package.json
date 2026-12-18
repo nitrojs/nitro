@@ -82,7 +82,7 @@
     "h3": "^2.1.1",
     "ocache": "^0.3.2",
     "rou3": "^1.0.0",
-    "srvx": "^1.0.10"
+    "srvx": "^1.0.11"
   },
   "devDependencies": {
     "@apphosting/common": "^0.0.9",

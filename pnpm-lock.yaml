@@ -16,7 +16,7 @@ importers:
     dependencies:
       crossws:
         specifier: ^0.4.17
-        version: 0.4.17(srvx@1.0.10)
+        version: 0.4.17(srvx@1.0.11)
       env-runner:
         specifier: ^0.3.11
         version: 0.3.11
@@ -30,8 +30,8 @@ importers:
         specifier: ^1.0.0
         version: 1.0.0
       srvx:
-        specifier: ^1.0.10
-        version: 1.0.10
+        specifier: ^1.0.11
+        version: 1.0.11
     devDependencies:
       '@apphosting/common':
         specifier: ^0.0.9
@@ -6882,6 +6882,11 @@ packages:
     engines: {node: '>=20.16.0'}
     hasBin: true
 
+  srvx@1.0.11:
+    resolution: {integrity: sha512-EiQ9BorpHby+cp3qjYhQ/zIV4TYW7MrFqj20c64nkpScOpSC5Vx66kvmonm61q4oWm3dlk94KpWFntbo9sLVmg==}
+    engines: {node: '>=20.16.0'}
+    hasBin: true
+
   stack-trace@1.0.0:
     resolution: {integrity: sha512-H6D7134xi6qONvh7ZHKgviXf+rd3vhGBSvebPZCaUkd8zvQ+7PtDw6CljPTe4cXWNf2IKZGNqw6VJXSb9IgBpA==}
     engines: {node: '>=20.0.0'}
@@ -10223,7 +10228,7 @@ snapshots:
       picomatch: 4.0.7
       seroval: 1.9.1
       source-map: 0.7.6
-      srvx: 1.0.10
+      srvx: 1.0.11
       tinyglobby: 0.2.17
       ufo: 1.6.4
       vitefu: 1.1.4(vite@8.4.2)
@@ -11315,9 +11320,9 @@ snapshots:
       shebang-command: 2.0.0
       which: 2.0.2
 
-  crossws@0.4.17(srvx@1.0.10):
+  crossws@0.4.17(srvx@1.0.11):
     optionalDependencies:
-      srvx: 1.0.10
+      srvx: 1.0.11
 
   crypt@0.0.2: {}
 
@@ -11549,8 +11554,8 @@ snapshots:
 
   env-runner@0.3.11:
     dependencies:
-      crossws: 0.4.17(srvx@1.0.10)
-      srvx: 1.0.10
+      crossws: 0.4.17(srvx@1.0.11)
+      srvx: 1.0.11
 
   eol@0.9.1: {}
 
@@ -11954,9 +11959,9 @@ snapshots:
   h3@2.1.1(crossws@0.4.17)(ocache@0.3.2):
     dependencies:
       rou3: 1.0.0
-      srvx: 1.0.10
+      srvx: 1.0.11
     optionalDependencies:
-      crossws: 0.4.17(srvx@1.0.10)
+      crossws: 0.4.17(srvx@1.0.11)
       ocache: 0.3.2
 
   has-flag@4.0.0: {}
@@ -13573,7 +13578,7 @@ snapshots:
 
   rendu@0.1.1:
     dependencies:
-      srvx: 1.0.10
+      srvx: 1.0.11
 
   require-directory@2.1.1: {}
 
@@ -13994,6 +13999,8 @@ snapshots:
   srvx@0.12.8: {}
 
   srvx@1.0.10: {}
+
+  srvx@1.0.11: {}
 
   stack-trace@1.0.0: {}
 

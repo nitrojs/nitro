@@ -466,7 +466,12 @@ describe("dev server access options", () => {
   });
 
   it("passes the client request to authorize", async () => {
-    const authorize = vi.fn((_req: ServerRequest) => true);
+    // Read during the request: Bun only knows the address until it ends
+    let ip: string | undefined;
+    const authorize = vi.fn((req: ServerRequest) => {
+      ip = req.ip;
+      return true;
+    });
     await withServer({ accessControl: { authorize } }, async (port) => {
       const headers = { host: "dev.example", "x-forwarded-for": "203.0.113.1" };
       expect((await send("127.0.0.1", port, "/api", { headers })).status).toBe(200);
@@ -474,7 +479,7 @@ describe("dev server access options", () => {
     expect(authorize).toHaveBeenCalledOnce();
     const [req, ...rest] = authorize.mock.calls[0]!;
     expect(rest).toEqual([]);
-    expect(req.ip).toBe("127.0.0.1");
+    expect(ip).toBe("127.0.0.1");
     expect(req.headers.get("host")).toBe("dev.example");
   });
 

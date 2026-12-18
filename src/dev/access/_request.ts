@@ -3,7 +3,6 @@ import type { Http2ServerRequest } from "node:http2";
 import type { ServerRequest } from "srvx";
 import type { AccessRequest } from "./_trust.ts";
 import { NodeRequest } from "srvx/node";
-import { normalizeIP } from "./_ip.ts";
 
 /** Header carrying a device token (`nitro approve --token`) or the token of `nitro fetch`. */
 export const TOKEN_HEADER = "x-nitro-dev-token";
@@ -53,7 +52,7 @@ export function nodeAccessContext(
         stripWebHeaders(request, cookieName);
       }
     },
-    request: () => withPeerIP(request ?? new NodeRequest({ req: req as IncomingMessage }), peer),
+    request: () => request ?? new NodeRequest({ req: req as IncomingMessage }),
     targets: () => (request ? [req, request] : [req]),
   };
 }
@@ -80,7 +79,7 @@ export function serverAccessContext(req: ServerRequest): AccessContext {
       token: header(TOKEN_HEADER),
     }),
     strip: (cookieName) => stripWebHeaders(req, cookieName),
-    request: () => withPeerIP(req, peer),
+    request: () => req,
     targets: () => [req],
   };
 }
@@ -194,12 +193,4 @@ function stripWebHeaders(req: Request, cookieName: string) {
     }
     Object.defineProperty(req, "headers", { value: headers, configurable: true });
   }
-}
-
-function withPeerIP(request: ServerRequest, peer: string | undefined): ServerRequest {
-  const ip = normalizeIP(peer);
-  if (ip) {
-    Object.defineProperty(request, "ip", { value: ip, enumerable: true, configurable: true });
-  }
-  return request;
 }

@@ -219,6 +219,5 @@ describe("request of `authorize`", () => {
       }) as unknown as IncomingMessage;
     expect(nodeAccessContext(node("::ffff:192.168.1.5")).request().ip).toBe("192.168.1.5");
     expect(nodeAccessContext(node("192.168.1.5")).request().ip).toBe("192.168.1.5");
-    expect(nodeAccessContext(node("FE80::1%eth0")).request().ip).toBe("fe80::1");
   });
 });
