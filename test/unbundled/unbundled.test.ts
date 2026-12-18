@@ -323,12 +323,12 @@ export default {
     }
   });
 
-  it("prerenders the sources without a build", async () => {
+  it.each([1, 2])("prerenders the sources without a build in %s worker(s)", async (workers) => {
     const outputDir = await mkdtemp(join(tmpdir(), "nitro-unbundled-prerender-"));
     const nitro = await createNitro({
       rootDir,
       output: { dir: outputDir },
-      prerender: { routes: ["/", "/api/7", "/features"] },
+      prerender: { routes: ["/", "/api/7", "/features"], concurrency: 3, workers },
     });
     try {
       await prerender(nitro);

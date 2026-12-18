@@ -24,10 +24,18 @@ import { getPrerenderMeta } from "./_meta.ts";
 import { scanUnprefixedPublicAssets } from "../build/assets.ts";
 import { toRequest, type HTTPError } from "h3";
 import { EnvServer } from "env-runner";
+import { startPrerenderWorkers } from "./_workers.ts";
 
 const JsonSigRx = /^\s*["[{]|^\s*-?\d{1,16}(\.\d{1,17})?([Ee][+-]?\d+)?\s*$/; // From unjs/destr
 
 export async function prerender(nitro: Nitro) {
+  const workers = nitro.options.prerender.workers ?? 1;
+  if (!Number.isInteger(workers) || workers < 1) {
+    throw new TypeError(
+      `\`prerender.workers\` must be a positive integer, but received \`${String(workers)}\`. Set it to \`1\` to render every route in one worker.`
+    );
+  }
+
   if (nitro.options.noPublicDir) {
     nitro.logger.warn("Skipping prerender since `noPublicDir` option is enabled.");
     return;
@@ -91,8 +99,8 @@ export async function prerender(nitro: Nitro) {
   nitroRenderer.options.commands.preview = `npx serve ${path}`;
   nitroRenderer.options.output.dir = nitro.options.output.dir;
 
-  // Run prerender server in an isolate worker
-  const prerenderer = await startPrerenderer(nitroRenderer);
+  // Run prerender server in isolate workers
+  const prerenderer = await startPrerenderWorkers(await createPrerenderer(nitroRenderer), workers);
 
   // Create route rule matcher
   const routeRules = createRouter<NormalizedRouteRules>();
@@ -463,34 +471,11 @@ function prerenderBuilder(nitro: Nitro): Nitro["options"]["builder"] {
   return nitro.options.builder;
 }
 
-async function startPrerenderer(nitroRenderer: Nitro): Promise<EnvServer> {
-  const prerenderer = await createPrerenderer(nitroRenderer);
-  // `fetch()` gives up on the worker after ~3s, so wait until it is ready before rendering
-  // routes (allowing slow cold imports up to 60s). A worker failing to start closes its runner,
-  // which fails the build right away.
-  let onClose: ((runner: unknown, cause?: unknown) => void) | undefined;
-  try {
-    await Promise.race([
-      prerenderer.waitForReady(60_000),
-      new Promise<never>((_resolve, reject) => {
-        onClose = (_runner, cause) =>
-          reject(cause ?? new Error("Prerender worker closed before becoming ready"));
-        prerenderer.onClose(onClose);
-      }),
-    ]);
-  } catch (error) {
-    await prerenderer.close();
-    throw error;
-  } finally {
-    prerenderer.offClose(onClose!);
-  }
-  return prerenderer;
-}
-
-async function createPrerenderer(nitroRenderer: Nitro): Promise<EnvServer> {
+/** Builds the prerenderer and returns a function that starts one worker running it. */
+async function createPrerenderer(nitroRenderer: Nitro): Promise<() => Promise<EnvServer>> {
   if (nitroRenderer.options.builder === false) {
-    const { startUnbundledPrerenderer } = await import("../build/unbundled/prerender.ts");
-    return startUnbundledPrerenderer(nitroRenderer);
+    const { prepareUnbundledPrerenderer } = await import("../build/unbundled/prerender.ts");
+    return prepareUnbundledPrerenderer(nitroRenderer);
   }
 
   await build(nitroRenderer);
@@ -502,10 +487,11 @@ async function createPrerenderer(nitroRenderer: Nitro): Promise<EnvServer> {
       : "index.mjs";
   const serverEntrypoint = resolve(nitroRenderer.options.output.serverDir, serverFilename);
 
-  return new EnvServer({
-    runner: "node-worker",
-    entry: serverEntrypoint,
-  }).start();
+  return () =>
+    new EnvServer({
+      runner: "node-worker",
+      entry: serverEntrypoint,
+    }).start();
 }
 
 function logPrerenderErrors(nitro: Nitro, failedRoutes: Set<PrerenderRoute>) {
