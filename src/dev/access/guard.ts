@@ -224,13 +224,11 @@ export class DevAccess {
       `blocked:${address}`,
       `Blocked ${address} (${client}). If this is your device: \`nitro approve --ip ${address}\`, or \`nitro approve --token\` for a token.`
     );
-    const command =
-      ip && !(await refuseIPGrant(ip))
-        ? `nitro approve --ip ${ip}`
-        : `nitro approve --token (then send the token in the \`${TOKEN_HEADER}\` header)`;
+    const approvable = !!ip && !(await refuseIPGrant(ip));
+    const command = approvable ? `nitro approve --ip ${ip}` : "nitro approve --token";
     return this.#refuse(ctx, "blocked", "This development server is protected.", [
-      `To get access (your address is ${address}):`,
-      `- In the project of the development server, run: ${command}`,
+      "To get access:",
+      `- Run \`${command}\` in the project of the development server${approvable ? "" : `, and send the token in the \`${TOKEN_HEADER}\` header`}.`,
       `- Or open ${this.#approveLink(ctx)} in a browser on this device and type the access code shown in the terminal of the development server.`,
     ]);
   }

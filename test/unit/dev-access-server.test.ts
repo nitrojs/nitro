@@ -208,14 +208,16 @@ describe("dev server access", () => {
     const text = await foreign("/api", { headers: { accept: "*/*", "user-agent": "curl/8.5.0" } });
     expect(text.status).toBe(403);
     expect(text.body).toMatch("Forbidden: This development server is protected.");
-    expect(text.body).toMatch("your address is 127.0.0.1");
     // Loopback cannot be approved as an address: a token instead
     expect(text.body).toMatch(
-      "run: nitro approve --token (then send the token in the `x-nitro-dev-token` header)"
+      "Run `nitro approve --token` in the project of the development server, and send the token in the `x-nitro-dev-token` header."
     );
     if (lanIP) {
       const lan = await send(lanIP, port, "/api", { headers: { accept: "*/*" } });
-      expect(lan.body).toMatch(`run: nitro approve --ip ${lanIP}\n`);
+      expect(lan.body).toMatch(
+        `Run \`nitro approve --ip ${lanIP}\` in the project of the development server.\n`
+      );
+      expect(lan.body.split(lanIP)).toHaveLength(3);
     }
     expect(text.body).toMatch("open http://dev.example/?ip in a browser");
     expect(logs.join("\n")).toMatch("nitro approve --ip 127.0.0.1");
