@@ -1,6 +1,7 @@
 import { connect } from "node:net";
 import { proxyFetch } from "httpxy";
 import { getDevBuildInfo } from "../../../build/info.ts";
+import { isLoopbackIP } from "../../../dev/access/_ip.ts";
 import { TOKEN_HEADER } from "../../../dev/access/_request.ts";
 import { accessDir, createLocalToken } from "../../../dev/access/_store.ts";
 
@@ -50,6 +51,16 @@ export async function fetchDevServer(dev: RunningDevServer, request: Request): P
   } finally {
     await local?.release();
   }
+}
+
+/** URL of the dev server to show, with `localhost` for a loopback address or all addresses. */
+export function displayDevServerURL(devURL: string): string {
+  const url = new URL(devURL);
+  const { host } = addressOf(url);
+  if (host === "localhost" || isLoopbackIP(host)) {
+    url.hostname = "localhost";
+  }
+  return url.href;
 }
 
 function addressOf(url: URL) {
