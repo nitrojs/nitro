@@ -3,6 +3,7 @@ import type { Http2ServerRequest } from "node:http2";
 import type { ServerRequest } from "srvx";
 import type { AccessRequest } from "./_trust.ts";
 import { NodeRequest } from "srvx/node";
+import { normalizeIP } from "./_ip.ts";
 
 /** Header carrying a device token (`nitro approve --token`) or the token of `nitro fetch`. */
 export const TOKEN_HEADER = "x-nitro-dev-token";
@@ -15,8 +16,8 @@ export interface AccessContext extends AccessRequest {
   credentials: (cookieName: string) => { sessions: string[]; token?: string };
   /** Remove the session cookie and the token header, so that the app never sees them. */
   strip: (cookieName: string) => void;
-  /** The request as a web `Request` (for `authorize`). */
-  request: () => Request;
+  /** The request as a srvx `ServerRequest`, with the peer address as `ip` (for `authorize`). */
+  request: () => ServerRequest;
   /** HTTPS request. */
   secure: boolean;
   /** Objects standing for the request in Nitro handlers (`event.req`, `event.runtime.node.req`). */
@@ -24,14 +25,18 @@ export interface AccessContext extends AccessRequest {
 }
 
 /** Access context of a Node.js request (HTTP/1 or HTTP/2 compatibility API). */
-export function nodeAccessContext(req: NodeIncomingRequest, request?: Request): AccessContext {
+export function nodeAccessContext(
+  req: NodeIncomingRequest,
+  request?: ServerRequest
+): AccessContext {
+  const peer = nodePeer(req.socket);
   const headers = req.headers as Record<string, string | string[] | undefined>;
   const header = (name: string) => {
     const value = headers[name];
     return Array.isArray(value) ? value.join(", ") : value;
   };
   return {
-    peer: nodePeer(req.socket),
+    peer,
     host: requestHost(header(":authority"), header("host")),
     header,
     method: req.method || "GET",
@@ -48,7 +53,7 @@ export function nodeAccessContext(req: NodeIncomingRequest, request?: Request): 
         stripWebHeaders(request, cookieName);
       }
     },
-    request: () => request ?? new NodeRequest({ req: req as IncomingMessage }),
+    request: () => withPeerIP(request ?? new NodeRequest({ req: req as IncomingMessage }), peer),
     targets: () => (request ? [req, request] : [req]),
   };
 }
@@ -188,4 +193,12 @@ function stripWebHeaders(req: Request, cookieName: string) {
     }
     Object.defineProperty(req, "headers", { value: headers, configurable: true });
   }
+}
+
+function withPeerIP(request: ServerRequest, peer: string | undefined): ServerRequest {
+  const ip = normalizeIP(peer);
+  if (ip && request.ip === undefined) {
+    Object.defineProperty(request, "ip", { value: ip, enumerable: true, configurable: true });
+  }
+  return request;
 }

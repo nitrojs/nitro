@@ -1,4 +1,5 @@
 import type { Nitro, NitroConfig } from "nitro/types";
+import type { ServerRequest } from "srvx";
 import { type AddressInfo, connect } from "node:net";
 import { createHooks } from "hookable";
 import { H3 } from "h3";
@@ -404,6 +405,19 @@ describe("dev server access options", () => {
       expect((await send("127.0.0.1", port, "/api", { headers })).status).toBe(status);
       expect((await send("127.0.0.1", port, "/_vfs", { headers })).status).toBe(vfsStatus);
     });
+  });
+
+  it("passes the client request to authorize", async () => {
+    const authorize = vi.fn((_req: ServerRequest) => true);
+    await withServer({ accessControl: { authorize } }, async (port) => {
+      const headers = { host: "dev.example", "x-forwarded-for": "203.0.113.1" };
+      expect((await send("127.0.0.1", port, "/api", { headers })).status).toBe(200);
+    });
+    expect(authorize).toHaveBeenCalledOnce();
+    const [req, ...rest] = authorize.mock.calls[0]!;
+    expect(rest).toEqual([]);
+    expect(req.ip).toBe("127.0.0.1");
+    expect(req.headers.get("host")).toBe("dev.example");
   });
 
   it.runIf(lanIP)("trustedIPs", async () => {

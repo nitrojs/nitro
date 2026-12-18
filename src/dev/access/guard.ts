@@ -152,7 +152,7 @@ export class DevAccess {
     if (opts.authorize) {
       let result: Awaited<ReturnType<NonNullable<typeof opts.authorize>>>;
       try {
-        result = await opts.authorize(ctx.request(), { ip });
+        result = await opts.authorize(ctx.request());
       } catch (error) {
         this.nitro.logger.error("`devServer.accessControl.authorize` failed:", error);
         result = false;

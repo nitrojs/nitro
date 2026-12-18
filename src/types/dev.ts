@@ -1,3 +1,5 @@
+import type { ServerRequest } from "srvx";
+
 /**
  * Who can reach the dev server besides the local machine.
  *
@@ -43,11 +45,10 @@ export interface DevServerAccessControlOptions {
    * - A `Response`: sent as is (for example a redirect to a login page).
    * - `undefined`: continue with the approved devices, then offer to request access.
    *
-   * `ip` is the address of the connected peer. Headers such as `x-forwarded-for` can be set by
-   * any client unless the peer is a proxy you trust. A thrown error refuses the request.
+   * `req.ip` is the address of the connected peer. Headers such as `x-forwarded-for` can be set
+   * by any client unless the peer is a proxy you trust. A thrown error refuses the request.
    */
   authorize?: (
-    request: Request,
-    context: { ip?: string }
+    req: ServerRequest
   ) => boolean | Response | undefined | void | Promise<boolean | Response | undefined | void>;
 }
