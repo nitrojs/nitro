@@ -52,6 +52,8 @@ export async function baseBuildConfig(nitro: Nitro) {
     "CIRCULAR_DEPENDENCY",
     "THIS_IS_UNDEFINED",
     "EMPTY_BUNDLE",
+    // Each library gets a manual chunk, including the ones that are fully tree-shaken (Rollup 5)
+    "EMPTY_MANUAL_CHUNK",
     // Directives such as `"use client"` in dependencies only mean something to
     // React Server Components bundlers, so the server build has nothing to preserve.
     "MODULE_LEVEL_DIRECTIVE",

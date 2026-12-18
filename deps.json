@@ -1,7 +1,7 @@
 {
   "deps": {
     "rolldown": { "version": "^1", "reason": "the `rolldown` builder", "types": true },
-    "rollup": { "version": "^4", "reason": "the `rollup` builder", "types": true },
+    "rollup": { "version": "^4 || ^5", "reason": "the `rollup` builder", "types": true },
     "vite": { "version": "^8", "reason": "the `vite` builder" },
     "@rspack/core": {
       "version": "^2.3.0",

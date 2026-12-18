@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { resolve } from "pathe";
-import { matchFilter, unsupportedHooks } from "../../src/build/rspack/_hooks.ts";
+import { matchFilter } from "../../src/build/_hook-filter.ts";
+import { unsupportedHooks } from "../../src/build/rspack/_hooks.ts";
 
 describe("rspack: hook filters", () => {
   it("matches `id` strings as globs (like Rollup)", () => {

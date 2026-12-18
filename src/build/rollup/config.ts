@@ -1,4 +1,5 @@
 import type { Nitro, RollupConfig } from "nitro/types";
+import type { Plugin } from "rollup";
 import { defu } from "defu";
 import alias from "@rollup/plugin-alias";
 import commonjs from "@rollup/plugin-commonjs";
@@ -11,6 +12,7 @@ import { isNodeBuiltin } from "../plugins/builtins.ts";
 import { baseBuildConfig } from "../config.ts";
 import { baseBuildPlugins, withBuildPlugins } from "../plugins.ts";
 import { getChunkName, libManualChunks } from "../chunks.ts";
+import { virtualFilters } from "./_virtual-filters.ts";
 
 export const getRollupConfig = async (nitro: Nitro): Promise<RollupConfig> => {
   const base = await baseBuildConfig(nitro);
@@ -76,6 +78,8 @@ export const getRollupConfig = async (nitro: Nitro): Promise<RollupConfig> => {
       manualChunks: libManualChunks,
     },
   } satisfies RollupConfig;
+
+  config.plugins = (config.plugins as Plugin[]).map((plugin) => virtualFilters(plugin));
 
   config = defu(nitro.options.rollupConfig as any, config);
 
