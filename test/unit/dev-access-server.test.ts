@@ -168,9 +168,19 @@ describe("dev server access", () => {
     expect(page.headers["x-dev-access"]).toBe("device");
     expect(page.body).not.toMatch(rootDir);
     expect(page.body).toMatch("This development server is protected");
-    expect(page.body).toMatch('autocomplete="one-time-code"');
-    expect(page.body).toMatch('autocapitalize="characters"');
-    expect(page.body).not.toMatch("inputmode");
+    // Works without scripts: a form posts to the access route, and returns to the page
+    expect(page.body).not.toMatch(/<script|\son\w+=/i);
+    expect(page.headers["content-security-policy"]).not.toMatch("script-src");
+    expect(page.headers["content-security-policy"]).toMatch("form-action 'self'");
+    expect(page.body).toMatch('<form method="post" action="/_nitro/access">');
+    expect(page.body).toMatch('name="return" value="/somewhere"');
+    const quoted = await foreign("/a\"><b>?x='", { headers: { "sec-fetch-mode": "navigate" } });
+    expect(quoted.body).not.toMatch(/"><b>|x='/);
+    const verify = await postForm(foreign, { action: "request", return: "/somewhere" });
+    expect(verify.body).toMatch('autocomplete="one-time-code"');
+    expect(verify.body).toMatch('autocapitalize="characters"');
+    expect(verify.body).toMatch('name="return" value="/somewhere"');
+    expect(verify.body).not.toMatch("inputmode");
     // The route is the only mention of the framework
     expect(page.body.replaceAll("/_nitro/access", "")).not.toMatch(/nitro/i);
 
@@ -223,8 +233,8 @@ describe("dev server access", () => {
     expect((await verifyCode(foreign, b.secret, a.code)).status).toBe(403);
     expect((await verifyCode(foreign, "", a.code)).status).toBe(410);
     expect((await verifyCode(foreign, `${a.secret}x`, a.code)).status).toBe(410);
-    expect((await verifyCode(foreign, a.secret, a.code)).status).toBe(200);
-    expect((await verifyCode(foreign, b.secret, b.code)).status).toBe(200);
+    expect((await verifyCode(foreign, a.secret, a.code)).status).toBe(303);
+    expect((await verifyCode(foreign, b.secret, b.code)).status).toBe(303);
     await removeGrants(accessDir(rootDir));
   });
 
@@ -234,32 +244,42 @@ describe("dev server access", () => {
     for (let remaining = 4; remaining >= 0; remaining--) {
       const res = await verifyCode(foreign, secret, wrong);
       expect(res.status).toBe(403);
-      expect(JSON.parse(res.body)).toMatchObject({ remaining });
+      expect(res.body).toMatch(
+        remaining ? `${remaining} ${remaining === 1 ? "try" : "tries"} left` : "Request a new one"
+      );
       expect(res.body).not.toMatch(code);
     }
     expect((await verifyCode(foreign, secret, code)).status).toBe(410);
   });
 
-  it("answers access calls without reading a request body", async () => {
-    for (const kind of ["request", "verify"]) {
-      const status = await new Promise<number>((resolve, reject) => {
-        const req = httpRequest({
-          host: "127.0.0.1",
-          port,
-          path: "/_nitro/access",
-          method: "POST",
-          headers: { host: "dev.example", "x-dev-access": kind, "x-dev-access-secret": "unknown" },
-        });
-        req.setTimeout(2000, () => req.destroy(new Error(`${kind}: no answer`)));
-        req.on("error", reject);
-        req.on("response", (res) => {
-          resolve(res.statusCode!);
-          req.destroy();
-        });
-        // Chunked, never ended
-        req.write("x".repeat(1024));
+  it("refuses access calls without a short form body, without waiting for it", async () => {
+    const status = await new Promise<number>((resolve, reject) => {
+      const req = httpRequest({
+        host: "127.0.0.1",
+        port,
+        path: "/_nitro/access",
+        method: "POST",
+        headers: { host: "dev.example", "content-type": "application/x-www-form-urlencoded" },
       });
-      expect(status).toBe(kind === "request" ? 201 : 410);
+      req.setTimeout(2000, () => req.destroy(new Error("no answer")));
+      req.on("error", reject);
+      req.on("response", (res) => {
+        resolve(res.statusCode!);
+        req.destroy();
+      });
+      // Chunked, never ended
+      req.write("action=request&x=".padEnd(1024, "x"));
+    });
+    expect(status).toBe(403);
+    const form = { "content-type": "application/x-www-form-urlencoded" };
+    for (const [headers, body] of [
+      [form, `action=request&x=${"x".repeat(5000)}`],
+      [{ "content-type": "application/json" }, "action=request"],
+      [form, "action=other"],
+      [{ ...form, origin: "https://site.example" }, "action=request"],
+    ] as const) {
+      const res = await foreign("/_nitro/access", { method: "POST", headers, body });
+      expect(res.status, body.slice(0, 20)).toBe(403);
     }
   });
 
@@ -308,7 +328,7 @@ describe("dev server access", () => {
     const lan: Remote = (path, opts = {}) => send(lanIP!, port, path, opts);
     const { secret, code } = await requestCode(lan);
     const res = await verifyCode(lan, secret, code, true);
-    expect(JSON.parse(res.body)).toMatchObject({ status: "approved", message: "Approved." });
+    expect(res.status).toBe(303);
     expect((await lan("/api")).status).toBe(200);
     await removeGrants(accessDir(rootDir));
     await devServer.access.state.grants.sync();
@@ -320,7 +340,9 @@ describe("dev server access", () => {
     const { secret, code } = await requestCode(foreign);
     const res = await verifyCode(foreign, secret, code, true);
     expect(res.status).toBe(200);
-    expect(JSON.parse(res.body).message).toMatch("Other apps of this device are not");
+    expect(res.body).toMatch("Other apps of this device are not");
+    expect(res.body).toMatch('<a class="button" href="/">Continue</a>');
+    expect(res.headers["set-cookie"]![0]).toMatch(/^dev_session_/);
     expect((await foreign("/api")).status).toBe(403);
     await removeGrants(accessDir(rootDir));
   });
@@ -461,7 +483,8 @@ describe("dev server access options", () => {
       expect(statuses.filter((status) => status === 403)).toHaveLength(30);
       const refused = await remote("/_nitro/access", {
         method: "POST",
-        headers: { "x-dev-access": "request" },
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: "action=request",
       });
       expect(refused.status).toBe(429);
       expect(logs.at(-1)).toMatch("Access codes are paused");
@@ -589,28 +612,25 @@ function resetDuringRequest(
 
 /** Request access as a browser: the code is only shown in the terminal of the dev server. */
 async function requestCode(remote: Remote) {
-  const res = await remote("/_nitro/access", {
-    method: "POST",
-    headers: { "x-dev-access": "request" },
-  });
-  expect(res.status).toBe(201);
-  const { secret } = JSON.parse(res.body);
+  const res = await postForm(remote, { action: "request" });
+  expect(res.status).toBe(200);
+  const secret = res.body.match(/name="secret" value="([\w-]+)"/)![1]!;
   const line = logs.filter((log) => log.startsWith("Access code for")).at(-1)!;
   const code = line.match(/│ {3}([A-Z2-9]{4}) {3}│/)![1]!;
   expect(res.body).not.toMatch(code);
   expect(JSON.stringify(res.headers)).not.toMatch(code);
-  return { secret: secret as string, code };
+  return { secret, code };
 }
 
 function verifyCode(remote: Remote, secret: string, code: string, ip = false) {
+  return postForm(remote, { action: "verify", secret, code, ...(ip ? { ip: "1" } : {}) });
+}
+
+function postForm(remote: Remote, fields: Record<string, string>) {
   return remote("/_nitro/access", {
     method: "POST",
-    headers: {
-      "x-dev-access": "verify",
-      "x-dev-access-secret": secret,
-      "x-dev-access-code": code,
-      ...(ip ? { "x-dev-access-ip": "1" } : {}),
-    },
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams(fields).toString(),
   });
 }
 
@@ -619,9 +639,10 @@ async function approveDevice(remote: Remote) {
   const approved = await verifyCode(
     remote,
     secret,
-    `${code.slice(0, 3)}-${code.slice(3)}`.toLowerCase()
+    ` ${code.slice(0, 2)} ${code.slice(2)}`.toLowerCase()
   );
-  expect(approved.status).toBe(200);
+  expect(approved.status).toBe(303);
+  expect(approved.headers.location).toBe("/");
   const setCookie = approved.headers["set-cookie"]![0]!;
   expect(setCookie).toMatch(/HttpOnly/);
   expect(setCookie).toMatch(/SameSite=Lax/);

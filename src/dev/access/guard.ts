@@ -20,7 +20,7 @@ import {
   isPageRequest,
   normalizePath,
 } from "./_rules.ts";
-import { handleAccessRoute } from "./_route.ts";
+import { handleAccessRoute, isSitePath } from "./_route.ts";
 
 /**
  * Where a request reaches Nitro:
@@ -213,8 +213,8 @@ export class DevAccess {
       return {
         response: accessPage({
           accessURL: this.accessURL,
-          baseURL: this.nitro.options.baseURL || "/",
           status: 403,
+          returnTo: ctx.method === "GET" && isSitePath(ctx.url) ? ctx.url : undefined,
         }),
       };
     }

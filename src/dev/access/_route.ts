@@ -1,18 +1,12 @@
 import type { AccessContext } from "./_request.ts";
 import type { DevAccess, ResolvedAccessControl } from "./guard.ts";
-import { CODE_TTL } from "./_codes.ts";
 import { GRANT_TTL } from "./_grants.ts";
 import { normalizeIP, refuseIPGrant } from "./_ip.ts";
 import { boxed, describeClient, printable, ringTerminal } from "./_notify.ts";
-import {
-  PAGE_CALL_HEADER,
-  PAGE_CODE_HEADER,
-  PAGE_IP_HEADER,
-  PAGE_SECRET_HEADER,
-  accessPage,
-  securityHeaders,
-} from "./_page.ts";
-import { forbiddenResponse } from "./_page.ts";
+import { accessPage, forbiddenResponse, securityHeaders } from "./_page.ts";
+
+const MAX_FORM_LENGTH = 4096;
+const FORM_TIMEOUT = 5000;
 
 /**
  * The access route (`/_nitro/access`): the page of clients that are not approved yet (`GET`), and
@@ -28,29 +22,29 @@ export async function handleAccessRoute(
   if (!info.opts.enabled) {
     return new Response(null, { status: 404, headers: securityHeaders("disabled") });
   }
+  const accessURL = access.accessURL;
   if (ctx.method === "GET" || ctx.method === "HEAD") {
+    const back = new URL(ctx.url, "http://localhost").searchParams.get("return");
     if (info.allowed) {
-      const back = new URL(ctx.url, "http://localhost").searchParams.get("return");
-      const location = isSitePath(back) ? back : baseURL;
-      return new Response(null, {
-        status: 303,
-        headers: { ...securityHeaders("allowed"), location },
-      });
+      return redirect(isSitePath(back) ? back : baseURL);
     }
-    return accessPage({ accessURL: access.accessURL, baseURL, status: 200 });
+    return accessPage({ accessURL, status: 200, returnTo: isSitePath(back) ? back : undefined });
   }
-  const kind = ctx.header(PAGE_CALL_HEADER);
-  if (ctx.method !== "POST" || info.crossSite || (kind !== "request" && kind !== "verify")) {
-    return forbiddenResponse({ reason: "access", json: true, message: "Invalid request." });
+  const form = ctx.method === "POST" && !info.crossSite ? await readForm(ctx) : undefined;
+  const action = form?.get("action");
+  if (!form || (action !== "request" && action !== "verify")) {
+    return forbiddenResponse({ reason: "access", json: false, message: "Invalid request." });
   }
+  const back = form.get("return");
+  const returnTo = isSitePath(back) ? back : undefined;
   if (info.allowed) {
-    return json(409, { message: "This device can already access the development server." });
+    return redirect(returnTo || baseURL);
   }
   const { codes, notices } = access.state;
   const peer = normalizeIP(ctx.peer);
   const ip = printable(peer || "an unknown address", 64);
 
-  if (kind === "request") {
+  if (action === "request") {
     const label = describeClient(ctx.header("user-agent"));
     const created = codes.create(ip, label);
     // The code is only ever shown in the terminal: a request whose code cannot be shown is refused
@@ -66,40 +60,55 @@ export async function handleAccessRoute(
         codes.delete(created.secret);
       }
       notifyPaused(access);
-      return json(429, { message: "Access cannot be requested right now. Try again later." });
+      return accessPage({
+        accessURL,
+        returnTo,
+        status: 429,
+        message: "Access cannot be requested right now. Try again later.",
+      });
     }
     ringTerminal("Development server: a device requests access");
-    return json(201, { secret: created.secret, expiresIn: CODE_TTL / 1000 });
+    return accessPage({ accessURL, returnTo, status: 200, step: "verify", secret: created.secret });
   }
 
-  const secret = ctx.header(PAGE_SECRET_HEADER) || "";
-  // Headers only: calls of clients without access never read a body
-  const code = (ctx.header(PAGE_CODE_HEADER) || "").slice(0, 32);
+  const secret = (form.get("secret") || "").slice(0, 128);
+  const code = (form.get("code") || "").slice(0, 32);
   const result = secret ? codes.verify(secret, code) : ({ status: "unknown" } as const);
   if (result.status === "wrong") {
     if (result.paused) {
       notifyPaused(access);
     }
-    return json(403, {
-      message: result.remaining > 0 ? "Wrong code." : "Wrong code. Request a new one.",
-      remaining: result.remaining,
-    });
+    const left = result.remaining;
+    return left > 0
+      ? accessPage({
+          accessURL,
+          returnTo,
+          status: 403,
+          step: "verify",
+          secret,
+          message: `Wrong code. ${left} ${left === 1 ? "try" : "tries"} left.`,
+        })
+      : accessPage({ accessURL, returnTo, status: 403, message: "Wrong code. Request a new one." });
   }
   if (result.status !== "approved") {
     if (result.status === "paused") {
       notifyPaused(access);
     }
-    return json(410, { message: "This request has ended. Request access again." });
+    return accessPage({
+      accessURL,
+      returnTo,
+      status: 410,
+      message: "This request has ended. Request access again.",
+    });
   }
 
   const session = await access.state.grants.add("session");
-  let message = "Approved.";
+  let ipRefused = false;
   let ipApproved = false;
-  if (ctx.header(PAGE_IP_HEADER) === "1") {
+  if (form.get("ip") === "1") {
     const refused = peer ? await refuseIPGrant(peer) : "it is unknown.";
     if (refused) {
-      message =
-        "This browser is approved. Other apps of this device are not: its IP address cannot be approved.";
+      ipRefused = true;
       access.nitro.logger.info(`Not approving the IP address ${ip}: ${refused}`);
     } else {
       await access.state.grants.add("ip", peer);
@@ -109,19 +118,37 @@ export async function handleAccessRoute(
   access.nitro.logger.info(
     `Approved ${ip} (${result.request.label})${ipApproved ? " and its IP address" : ""} for 24 hours.`
   );
-  const res = json(200, { status: "approved", message });
-  res.headers.set(
-    "set-cookie",
-    [
-      `${access.state.cookieName}=${session}`,
-      "Path=/",
-      "HttpOnly",
-      "SameSite=Lax",
-      `Max-Age=${GRANT_TTL / 1000}`,
-      ...(ctx.secure ? ["Secure"] : []),
-    ].join("; ")
+  const cookie = [
+    `${access.state.cookieName}=${session}`,
+    "Path=/",
+    "HttpOnly",
+    "SameSite=Lax",
+    `Max-Age=${GRANT_TTL / 1000}`,
+    ...(ctx.secure ? ["Secure"] : []),
+  ].join("; ");
+  const location = returnTo || baseURL;
+  if (ipRefused) {
+    return accessPage({
+      accessURL,
+      status: 200,
+      step: "done",
+      location,
+      headers: { "set-cookie": cookie },
+      message:
+        "This browser is approved. Other apps of this device are not: its IP address cannot be approved.",
+    });
+  }
+  return redirect(location, { "set-cookie": cookie });
+}
+
+/** Whether a value is a path of this site (to send a client back to). */
+export function isSitePath(path: string | null): path is string {
+  return (
+    !!path &&
+    path.length <= 2048 &&
+    /^\/(?!\/)[^\\\u0000-\u001F\u007F]*$/.test(path) &&
+    new URL(path, "http://localhost").origin === "http://localhost"
   );
-  return res;
 }
 
 function notifyPaused(access: DevAccess) {
@@ -136,17 +163,36 @@ function notifyPaused(access: DevAccess) {
   }
 }
 
-function isSitePath(path: string | null): path is string {
-  return (
-    !!path &&
-    /^\/(?!\/)[^\\\u0000-\u001F\u007F]*$/.test(path) &&
-    new URL(path, "http://localhost").origin === "http://localhost"
-  );
+function redirect(location: string, headers?: Record<string, string>) {
+  return new Response(null, {
+    status: 303,
+    headers: { ...securityHeaders("allowed"), location, ...headers },
+  });
 }
 
-function json(status: number, data: unknown) {
-  return new Response(JSON.stringify(data), {
-    status,
-    headers: { "content-type": "application/json", ...securityHeaders("access") },
+/** The form of the access page: a short URL-encoded body, read from clients without access. */
+async function readForm(ctx: AccessContext): Promise<URLSearchParams | undefined> {
+  const length = Number(ctx.header("content-length"));
+  const type = ctx.header("content-type") || "";
+  if (
+    !/^application\/x-www-form-urlencoded\b/i.test(type) ||
+    !Number.isInteger(length) ||
+    length < 0 ||
+    length > MAX_FORM_LENGTH
+  ) {
+    return;
+  }
+  let clear = () => {};
+  const timeout = new Promise<undefined>((resolve) => {
+    const timer = setTimeout(resolve, FORM_TIMEOUT);
+    clear = () => clearTimeout(timer);
   });
+  try {
+    const text = await Promise.race([ctx.request().text(), timeout]).catch(() => undefined);
+    return text === undefined || text.length > MAX_FORM_LENGTH
+      ? undefined
+      : new URLSearchParams(text);
+  } finally {
+    clear();
+  }
 }
