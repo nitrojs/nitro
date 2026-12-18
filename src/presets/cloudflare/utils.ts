@@ -2,13 +2,12 @@ import type { Nitro } from "nitro/types";
 import type { WranglerConfig, CloudflarePagesRoutes } from "./types.ts";
 import { existsSync } from "node:fs";
 import { readFile, rename } from "node:fs/promises";
-import { relative, dirname, extname } from "node:path";
 import { writeFile } from "../_utils/fs.ts";
 import { parseTOML, parseJSONC } from "confbox";
 import { readGitConfig, readPackageJSON, findNearestFile } from "pkg-types";
 import { createDefu, defu } from "defu";
 import { glob } from "tinyglobby";
-import { join, resolve } from "pathe";
+import { dirname, extname, join, relative, resolve } from "pathe";
 import {
   joinURL,
   withLeadingSlash,
