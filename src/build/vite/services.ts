@@ -32,6 +32,47 @@ export function viteServiceLoader(ctx: NitroPluginContext, name: string): NitroS
   };
 }
 
+/** Records the entry chunk of each service build and writes its manifest next to the output. */
+export function nitroServiceEntry(ctx: NitroPluginContext): VitePlugin {
+  return {
+    name: "nitro:service-entry",
+    sharedDuringBuild: true,
+    apply: (_config, configEnv) => !configEnv.isPreview,
+    // Bundle hooks convert every output chunk, so they only run for the service environments
+    applyToEnvironment: (env) => env.name !== "nitro" && env.config.consumer === "server",
+
+    generateBundle(_options, bundle) {
+      const name = this.environment.name;
+      const service = ctx.services[name];
+      if (!service) {
+        return;
+      }
+      const serviceEntry = service.entry ? resolve(service.entry) : undefined;
+      let entryFile: string | undefined;
+      for (const file of Object.values(bundle)) {
+        if (file.type !== "chunk" || !file.isEntry) {
+          continue;
+        }
+        if (serviceEntry && file.facadeModuleId && resolve(file.facadeModuleId) === serviceEntry) {
+          entryFile = file.fileName;
+          break;
+        }
+        // Fallback: use first entry chunk if no facadeModuleId match
+        entryFile ??= file.fileName;
+      }
+      if (entryFile === undefined) {
+        this.error(`No entry point found for service "${name}".`);
+      }
+      ctx._entryPoints[name] = entryFile;
+      this.emitFile({
+        type: "asset",
+        fileName: SERVICE_MANIFEST_FILE,
+        source: JSON.stringify({ entry: entryFile }),
+      });
+    },
+  };
+}
+
 // Service environments (e.g. SSR) must not bundle their own copy of `nitro/*`
 // runtime modules. In dev, imports are proxied to the Nitro environment via
 // __VITE_ENVIRONMENT_RUNNER_IMPORT__. In prod, they are externalized (see createServiceEnvironment).
