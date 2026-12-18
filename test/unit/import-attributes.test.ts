@@ -75,6 +75,7 @@ describe("import attributes transform", () => {
       `await import("./a.txt", { "with" /* : */ : { "type": "bytes" } });`,
       `await import("./a.txt", { "w\\u0069th": { type: "text" } });`,
       `const label = "with //"; await import("./a.txt", { with: { type: "text" } });`,
+      `const label = "with /*";\nawait import("./a.txt", { with // a\n: { type: "text" } }); /*\n*/ // b\n;`,
     ];
     for (const code of typedImports) {
       expect(filter.code.test(code), code).toBe(true);

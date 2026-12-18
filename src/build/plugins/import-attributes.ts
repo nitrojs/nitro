@@ -19,6 +19,7 @@ type ImportType = (typeof TYPES)[number];
 const ATTR_RE = /["']?type["']?\s*:\s*["'](bytes|text)["']/;
 const CLAUSE_KEYWORD_RE = /with|assert|\\[ux]/g;
 const LINE_TERMINATOR_RE = /[\n\r\u2028\u2029]/g;
+const BLOCK_COMMENT_END_RE = /\*\//g;
 const JS_ID_RE = /\.[cm]?[jt]sx?(\?.*)?$/;
 
 // A module specifier with a `bytes` or `text` type attribute
@@ -130,11 +131,12 @@ function findTypedImports(
 }
 
 // Whether a `with` or `assert` keyword (or option key) is followed by `{`, past whitespace and
-// comments. Comment and whitespace ends are reused across keywords so that the scan stays
-// linear. Escapes (e.g. a `"w\u0069th"` key) are left to the parser.
+// comments. Comment ends are looked up in sorted lists and whitespace ends are reused, so the
+// scan does not go over the same code for each keyword. Escapes (e.g. a `"w\u0069th"` key) are
+// left to the parser.
 function hasAttributesClause(code: string): boolean {
-  let blockEnd = -1;
-  let lineEnd = -1;
+  let blockEnds: number[] | undefined;
+  let lineEnds: number[] | undefined;
   const spaceEnds = new Map<number, number>();
   for (const match of code.matchAll(CLAUSE_KEYWORD_RE)) {
     if (match[0][0] === "\\") {
@@ -154,19 +156,15 @@ function hasAttributesClause(code: string): boolean {
         colon = true;
         i++;
       } else if (code.startsWith("/*", i)) {
-        if (blockEnd < i + 2) {
-          blockEnd = code.indexOf("*/", i + 2);
-          if (blockEnd === -1) {
-            return true; // Unterminated: left to the parser
-          }
+        blockEnds ??= indexesOf(code, BLOCK_COMMENT_END_RE);
+        const end = firstFrom(blockEnds, i + 2);
+        if (end === undefined) {
+          return true; // Unterminated: left to the parser
         }
-        i = blockEnd + 2;
+        i = end + 2;
       } else if (code.startsWith("//", i)) {
-        if (lineEnd < i + 2) {
-          LINE_TERMINATOR_RE.lastIndex = i + 2;
-          lineEnd = LINE_TERMINATOR_RE.exec(code)?.index ?? code.length;
-        }
-        i = lineEnd + 1;
+        lineEnds ??= indexesOf(code, LINE_TERMINATOR_RE);
+        i = (firstFrom(lineEnds, i + 2) ?? code.length) + 1;
       } else if (/\s/.test(char)) {
         let end = spaceEnds.get(i);
         if (end === undefined) {
@@ -183,6 +181,25 @@ function hasAttributesClause(code: string): boolean {
     }
   }
   return false;
+}
+
+function indexesOf(code: string, re: RegExp): number[] {
+  return Array.from(code.matchAll(re), (match) => match.index);
+}
+
+// First of the sorted `indexes` that is at least `from`
+function firstFrom(indexes: number[], from: number): number | undefined {
+  let low = 0;
+  let high = indexes.length;
+  while (low < high) {
+    const mid = (low + high) >>> 1;
+    if (indexes[mid]! < from) {
+      low = mid + 1;
+    } else {
+      high = mid;
+    }
+  }
+  return indexes[low];
 }
 
 // The `with { ... }` clause has no node of its own: its closing brace is the first
