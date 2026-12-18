@@ -7,7 +7,6 @@ import {
   AccessCodes,
   CODE_ALPHABET,
   CODE_TTL,
-  formatCode,
   normalizeCode,
   MAX_FAILURES,
   MAX_TRIES,
@@ -40,21 +39,20 @@ describe("dev access: access codes", () => {
     const codes = new AccessCodes();
     const a = codes.create("10.0.0.2", "Safari, iPhone")!;
     const b = codes.create("10.0.0.3", "Chrome, Android")!;
-    expect(a.request.code).toMatch(/^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{6}$/);
+    expect(a.request.code).toMatch(/^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{4}$/);
     expect(codes.verify(b.secret, a.request.code).status).not.toBe("approved");
     expect(codes.verify("other", a.request.code)).toEqual({ status: "unknown" });
     expect(
       codes.verify(
         a.secret,
-        ` ${a.request.code.slice(0, 3)}-${a.request.code.slice(3).toLowerCase()} `
+        ` ${a.request.code.slice(0, 2)} ${a.request.code.slice(2).toLowerCase()} `
       )
     ).toMatchObject({ status: "approved", request: { ip: "10.0.0.2", label: "Safari, iPhone" } });
     expect(codes.verify(a.secret, a.request.code)).toEqual({ status: "unknown" });
   });
 
   it("are formatted and typed without ambiguous characters", () => {
-    expect(formatCode("K7F2QD")).toBe("K7F-2QD");
-    expect(normalizeCode(" k7f-2qd ")).toBe("K7F2QD");
+    expect(normalizeCode(" k7-fq ")).toBe("K7FQ");
     const seen = new Set<string>();
     for (let i = 0; i < 100; i++) {
       seen.add(new AccessCodes().create("10.0.0.2", "a")!.request.code);
@@ -285,9 +283,7 @@ describe("dev access: notices", () => {
   });
 
   it("shows a code in a box", () => {
-    expect(boxed("K7F-2QD")).toBe(
-      ["  ╭─────────────╮", "  │   K7F-2QD   │", "  ╰─────────────╯"].join("\n")
-    );
+    expect(boxed("K7FQ")).toBe(["  ╭──────────╮", "  │   K7FQ   │", "  ╰──────────╯"].join("\n"));
   });
 
   it("print values of requests without control characters", () => {

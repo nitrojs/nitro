@@ -1,6 +1,6 @@
 import type { AccessContext } from "./_request.ts";
 import type { DevAccess, ResolvedAccessControl } from "./guard.ts";
-import { CODE_TTL, formatCode } from "./_codes.ts";
+import { CODE_TTL } from "./_codes.ts";
 import { GRANT_TTL } from "./_grants.ts";
 import { normalizeIP, refuseIPGrant } from "./_ip.ts";
 import { boxed, describeClient, printable, ringTerminal } from "./_notify.ts";
@@ -58,7 +58,7 @@ export async function handleAccessRoute(
       created &&
       notices.notify(
         `code:${created.request.expires}:${created.request.code}`,
-        `Access code for ${ip} (${label}), valid for 5 minutes:\n\n${boxed(formatCode(created.request.code))}\n`,
+        `Access code for ${ip} (${label}), valid for 5 minutes:\n\n${boxed(created.request.code)}\n`,
         { interval: 0, channel: "codes" }
       );
     if (!created || !shown) {

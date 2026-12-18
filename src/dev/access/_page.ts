@@ -147,7 +147,7 @@ export function accessPage(opts: { accessURL: string; baseURL: string; status: n
 <button id="request" type="button">Request access</button>
 <form id="verify" hidden>
 <p id="hint">Type the access code shown in the terminal of the development server.</p>
-<input id="code" type="text" autocomplete="one-time-code" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="go" maxlength="9" placeholder="XXX-XXX" aria-label="Access code" aria-describedby="hint" required>
+<input id="code" type="text" autocomplete="one-time-code" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="go" maxlength="4" placeholder="XXXX" aria-label="Access code" aria-describedby="hint" required>
 <label><input id="ip" type="checkbox"> Also allow other apps on this device</label>
 <button id="submit" type="submit">Continue</button>
 </form>

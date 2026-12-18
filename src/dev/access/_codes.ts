@@ -11,7 +11,7 @@ const FAILURE_WINDOW = 60 * 60_000;
 
 /** Letters and digits that cannot be mistaken for one another (no 0/O, 1/I/L). */
 export const CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
-const CODE_LENGTH = 6;
+const CODE_LENGTH = 4;
 
 const MAX_PENDING = 20;
 const MAX_PENDING_PER_IP = 3;
@@ -31,7 +31,7 @@ export type VerifyResult =
   | { status: "unknown" | "paused" };
 
 /**
- * Access requests of browsers. A request gets a 6-character code, shown in the terminal of the dev
+ * Access requests of browsers. A request gets a 4-character code, shown in the terminal of the dev
  * server only, and a secret kept by the browser: the code is only accepted with that secret. Each
  * request has 5 tries, and 30 wrong codes per hour (whatever the request or client) pause codes.
  */
@@ -116,11 +116,6 @@ export function useAccessCodes(rootDir: string): AccessCodes {
     store.set(rootDir, (codes = new AccessCodes()));
   }
   return codes;
-}
-
-/** `K7F2QD` → `K7F-2QD`. */
-export function formatCode(code: string): string {
-  return `${code.slice(0, 3)}-${code.slice(3)}`;
 }
 
 /** A typed code: case-insensitive, without spaces and dashes. */
