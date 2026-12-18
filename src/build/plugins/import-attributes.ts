@@ -163,10 +163,7 @@ function hasAttributesClause(code: string): boolean {
       } else if (code.startsWith("//", i)) {
         if (lineEnd < i + 2) {
           LINE_TERMINATOR_RE.lastIndex = i + 2;
-          lineEnd = LINE_TERMINATOR_RE.exec(code)?.index ?? -1;
-          if (lineEnd === -1) {
-            return false;
-          }
+          lineEnd = LINE_TERMINATOR_RE.exec(code)?.index ?? code.length;
         }
         i = lineEnd + 1;
       } else if (/\s/.test(char)) {
