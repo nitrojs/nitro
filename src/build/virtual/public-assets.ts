@@ -243,9 +243,7 @@ export function resolveAsset (id, encodings) {
       id: "#nitro/virtual/public-assets-node",
       template: () => {
         // Dev asset paths are absolute, and the Vite dev runner does not set `__nitro_main__`
-        const path = nitro.options.dev
-          ? "assets[id].path"
-          : "resolve(dirname(fileURLToPath(globalThis.__nitro_main__)), assets[id].path)";
+        const path = nitro.options.dev ? "assets[id].path" : "resolve(_baseDir(), assets[id].path)";
         return /* js */ `
 import { promises as fsp } from 'node:fs'
 import { Readable } from 'node:stream'
@@ -255,6 +253,13 @@ import assets from '#nitro/virtual/public-assets-data'
 // Larger files are streamed: fsp.readFile refuses files over 2 GiB, and streaming
 // responses lose their Content-Length on some runtimes, so small files stay buffered
 const MAX_BUFFERED_SIZE = 2 ** 30
+// Asset paths are relative to the server dir. Inside a \`bun build --compile\` executable
+// \`__nitro_main__\` points into Bun's virtual fs (/$bunfs/ or B:\\~BUN\\), which has no
+// public files, so resolve against the executable (placed in the server dir) instead.
+function _baseDir () {
+  const main = fileURLToPath(globalThis.__nitro_main__)
+  return /^(\\/\\$bunfs\\/|\\/?[A-Za-z]:[\\\\/]~BUN[\\\\/])/.test(main) ? dirname(process.execPath) : dirname(main)
+}
 export function readAsset (id, range) {
   const path = ${path}
   // Public dirs might be pruned after the build (uploaded to a CDN, sourcemaps

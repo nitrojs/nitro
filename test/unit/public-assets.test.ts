@@ -88,6 +88,19 @@ describe("virtual/public-assets node reader", () => {
     expect(normalize(reads.at(-1)!)).toBe(`${PUBLIC_DIR}/index.html`);
   });
 
+  // Inside `bun build --compile` executables `__nitro_main__` points into Bun's virtual
+  // fs, which holds no public files: resolve against the executable instead.
+  it.each(["file:///$bunfs/root/index.mjs", "file:///B:/~BUN/root/index.mjs"])(
+    "resolves against the executable when main is in Bun's virtual fs (%s)",
+    async (main) => {
+      const { readAsset, reads } = loadReadAsset(nodeReaderTemplate(), undefined, { main });
+      await readAsset("/index.html");
+      expect(normalize(reads.at(-1)!)).toBe(
+        normalize(resolve(dirname(process.execPath), "../public/index.html"))
+      );
+    }
+  );
+
   // The node reader reads `assets[id].path` (a build-time validated, public-relative
   // path), never the decoded `id`. So even a manifest key that looks like a `..`
   // traversal resolves to its real on-disk file inside public/, never the server bundle.
