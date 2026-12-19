@@ -78,11 +78,14 @@ export async function generateImmutableManifest(nitro: Nitro) {
     absolute: false,
     dot: true,
   });
+  const flags = nitro._assetsImmutable;
+  const immutableFiles = flags ? files.filter((file) => flags.get(file)) : files;
+  const skippedFiles = flags ? files.filter((file) => !flags.get(file)).sort() : [];
 
   const manifest: ImmutableManifest = {
     version: 1,
     hashes: Object.fromEntries(
-      files.map((file) => {
+      immutableFiles.map((file) => {
         const pathname = withLeadingSlash(file);
         const url = joinURL(nitro.options.baseURL, pathname);
         return [url, url];
@@ -104,7 +107,12 @@ export async function generateImmutableManifest(nitro: Nitro) {
       `Immutable static files are enabled but no assets were emitted under \`${nitro.options.buildAssetsDir}\`. Make sure your client build uses \`nitro.options.buildAssetsDir\` as its assets directory.`
     );
   } else {
-    logger.info(`Generated immutable manifest (${files.length} files).`);
+    if (skippedFiles.length > 0) {
+      logger.warn(
+        `Excluded ${skippedFiles.length} file(s) from the immutable manifest because they are not marked immutable by the bundler: ${skippedFiles.map((file) => `\`${file}\``).join(", ")}. Use content-hashed file names (e.g. \`[hash]\`) or move fixed-name files outside \`${nitro.options.buildAssetsDir}\`.`
+      );
+    }
+    logger.info(`Generated immutable manifest (${immutableFiles.length} files).`);
   }
 }
 

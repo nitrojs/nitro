@@ -91,6 +91,14 @@ export interface Nitro {
   _clientAssetsDirs?: Set<string>;
 
   /**
+   * `immutable` flag of each output file emitted by the builder environments, keyed by
+   * `fileName`. Set only by builders that report the flag (Rolldown / Vite 8).
+   *
+   * @internal
+   */
+  _assetsImmutable?: Map<string, boolean>;
+
+  /**
    * Set by the dev server of the builder integration: replaces the matching of
    * `nitro.routing.hasRoute` in development.
    *

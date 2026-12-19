@@ -1,0 +1,92 @@
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "pathe";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { Nitro } from "nitro/types";
+import { addClientAssetsDir, recordOutputImmutable } from "../../src/build/assets.ts";
+
+const tempDirs: string[] = [];
+
+afterEach(async () => {
+  for (const dir of tempDirs.splice(0)) {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+describe("recordOutputImmutable", () => {
+  it("records boolean flags and ignores builders without them", () => {
+    const nitro = {} as Nitro;
+    recordOutputImmutable(nitro, {
+      a: { fileName: "assets/app-abc123.js", immutable: true },
+      b: { fileName: "assets/fixed.js", immutable: false },
+      c: { fileName: "assets/unknown.js" },
+    });
+    expect(nitro._assetsImmutable).toEqual(
+      new Map([
+        ["assets/app-abc123.js", true],
+        ["assets/fixed.js", false],
+      ])
+    );
+  });
+
+  it("keeps a file non-immutable if any environment reports false", () => {
+    const nitro = {} as Nitro;
+    recordOutputImmutable(nitro, {
+      a: { fileName: "assets/shared.js", immutable: true },
+    });
+    recordOutputImmutable(nitro, {
+      a: { fileName: "assets/shared.js", immutable: false },
+    });
+    expect(nitro._assetsImmutable!.get("assets/shared.js")).toBe(false);
+  });
+});
+
+describe("addClientAssetsDir", () => {
+  it("warns about files in the dir that are not immutable", async () => {
+    const root = await mkdtemp(join(tmpdir(), "nitro-client-assets-"));
+    tempDirs.push(root);
+    await mkdir(join(root, "_assets"), { recursive: true });
+    const warn = vi.fn();
+    const nitro = {
+      options: {
+        output: { publicDir: root },
+        routeRules: {},
+        publicAssets: [],
+      },
+      logger: { warn },
+      _assetsImmutable: new Map([
+        ["_assets/app-abc123.js", true],
+        ["_assets/fixed.js", false],
+        ["other/fixed.js", false],
+      ]),
+    } as unknown as Nitro;
+
+    addClientAssetsDir(nitro, "_assets");
+
+    expect(warn).toHaveBeenCalledTimes(1);
+    const message = warn.mock.calls[0][0] as string;
+    expect(message).toContain("/_assets");
+    expect(message).toContain("_assets/fixed.js");
+    expect(message).not.toContain("app-abc123.js");
+    expect(message).not.toContain("other/fixed.js");
+  });
+
+  it("does not warn when immutable flags are unavailable", async () => {
+    const root = await mkdtemp(join(tmpdir(), "nitro-client-assets-"));
+    tempDirs.push(root);
+    await mkdir(join(root, "_assets"), { recursive: true });
+    const warn = vi.fn();
+    const nitro = {
+      options: {
+        output: { publicDir: root },
+        routeRules: {},
+        publicAssets: [],
+      },
+      logger: { warn },
+    } as unknown as Nitro;
+
+    addClientAssetsDir(nitro, "_assets");
+
+    expect(warn).not.toHaveBeenCalled();
+  });
+});
