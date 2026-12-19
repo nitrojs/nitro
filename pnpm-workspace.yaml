@@ -46,6 +46,10 @@ updateConfig:
   ignoreDependencies:
     - vite7
     - miniflare
+    # Solid 2 is not supported yet by vite-plugin-solid and @solidjs/start (both need solid-js 1.x)
+    - solid-js
+    - "@solidjs/router"
+    - "@solidjs/meta"
 
 minimumReleaseAgeExcludePrune: true
 minimumReleaseAgeExclude:
