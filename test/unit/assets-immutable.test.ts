@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "pathe";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -69,6 +69,32 @@ describe("addClientAssetsDir", () => {
     expect(message).toContain("_assets/fixed.js");
     expect(message).not.toContain("app-abc123.js");
     expect(message).not.toContain("other/fixed.js");
+  });
+
+  it("warns about unflagged files on disk in the dir while ignoring compressed copies of immutable assets", async () => {
+    const root = await mkdtemp(join(tmpdir(), "nitro-client-assets-"));
+    tempDirs.push(root);
+    await mkdir(join(root, "_assets/nested"), { recursive: true });
+    await writeFile(join(root, "_assets/app-abc123.js"), "ok");
+    await writeFile(join(root, "_assets/app-abc123.js.gz"), "ok");
+    await writeFile(join(root, "_assets/nested/config.json"), "{}");
+    const warn = vi.fn();
+    const nitro = {
+      options: {
+        output: { publicDir: root },
+        routeRules: {},
+        publicAssets: [],
+      },
+      logger: { warn },
+      _assetsImmutable: new Map([["_assets/app-abc123.js", true]]),
+    } as unknown as Nitro;
+
+    addClientAssetsDir(nitro, "_assets");
+
+    expect(warn).toHaveBeenCalledTimes(1);
+    const message = warn.mock.calls[0][0] as string;
+    expect(message).toContain("_assets/nested/config.json");
+    expect(message).not.toContain("app-abc123.js");
   });
 
   it("does not warn when immutable flags are unavailable", async () => {

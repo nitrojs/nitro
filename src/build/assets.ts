@@ -1,4 +1,4 @@
-import { existsSync, promises as fsp } from "node:fs";
+import { existsSync, promises as fsp, readdirSync } from "node:fs";
 import { glob } from "tinyglobby";
 import { isDirectory, prettyPath } from "../utils/fs.ts";
 import type { Nitro, NitroOptions } from "nitro/types";
@@ -60,7 +60,7 @@ export function addClientAssetsDir(nitro: Nitro, base: string | undefined) {
   (nitro._clientAssetsDirs ??= new Set()).add(baseURL);
   const immutable = addClientAssetsRouteRule(nitro.options.routeRules, baseURL);
   if (immutable) {
-    warnNonImmutableAssets(nitro, baseURL);
+    warnNonImmutableAssets(nitro, baseURL, dir);
   }
   if (!nitro.options.publicAssets.some((asset) => normalizeBase(asset.baseURL) === baseURL)) {
     nitro.options.publicAssets.push({
@@ -129,16 +129,46 @@ function normalizeBase(base: string = "/"): string {
   return withoutTrailingSlash(join("/", base));
 }
 
-function warnNonImmutableAssets(nitro: Nitro, baseURL: string) {
+const COMPRESSED_EXT_RE = /\.(?:gz|br|zst)$/;
+
+function isFlaggedImmutable(flags: Map<string, boolean>, file: string): boolean {
+  return (
+    flags.get(file) === true ||
+    (COMPRESSED_EXT_RE.test(file) && flags.get(file.replace(COMPRESSED_EXT_RE, "")) === true)
+  );
+}
+
+function listFilesSync(dir: string, prefix: string): string[] {
+  const files: string[] = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const rel = `${prefix}${entry.name}`;
+    if (entry.isDirectory()) {
+      files.push(...listFilesSync(join(dir, entry.name), `${rel}/`));
+    } else if (entry.isFile()) {
+      files.push(rel);
+    }
+  }
+  return files;
+}
+
+function warnNonImmutableAssets(nitro: Nitro, baseURL: string, dir: string) {
   const flags = nitro._assetsImmutable;
   if (!flags) {
     return;
   }
   const prefix = `${baseURL.slice(1)}/`;
-  const files = [...flags]
-    .filter(([file, immutable]) => !immutable && file.startsWith(prefix))
-    .map(([file]) => file)
-    .sort();
+  const nonImmutable = new Set<string>();
+  for (const [file, immutable] of flags) {
+    if (!immutable && file.startsWith(prefix)) {
+      nonImmutable.add(file);
+    }
+  }
+  for (const file of listFilesSync(dir, prefix)) {
+    if (!isFlaggedImmutable(flags, file)) {
+      nonImmutable.add(file);
+    }
+  }
+  const files = [...nonImmutable].sort();
   if (files.length > 0) {
     nitro.logger.warn(
       `Client assets directory \`${baseURL}\` is cached as immutable but contains files that are not marked immutable by the bundler: ${files.map((file) => `\`${file}\``).join(", ")}. Use content-hashed file names (e.g. \`[hash]\`) or set a custom \`cache-control\` route rule for \`${baseURL}/**\`.`
