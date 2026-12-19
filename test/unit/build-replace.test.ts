@@ -5,6 +5,7 @@ import { replace } from "../../src/build/plugins/replace.ts";
 type TransformHook = Extract<NonNullable<Plugin["transform"]>, { handler: unknown }>;
 
 const ctx = {} as TransformPluginContext;
+const transformOptions = {} as Parameters<TransformHook["handler"]>[2];
 
 describe("replace plugin", () => {
   it("adds a `code` filter matching the escaped keys", () => {
@@ -21,10 +22,12 @@ describe("replace plugin", () => {
   it("keeps replacing in modules matching the filter", async () => {
     const plugin = replace({ "import.meta.dev": "false" });
     const { handler } = plugin.transform as TransformHook;
-    const result = (await handler.call(ctx, "if (import.meta.dev) {}", "/src/index.ts")) as Exclude<
-      TransformResult,
-      string
-    >;
+    const result = (await handler.call(
+      ctx,
+      "if (import.meta.dev) {}",
+      "/src/index.ts",
+      transformOptions
+    )) as Exclude<TransformResult, string>;
     expect(result?.code).toBe("if (false) {}");
   });
 
@@ -34,7 +37,8 @@ describe("replace plugin", () => {
     const result = await handler.call(
       ctx,
       'export default "import.meta.dev"',
-      "\0virtual:nitro:raw:/src/file.txt.js"
+      "\0virtual:nitro:raw:/src/file.txt.js",
+      transformOptions
     );
     expect(result).toBeNull();
   });
@@ -42,6 +46,23 @@ describe("replace plugin", () => {
   it("does not add a filter without keys", () => {
     const plugin = replace({});
     expect(typeof (plugin.transform as ObjectHook<unknown>)).toBe("function");
+  });
+
+  it("generates source maps unless disabled", async () => {
+    const transform = async (opts?: { transformSourcemaps?: boolean }) => {
+      const { handler } = replace({ "import.meta.dev": "false" }, opts).transform as TransformHook;
+      return (await handler.call(
+        ctx,
+        "if (import.meta.dev) {}",
+        "/src/index.ts",
+        transformOptions
+      )) as Exclude<TransformResult, string>;
+    };
+    expect((await transform())?.map).toBeDefined();
+    expect((await transform({ transformSourcemaps: true }))?.map).toBeDefined();
+    const withoutMap = await transform({ transformSourcemaps: false });
+    expect(withoutMap?.code).toBe("if (false) {}");
+    expect(withoutMap?.map).toBeUndefined();
   });
 
   it("does not replace in chunks", () => {

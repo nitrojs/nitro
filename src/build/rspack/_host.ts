@@ -1,6 +1,7 @@
 import type { Nitro } from "nitro/types";
 import type { Plugin } from "rollup";
-import { matchFilter, sortedHooks, SUPPORTED_HOOKS, unsupportedHooks } from "./_hooks.ts";
+import { matchFilter } from "../_hook-filter.ts";
+import { sortedHooks, SUPPORTED_HOOKS, unsupportedHooks } from "./_hooks.ts";
 import type { Hook, HookName } from "./_hooks.ts";
 import { createPluginContext } from "./_context.ts";
 import type { HookContextOptions } from "./_context.ts";

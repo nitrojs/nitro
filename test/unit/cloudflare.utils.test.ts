@@ -75,6 +75,28 @@ describe("writeWranglerConfig (cloudflare-module)", () => {
     expect(config.rules).toBeUndefined();
   });
 
+  it("writes POSIX relative paths in generated wrangler configs", async () => {
+    const { root, nitro } = createNitroStub({ static: false });
+    cleanup.push(root);
+    await writeWranglerConfig(nitro, "module");
+    const deployConfig = JSON.parse(
+      readFileSync(join(root, ".wrangler/deploy/config.json"), "utf8")
+    );
+    expect(deployConfig.configPath).toBe("../../.output/server/wrangler.json");
+
+    nitro.options.output.dir = join(root, "dist");
+    nitro.options.output.serverDir = join(root, "dist/nested/_worker.js");
+    await writeWranglerConfig(nitro, "pages");
+    const pagesConfig = JSON.parse(
+      readFileSync(join(root, "dist/nested/_worker.js/wrangler.json"), "utf8")
+    );
+    expect(pagesConfig.pages_build_output_dir).toBe("../..");
+    const pagesDeployConfig = JSON.parse(
+      readFileSync(join(root, ".wrangler/deploy/config.json"), "utf8")
+    );
+    expect(pagesDeployConfig.configPath).toBe("../../dist/nested/_worker.js/wrangler.json");
+  });
+
   it("merges bindings with the same name from config and the wrangler file", async () => {
     const { root, nitro } = createNitroStub({
       wrangler: {

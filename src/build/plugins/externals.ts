@@ -265,37 +265,41 @@ export function externals(opts: ExternalsOptions): Plugin {
         );
       },
     },
-    renderChunk(code, chunk, outputOpts, meta) {
-      if (tracedIds.size === 0 || !code.includes(TRACED_ID_PREFIX)) {
-        return;
-      }
-      const outDir = outputOpts.dir || (opts.trace && opts.trace.outDir) || opts.rootDir;
-      const s = new MagicString(code);
-      let helperFileName: string | undefined;
-      for (const match of code.matchAll(TRACED_ID_RE)) {
-        const traced = tracedIds.get(match[0]);
-        if (!traced) {
-          continue;
+    // Rollup has no `renderChunk` filters (the handler checks the code too)
+    renderChunk: {
+      filter: { code: TRACED_ID_PREFIX },
+      handler(code, chunk, outputOpts, meta) {
+        if (tracedIds.size === 0 || !code.includes(TRACED_ID_PREFIX)) {
+          return;
         }
-        const fileName = isRequireCall(code, match.index)
-          ? (helperFileName ??= requireHelperFileName(chunk, meta?.chunks))
-          : chunk.fileName;
-        s.update(
-          match.index,
-          match.index + match[0].length,
-          renderTracedId(traced, { layout: tracedLayout, outDir, fileName })
-        );
-      }
-      if (!s.hasChanged()) {
-        return;
-      }
-      return {
-        code: s.toString(),
-        map: outputOpts.sourcemap
-          ? s.generateMap({ hires: "boundary", source: chunk.fileName }).toString()
-          : undefined,
-      };
-    },
+        const outDir = outputOpts.dir || (opts.trace && opts.trace.outDir) || opts.rootDir;
+        const s = new MagicString(code);
+        let helperFileName: string | undefined;
+        for (const match of code.matchAll(TRACED_ID_RE)) {
+          const traced = tracedIds.get(match[0]);
+          if (!traced) {
+            continue;
+          }
+          const fileName = isRequireCall(code, match.index)
+            ? (helperFileName ??= requireHelperFileName(chunk, meta?.chunks))
+            : chunk.fileName;
+          s.update(
+            match.index,
+            match.index + match[0].length,
+            renderTracedId(traced, { layout: tracedLayout, outDir, fileName })
+          );
+        }
+        if (!s.hasChanged()) {
+          return;
+        }
+        return {
+          code: s.toString(),
+          map: outputOpts.sourcemap
+            ? s.generateMap({ hires: "boundary", source: chunk.fileName }).toString()
+            : undefined,
+        };
+      },
+    } as Plugin["renderChunk"],
   };
 }
 

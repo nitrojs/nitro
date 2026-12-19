@@ -15,6 +15,20 @@ vi.mock("node:module", async (importOriginal) => {
   };
 });
 
+describe("externals plugin", () => {
+  it("only renders chunks importing traced dependencies", () => {
+    const plugin = externals({
+      rootDir: process.cwd(),
+      conditions: ["default"],
+      exclude: [],
+      include: [],
+      trace: false,
+    });
+    const { filter } = plugin.renderChunk as unknown as { filter: { code: string } };
+    expect(filter.code).toBe("nitro:traced/");
+  });
+});
+
 describe("runtime builtins (#4999)", () => {
   it("are not node builtins", () => {
     expect(

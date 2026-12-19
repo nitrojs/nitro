@@ -1,15 +1,25 @@
 import type { Plugin } from "rollup";
+import type { BaseBuildConfig } from "../config.ts";
 import _replace from "@rollup/plugin-replace";
 import { escapeRegExp } from "../../utils/regex.ts";
 import { RESOLVED_RE as rawModulesRE } from "./raw.ts";
 
-export function replace(values: Record<string, string | ((id: string) => string)>): Plugin {
+const JSON_RE = /\.json(?:\?|$)/;
+
+export function replace(
+  values: Record<string, string | ((id: string) => string)>,
+  opts: Partial<Pick<BaseBuildConfig, "transformSourcemaps">> = {}
+): Plugin {
   const plugin = (_replace as unknown as typeof _replace.default)({
     preventAssignment: true,
     values,
-    // Raw modules hold file contents as string literals; replacing inside them
+    // Read by the plugin on each transform
+    get sourceMap() {
+      return opts.transformSourcemaps !== false;
+    },
+    // Raw modules and JSON files hold data as string literals; replacing inside them
     // corrupts the content (and can break the syntax with quoted values)
-    exclude: rawModulesRE,
+    exclude: [rawModulesRE, JSON_RE],
   });
 
   // The plugin re-applies replacements on whole chunks, where raw module contents

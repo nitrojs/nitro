@@ -47,7 +47,7 @@ export async function baseBuildPlugins(nitro: Nitro, base: BaseBuildConfig) {
   plugins.push(serverMain(nitro));
 
   // Raw Imports
-  plugins.push(await importAttributes(nitro), raw());
+  plugins.push(await importAttributes(nitro, base), raw());
 
   // Route meta
   if (nitro.options.experimental.openAPI) {
@@ -55,7 +55,7 @@ export async function baseBuildPlugins(nitro: Nitro, base: BaseBuildConfig) {
   }
 
   // Replace
-  plugins.push(replace(base.replacements));
+  plugins.push(replace(base.replacements, base));
 
   // Externals (require Node.js compatible resolution)
   if (nitro.options.node && nitro.options.noExternals !== true) {

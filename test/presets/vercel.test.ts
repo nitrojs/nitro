@@ -55,6 +55,11 @@ describe("nitro:preset:vercel:web", async () => {
         "/rules/cors-only": { cors: true },
         "/rules/cors-empty-headers/**": { cors: true, headers: {} },
         "/rules/cdn-empty-headers/**": { proxy: "https://cdn.jsdelivr.net/**", headers: {} },
+        "/rules/cdn-optout/**": {
+          proxy: "https://cdn.jsdelivr.net/**",
+          headers: { "x-cdn": "cdn" },
+        },
+        "/rules/cdn-optout/keep/**": { proxy: false },
         // Public asset dirs are served without the server function, that applies `cors`
         "/build/**": { cors: true },
       },
@@ -89,7 +94,7 @@ describe("nitro:preset:vercel:web", async () => {
         return res;
       };
     },
-    () => {
+    (_ctx, callHandler) => {
       it("should add route rules to config", async () => {
         const config = await fsp
           .readFile(resolve(ctx.outDir, "config.json"), "utf8")
@@ -156,6 +161,13 @@ describe("nitro:preset:vercel:web", async () => {
               {
                 "continue": true,
                 "headers": {
+                  "x-test": "test",
+                },
+                "src": "^\\/rules\\/nested(?:\\/(?<_0>(?:[\\s\\S]*[^/])?\\/*?))??\\/?$",
+              },
+              {
+                "continue": true,
+                "headers": {
                   "x-keep": "keep",
                 },
                 "src": "^\\/rules\\/nested\\/keep\\/?$",
@@ -166,6 +178,13 @@ describe("nitro:preset:vercel:web", async () => {
                   "x-scoped": "scoped",
                 },
                 "src": "^\\/rules\\/scoped(?:\\/(?<_0>(?:[\\s\\S]*[^/])?\\/*?))??\\/?$",
+              },
+              {
+                "continue": true,
+                "headers": {
+                  "x-cdn": "cdn",
+                },
+                "src": "^\\/rules\\/cdn-optout(?:\\/(?<_0>(?:[\\s\\S]*[^/])?\\/*?))??\\/?$",
               },
               {
                 "continue": true,
@@ -203,6 +222,13 @@ describe("nitro:preset:vercel:web", async () => {
                 ],
                 "src": "^\\/rules\\/method-scoped\\/redirect\\/?$",
                 "status": 307,
+              },
+              {
+                "dest": "https://cdn.jsdelivr.net/$1",
+                "headers": {
+                  "x-cdn": "cdn",
+                },
+                "src": "^(?!(?:\\/rules\\/cdn-optout\\/keep(?:\\/(?:(?:[\\s\\S]*[^/])?\\/*?))??\\/?)$)\\/rules\\/cdn-optout(?:\\/(?<_0>(?:[\\s\\S]*[^/])?\\/*?))??\\/?$",
               },
               {
                 "dest": "https://cdn.jsdelivr.net/$1",
@@ -417,6 +443,10 @@ describe("nitro:preset:vercel:web", async () => {
               {
                 "dest": "/jsx",
                 "src": "^\\/jsx\\/?$",
+              },
+              {
+                "dest": "/json-import",
+                "src": "^\\/json-import\\/?$",
               },
               {
                 "dest": "/imports",
@@ -743,6 +773,28 @@ describe("nitro:preset:vercel:web", async () => {
         });
       });
 
+      it("should keep `proxy: false` paths out of broader CDN rewrites", async () => {
+        const config = await fsp
+          .readFile(resolve(ctx.outDir, "config.json"), "utf8")
+          .then((r) => JSON.parse(r));
+        const firstMatch = (path: string) =>
+          config.routes.find(
+            (route: { src?: string; continue?: boolean }) =>
+              route.src && !route.continue && new RegExp(route.src).test(path)
+          );
+
+        expect(firstMatch("/rules/cdn-optout/a")).toMatchObject({
+          dest: "https://cdn.jsdelivr.net/$1",
+          headers: { "x-cdn": "cdn" },
+        });
+        expect(firstMatch("/rules/cdn-optout/keep/a")).toMatchObject({ dest: "/rules/[...slug]" });
+
+        // The server function applies the headers of the broader rule
+        const { data, headers } = await callHandler({ url: "/rules/cdn-optout/keep/a" });
+        expect(data).toBe("/rules/cdn-optout/keep/a");
+        expect(headers["x-cdn"]).toBe("cdn");
+      });
+
       it("should generate prerender config", async () => {
         const readPrerenderConfig = (route: string) =>
           fsp
@@ -866,6 +918,7 @@ describe("nitro:preset:vercel:web", async () => {
             "functions/icon.png.func (symlink)",
             "functions/import-attributes.func (symlink)",
             "functions/imports.func (symlink)",
+            "functions/json-import.func (symlink)",
             "functions/jsx.func (symlink)",
             "functions/literal--v1----.func (symlink)",
             "functions/modules.func (symlink)",

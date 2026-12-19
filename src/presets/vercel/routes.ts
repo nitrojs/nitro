@@ -39,8 +39,8 @@ export interface RouteContext {
   rules: [string, NormalizedRouteRules][];
   /** Regex of a route rule key or handler route, under the baseURL. */
   routeSrc: (route: string) => RegExp;
-  /** Proxy rules offloaded to Vercel CDN rewrites. */
-  cdnProxyPaths: Set<string>;
+  /** Proxy rules offloaded to Vercel CDN rewrites, with the opted out paths of each. */
+  cdnProxyPaths: Map<string, OptOut[]>;
   /** Redirect rules offloaded to Vercel CDN redirects, with the opted out paths of each. */
   cdnRedirectPaths: Map<string, OptOut[]>;
 }
@@ -53,14 +53,31 @@ export function createRouteContext(nitro: Nitro): RouteContext {
   // Route rule keys and handler routes are relative to the baseURL, as at runtime
   const routeSrc = (route: string) => routeToRegExp(joinURL(nitro.options.baseURL, route));
 
-  // Determine which proxy rules can be offloaded to Vercel CDN rewrites
-  const cdnProxyPaths = new Set(
-    rules
-      .filter(([_, routeRules]) => routeRules.proxy && canUseVercelRewrite(routeRules.proxy))
-      .map(([path]) => path)
-  );
+  const isStatic = nitro.options.static;
 
-  const optOuts = getOptOuts(rules, { baseURL: nitro.options.baseURL, routeSrc });
+  // Determine which proxy rules can be offloaded to Vercel CDN rewrites,
+  // and the `proxy: false` paths to keep out of each
+  const proxyOptOuts = getOptOuts(rules, {
+    rule: "proxy",
+    baseURL: nitro.options.baseURL,
+    routeSrc,
+  });
+  const cdnProxyPaths = new Map<string, OptOut[]>();
+  for (const [path, routeRules] of rules) {
+    if (!canUseVercelRewrite(routeRules.proxy)) {
+      continue;
+    }
+    const optOutPaths = getOptOutPaths(path, proxyOptOuts, { isStatic });
+    if (optOutPaths) {
+      cdnProxyPaths.set(path, optOutPaths);
+    }
+  }
+
+  const optOuts = getOptOuts(rules, {
+    rule: "redirect",
+    baseURL: nitro.options.baseURL,
+    routeSrc,
+  });
 
   // Determine which redirect rules can be offloaded to Vercel CDN redirects,
   // and the opted out paths to keep out of each
@@ -68,12 +85,12 @@ export function createRouteContext(nitro: Nitro): RouteContext {
   for (const [path, routeRules] of rules) {
     if (
       !routeRules.redirect ||
-      cdnProxyPaths.has(path) ||
+      canUseVercelRewrite(routeRules.proxy) ||
       hasQueryWildcard(routeRules.redirect.to)
     ) {
       continue;
     }
-    const optOutPaths = getOptOutPaths(path, optOuts);
+    const optOutPaths = getOptOutPaths(path, optOuts, { isStatic });
     if (optOutPaths) {
       cdnRedirectPaths.set(path, optOutPaths);
     }
@@ -120,8 +137,9 @@ function hasQueryWildcard(to: string): boolean {
 // --- header, redirect and proxy rules ---
 
 /**
- * Header-only rules, and the headers of CDN redirects for the paths they skip,
- * from the least to the most specific.
+ * Header-only rules, and the headers of CDN redirects and rewrites for the paths
+ * they skip (static files there are served without the server function), from the
+ * least to the most specific.
  */
 export function getHeaderRoutes(ctx: RouteContext) {
   const { rules, routeSrc, cdnProxyPaths, cdnRedirectPaths } = ctx;
@@ -129,8 +147,8 @@ export function getHeaderRoutes(ctx: RouteContext) {
     .filter(
       ([path, routeRules]) =>
         hasHeaders(routeRules) &&
-        !cdnProxyPaths.has(path) &&
-        (cdnRedirectPaths.get(path)?.some((optOut) => optOut.atTarget) ?? true)
+        cdnProxyPaths.get(path)?.length !== 0 &&
+        cdnRedirectPaths.get(path)?.length !== 0
     )
     .reverse()
     .map(([path, routeRules]) => {
@@ -153,9 +171,13 @@ export function getRedirectAndProxyRoutes(ctx: RouteContext) {
   return rules.flatMap(([path, routeRules]) => {
     const { path: pattern, methods } = parseRouteKey(path);
     const src = routeSrc(pattern);
-    if (cdnProxyPaths.has(path)) {
+    const proxyOptOutPaths = cdnProxyPaths.get(path);
+    if (proxyOptOutPaths) {
       const route: Record<string, any> = {
-        src: src.source,
+        src: excludePaths(
+          src,
+          proxyOptOutPaths.map((optOut) => optOut.src)
+        ),
         ...(methods && { methods }),
         dest: (routeRules.proxy as ProxyRuleOptions).to.replaceAll("**", catchAllRef(src)),
       };

@@ -172,6 +172,26 @@ A proxy rule is offloaded to a Vercel CDN rewrite when **all** of the following 
 - The target is an **external URL** (starts with `http://` or `https://`).
 - No advanced `ProxyOptions` are set on the rule.
 
+Paths that opt out with `proxy: false` are kept out of the CDN rewrite of a broader rule and handled by the server function. They still get the response `headers` of the broader rule, including static files.
+
+```ts [nitro.config.ts]
+import { defineConfig } from "nitro";
+
+export default defineConfig({
+  routeRules: {
+    "/api/**": { proxy: "https://api.example.com/**" },
+    // Not proxied, served by Nitro
+    "/api/me/**": { proxy: false },
+  },
+});
+```
+
+The broader rule is kept as a runtime proxy instead when a route cannot express where `proxy: false` applies: when it is method-scoped (for example `"GET /api/me/**"`) and covers only some of the methods of the broader rule, or when its path overlaps the broader rule without being nested in it (for example `/api/*/private` with `/api/v1/**`). With `vercel_static`, which has no server function, such paths are kept out of the CDN rewrite for every method.
+
+::warning
+A CDN rewrite runs before any Nitro code, so middleware and route handlers cannot check the request. `proxy: false` only selects which requests are proxied and is not access control for the upstream, which has to enforce its own. Vercel matches the raw request path, so other spellings of an opted out path (such as `/api/%6De` for `/api/me`) are still proxied. See [Upstream responsibilities](/docs/routing#upstream-responsibilities).
+::
+
 ### Fallback to runtime proxy
 
 When the proxy rule uses any of the following `ProxyOptions`, Nitro keeps it as a runtime proxy handled by the serverless function:
@@ -196,6 +216,8 @@ Nitro automatically converts your [`scheduledTasks`](/docs/tasks#scheduled-tasks
 import { defineConfig } from "nitro";
 
 export default defineConfig({
+  // Standalone Nitro scans `serverDir` for tasks (`server/tasks/`)
+  serverDir: "./server",
   experimental: {
     tasks: true
   },
