@@ -38,6 +38,7 @@ import { checkServerEntry, findSSREntry, useSSRServiceRenderer } from "../servic
 import { resolveServiceEntry, resolveServices } from "../../config/resolvers/services.ts";
 import { nitroRequireExternals } from "./_require-externals.ts";
 import { nitroServerAliases } from "./_server-aliases.ts";
+import { recordOutputImmutable } from "../assets.ts";
 import { importVite, setRunningVite, viteImportOptions } from "./_import.ts";
 import { isVitest, nitroVitest } from "./vitest.ts";
 
@@ -67,6 +68,7 @@ export function nitro(pluginConfig: NitroPluginConfig = {}): VitePlugin[] {
     nitroRequireExternals(),
     nitroPreviewPlugin(ctx),
     nitroVitest(ctx),
+    nitroAssetsImmutable(ctx),
     ...nitroAssetsImport(ctx),
   ];
 }
@@ -125,6 +127,18 @@ function nitroInit(ctx: NitroPluginContext): VitePlugin {
       if (plugins.length > 0) {
         return plugins;
       }
+    },
+  };
+}
+
+function nitroAssetsImmutable(ctx: NitroPluginContext): VitePlugin {
+  return {
+    name: "nitro:assets-immutable",
+    sharedDuringBuild: true,
+    apply: "build",
+    applyToEnvironment: (env) => env.name !== "nitro",
+    writeBundle(_options, bundle) {
+      recordOutputImmutable(useNitro(ctx), bundle);
     },
   };
 }

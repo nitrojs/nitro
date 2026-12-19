@@ -22,6 +22,7 @@ describe("vite plugin bundle hooks", () => {
   it("run in the environments built before nitro", () => {
     expect(appliedEnvironments("nitro:service-entry")).toEqual(["ssr"]);
     expect(appliedEnvironments("nitro:assets-import:bundles")).toEqual(["client", "ssr"]);
+    expect(appliedEnvironments("nitro:assets-immutable")).toEqual(["client", "ssr"]);
   });
 
   it("do not run on every chunk of the nitro environment", () => {
