@@ -31,7 +31,7 @@ describe("builder: false", () => {
     beforeAll(async () => {
       nitro = await createNitro({ rootDir, dev: true });
       const devServer = createDevServer(nitro);
-      server = devServer.listen({ port: 0 });
+      server = devServer.listen({ port: 0, hostname: "127.0.0.1" });
       await server.ready();
       const ready = new Promise<void>((resolve) => {
         nitro.hooks.hookOnce("dev:reload", () => resolve());

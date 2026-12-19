@@ -135,7 +135,7 @@ export async function setupTest(
   if (ctx.isDev) {
     // Setup development server
     const devServer = createDevServer(ctx.nitro);
-    const server = await devServer.listen({ port: 0 });
+    const server = await devServer.listen({ port: 0, hostname: "127.0.0.1" }).ready();
     ctx.server = {
       url: server.url!,
       close: () => server.close(),

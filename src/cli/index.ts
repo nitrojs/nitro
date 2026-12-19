@@ -12,6 +12,7 @@ const main = defineCommand({
   subCommands: {
     create: () => import("./commands/create/index.ts").then((r) => r.default),
     dev: () => import("./commands/dev.ts").then((r) => r.default),
+    approve: () => import("./commands/approve.ts").then((r) => r.default),
     build: () => import("./commands/build.ts").then((r) => r.default),
     deploy: () => import("./commands/deploy.ts").then((r) => r.default),
     task: () => import("./commands/task/index.ts").then((r) => r.default),

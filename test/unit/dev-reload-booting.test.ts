@@ -184,8 +184,14 @@ class BootingRunner {
     return new Response(`runner ${this.id}`, { status: this.status });
   };
 
+  // Workers announce their secret when their IPC opens, before they listen
   onMessage(listener: (message: unknown) => void) {
     this.#listeners.add(listener);
+    listener({ type: "nitro:worker-secret", secret: `secret ${this.id}` });
+  }
+
+  async waitForReady() {
+    await this.#booted;
   }
 
   offMessage(listener: (message: unknown) => void) {

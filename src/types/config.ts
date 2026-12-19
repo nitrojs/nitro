@@ -24,6 +24,7 @@ import type {
   NitroErrorHandler,
   NitroEventHandler,
 } from "./handler.ts";
+import type { DevServerAccessControlOptions } from "./dev.ts";
 import type { NitroHooks } from "./hooks.ts";
 import type { NitroModuleInput } from "./module.ts";
 import type { Nitro, NitroFrameworkInfo } from "./nitro.ts";
@@ -641,6 +642,21 @@ export interface NitroOptions extends PresetOptions {
      * @see https://chromium.googlesource.com/devtools/devtools-frontend/+/main/docs/ecosystem/automatic_workspace_folders.md
      */
     devtoolsJson?: boolean;
+    /**
+     * Only answer the local machine and devices approved with `nitro approve`.
+     *
+     * Enabled for `nitro dev` and for Vite and Rsbuild dev servers that listen themselves (for the
+     * requests Nitro answers). Frameworks embedding Nitro in their own server (Vite or Rsbuild
+     * middleware mode, `createDevServer().fetch`) opt in with this option.
+     *
+     * `false` lets any client reach the app. The internal `/_nitro/**` and `/_vfs/**` routes stay
+     * local-only either way, and cross-site browser requests are still refused (except page
+     * navigations and `trustedOrigins`). `NITRO_DEV_ACCESS_CONTROL=false` has the same effect.
+     *
+     * @default true (`nitro dev`, Vite and Rsbuild dev servers), unset when embedded
+     * @see https://nitro.build/config/dev#devserveraccesscontrol
+     */
+    accessControl?: boolean | DevServerAccessControlOptions;
   };
 
   /**

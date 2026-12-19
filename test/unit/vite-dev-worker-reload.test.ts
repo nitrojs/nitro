@@ -41,9 +41,22 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
+// The worker only answers requests carrying the secret it announces to the dev server.
+async function loadWorker() {
+  const worker = await import("../../src/runtime/internal/vite/dev-worker.mjs");
+  let secret = "";
+  worker.ipc.onOpen({ sendMessage: (message: any) => (secret ||= message?.secret || "") });
+  const fetch = (req: Request) => {
+    const headers = new Headers(req.headers);
+    headers.set("x-nitro-worker-secret", secret);
+    return worker.fetch(new Request(req, { headers }));
+  };
+  return { ...worker, fetch, unverifiedFetch: worker.fetch };
+}
+
 async function createWorker() {
   importEntry.mockResolvedValueOnce(entry("v1"));
-  const worker = await import("../../src/runtime/internal/vite/dev-worker.mjs");
+  const worker = await loadWorker();
   worker.setModuleRunner(moduleRunner);
   worker.ipc.onMessage({
     type: "custom",
@@ -65,6 +78,17 @@ describe("Vite dev worker reloads", () => {
     vi.resetAllMocks();
     vi.resetModules();
     delete (globalThis as any).__nitro_vite_envs__;
+  });
+
+  test("only answers requests carrying the worker secret", async () => {
+    const worker = await createWorker();
+    const guessed = new Request("http://localhost", {
+      headers: { "x-nitro-worker-secret": "guessed" },
+    });
+    expect((await worker.unverifiedFetch(new Request("http://localhost"))).status).toBe(403);
+    expect((await worker.unverifiedFetch(guessed)).status).toBe(403);
+    const res = await worker.fetch(new Request("http://localhost"));
+    expect(await res.text()).toBe("v1");
   });
 
   test("waits for an in-flight reload before fetching", async () => {
@@ -292,7 +316,7 @@ describe("Vite dev worker reloads", () => {
   // dispatches them over HTTP and IPC over a WebSocket).
   test("waits for the environment to register before fetching", async () => {
     importEntry.mockResolvedValueOnce(entry("v1"));
-    const worker = await import("../../src/runtime/internal/vite/dev-worker.mjs");
+    const worker = await loadWorker();
     worker.setModuleRunner(moduleRunner);
 
     const response = worker.fetch(new Request("http://localhost"));

@@ -119,6 +119,7 @@ export async function writeDevBuildInfo(
     },
     dev: {
       pid: process.pid,
+      baseURL: nitro.options.baseURL,
       ...dev,
     },
   };

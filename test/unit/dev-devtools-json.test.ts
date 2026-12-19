@@ -7,6 +7,7 @@ import { basename, join } from "pathe";
 import { NodeRequest, sendNodeResponse } from "srvx/node";
 import { afterAll, describe, expect, it } from "vitest";
 import { NitroDevApp } from "../../src/dev/app.ts";
+import { guardFetch } from "../../src/dev/access/_server.ts";
 
 const ROUTE = "/.well-known/appspecific/com.chrome.devtools.json";
 
@@ -31,7 +32,12 @@ describe("NitroDevApp devtools json", async () => {
 
   const fetchJSON = async (app: NitroDevApp, path = ROUTE) => {
     const server = createServer(async (req, res) => {
-      await sendNodeResponse(res, await app.fetch(new NodeRequest({ req, res })));
+      const request = new NodeRequest({ req, res });
+      // Through the access guard, which tells the handler whether the request is local
+      await sendNodeResponse(
+        res,
+        await guardFetch(app.access, request, "embedded", () => app.fetch(request))
+      );
     });
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     try {

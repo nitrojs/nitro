@@ -170,9 +170,13 @@ class FakeRunner {
     this.#streams.clear();
   }
 
+  // Workers announce their secret when their IPC opens, before they listen
   onMessage(listener: (message: unknown) => void) {
     this.#listeners.add(listener);
+    listener({ type: "nitro:worker-secret", secret: `secret ${this.id}` });
   }
+
+  async waitForReady() {}
 
   offMessage(listener: (message: unknown) => void) {
     this.#listeners.delete(listener);

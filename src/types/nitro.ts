@@ -169,6 +169,8 @@ export interface NitroBuildInfo {
     workerAddress?: WorkerAddress;
     /** Public URL of the dev server (its first listener). */
     url?: string;
+    /** `baseURL` of the app (for `nitro task`). */
+    baseURL?: string;
   };
   config?: Partial<PresetOptions>;
 }

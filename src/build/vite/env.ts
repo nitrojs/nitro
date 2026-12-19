@@ -13,6 +13,7 @@ import { builtins } from "../plugins/builtins.ts";
 import { OPTIONAL_RUNTIME_DEPS_RE } from "../plugins/runtime-deps.ts";
 import { tsconfigPathsNoExternal } from "../plugins/tsconfig-paths.ts";
 import { shutdownRunner } from "../../dev/shutdown.ts";
+import { attachWorkerSecret } from "../../dev/_worker-secret.ts";
 import { writeDevWorkerEntry } from "./_dev-worker.ts";
 import { viteImportOptions } from "./_import.ts";
 
@@ -224,6 +225,8 @@ async function _loadRunner(ctx: NitroPluginContext, manager: RunnerManager) {
     name: "nitro-vite",
     data: { entry },
   });
+  // The worker only answers requests that carry its secret
+  attachWorkerSecret(runner);
   await manager.reload(runner, { drain: ctx.nitro!.options.devServer.drain });
 }
 
