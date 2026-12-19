@@ -14,6 +14,13 @@ export interface NitroRouteMeta {
   openAPI?: OperationObject & {
     $global?: Pick<OpenAPI3, "components"> & Extensible;
   };
+
+  /**
+   * Set to `false` to leave this route out of the generated OpenAPI document.
+   *
+   * Takes precedence over the `openAPIEnabled` route rule.
+   */
+  openAPIEnabled?: boolean;
 }
 
 interface NitroHandlerCommon {
