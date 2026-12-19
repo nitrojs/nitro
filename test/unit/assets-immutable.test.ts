@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "pathe";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -95,6 +95,54 @@ describe("addClientAssetsDir", () => {
     const message = warn.mock.calls[0][0] as string;
     expect(message).toContain("_assets/nested/config.json");
     expect(message).not.toContain("app-abc123.js");
+  });
+
+  it("ignores compressed copies recorded as non-immutable when their base file is immutable", async () => {
+    const root = await mkdtemp(join(tmpdir(), "nitro-client-assets-"));
+    tempDirs.push(root);
+    await mkdir(join(root, "_assets"), { recursive: true });
+    await writeFile(join(root, "_assets/app-abc123.js"), "ok");
+    await writeFile(join(root, "_assets/app-abc123.js.gz"), "ok");
+    const warn = vi.fn();
+    const nitro = {
+      options: {
+        output: { publicDir: root },
+        routeRules: {},
+        publicAssets: [],
+      },
+      logger: { warn },
+      _assetsImmutable: new Map([
+        ["_assets/app-abc123.js", true],
+        ["_assets/app-abc123.js.gz", false],
+      ]),
+    } as unknown as Nitro;
+
+    addClientAssetsDir(nitro, "_assets");
+
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it.skipIf(process.platform === "win32")("warns about symlinked files in the dir", async () => {
+    const root = await mkdtemp(join(tmpdir(), "nitro-client-assets-"));
+    tempDirs.push(root);
+    await mkdir(join(root, "_assets"), { recursive: true });
+    await writeFile(join(root, "config.json"), "{}");
+    await symlink(join(root, "config.json"), join(root, "_assets/config.json"));
+    const warn = vi.fn();
+    const nitro = {
+      options: {
+        output: { publicDir: root },
+        routeRules: {},
+        publicAssets: [],
+      },
+      logger: { warn },
+      _assetsImmutable: new Map([["_assets/app-abc123.js", true]]),
+    } as unknown as Nitro;
+
+    addClientAssetsDir(nitro, "_assets");
+
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0][0]).toContain("_assets/config.json");
   });
 
   it("does not warn when immutable flags are unavailable", async () => {

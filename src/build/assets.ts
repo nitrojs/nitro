@@ -1,4 +1,4 @@
-import { existsSync, promises as fsp, readdirSync } from "node:fs";
+import { existsSync, promises as fsp, readdirSync, realpathSync, statSync } from "node:fs";
 import { glob } from "tinyglobby";
 import { isDirectory, prettyPath } from "../utils/fs.ts";
 import type { Nitro, NitroOptions } from "nitro/types";
@@ -138,14 +138,32 @@ function isFlaggedImmutable(flags: Map<string, boolean>, file: string): boolean 
   );
 }
 
-function listFilesSync(dir: string, prefix: string): string[] {
+function listFilesSync(dir: string, prefix: string, visited = new Set<string>()): string[] {
+  const realDir = realpathSync(dir);
+  if (visited.has(realDir)) {
+    return [];
+  }
+  visited.add(realDir);
   const files: string[] = [];
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const rel = `${prefix}${entry.name}`;
+    const full = join(dir, entry.name);
     if (entry.isDirectory()) {
-      files.push(...listFilesSync(join(dir, entry.name), `${rel}/`));
+      files.push(...listFilesSync(full, `${rel}/`, visited));
     } else if (entry.isFile()) {
       files.push(rel);
+    } else if (entry.isSymbolicLink()) {
+      let target;
+      try {
+        target = statSync(full);
+      } catch {
+        continue;
+      }
+      if (target.isDirectory()) {
+        files.push(...listFilesSync(full, `${rel}/`, visited));
+      } else if (target.isFile()) {
+        files.push(rel);
+      }
     }
   }
   return files;
@@ -159,7 +177,7 @@ function warnNonImmutableAssets(nitro: Nitro, baseURL: string, dir: string) {
   const prefix = `${baseURL.slice(1)}/`;
   const nonImmutable = new Set<string>();
   for (const [file, immutable] of flags) {
-    if (!immutable && file.startsWith(prefix)) {
+    if (!immutable && file.startsWith(prefix) && !isFlaggedImmutable(flags, file)) {
       nonImmutable.add(file);
     }
   }
