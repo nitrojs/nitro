@@ -3,11 +3,10 @@ import type { WranglerConfig, CloudflarePagesRoutes } from "./types.ts";
 import { existsSync } from "node:fs";
 import { readFile, rename } from "node:fs/promises";
 import { writeFile } from "../_utils/fs.ts";
-import { parseTOML, parseJSONC } from "confbox";
-import { readGitConfig, readPackageJSON, findNearestFile } from "pkg-types";
+import { readGitConfig, readPackageJSON } from "pkg-types";
 import { createDefu, defu } from "defu";
 import { glob } from "tinyglobby";
-import { dirname, extname, join, relative, resolve } from "pathe";
+import { dirname, join, relative, resolve } from "pathe";
 import {
   joinURL,
   withLeadingSlash,
@@ -27,6 +26,9 @@ import {
   sortRoutes,
 } from "../_utils/routes.ts";
 import { extendEnv } from "../../build/env.ts";
+import { readWranglerConfig } from "./_wrangler-config.ts";
+
+export { readWranglerConfig };
 
 // https://github.com/nitrojs/nitro/issues/4527
 const NODEJS_COMPAT_SUPPORTED_FROM_DATE = "2024-09-23";
@@ -259,34 +261,6 @@ export async function enableNodeCompat(nitro: Nitro) {
     nitro.options.rolldownConfig.platform ??= "node";
     extendEnv(nitro, unenvCfNodeCompat);
   }
-}
-
-// Wrangler accepts comments and trailing commas in both JSON formats
-const parseWranglerJSON = (text: string) => parseJSONC(text, { allowTrailingComma: true });
-
-const extensionParsers = {
-  ".json": parseWranglerJSON,
-  ".jsonc": parseWranglerJSON,
-  ".toml": parseTOML,
-} as const;
-
-export async function readWranglerConfig(
-  nitro: Nitro
-): Promise<{ configPath?: string; config?: WranglerConfig }> {
-  const configPath = await findNearestFile(["wrangler.json", "wrangler.jsonc", "wrangler.toml"], {
-    startingFrom: nitro.options.rootDir,
-  }).catch(() => undefined);
-  if (!configPath) {
-    return {};
-  }
-  const userConfigText = await readFile(configPath, "utf8");
-  const parser = extensionParsers[extname(configPath) as keyof typeof extensionParsers];
-  if (!parser) {
-    /* unreachable */
-    throw new Error(`Unsupported config file format: ${configPath}`);
-  }
-  const config = parser(userConfigText) as WranglerConfig;
-  return { configPath, config };
 }
 
 // https://developers.cloudflare.com/workers/wrangler/configuration/#generated-wrangler-configuration

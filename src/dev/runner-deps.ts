@@ -7,6 +7,7 @@ import { resolveModulePath } from "exsolve";
 import { resolve } from "pathe";
 import { findNearestFile } from "pkg-types";
 import { ensureDep } from "../utils/dep.ts";
+import { resolveMiniflareCompatibility } from "./_miniflare.ts";
 
 type MiniflareRunnerDeps = Pick<
   MiniflareEnvRunnerOptions,
@@ -58,6 +59,7 @@ async function resolveMiniflareDeps(nitro: Nitro): Promise<MiniflareRunnerDeps> 
   const configPath = await findNearestFile(["wrangler.json", "wrangler.jsonc", "wrangler.toml"], {
     startingFrom: rootDir,
   }).catch(() => undefined);
+  const compatibility = await resolveMiniflareCompatibility(nitro, miniflare);
   return {
     miniflare: miniflare ? pathToFileURL(miniflare) : undefined,
     // Optional: without it, a built-in minimal reader handles plain JSON
@@ -66,10 +68,12 @@ async function resolveMiniflareDeps(nitro: Nitro): Promise<MiniflareRunnerDeps> 
     wrangler: inline && Object.keys(inline).length > 0 ? inline : Boolean(configPath),
     wranglerConfigPath: configPath,
     wranglerEnv: nitro.options.cloudflare?.wranglerEnv,
-    // The dev bundle imports Node.js built-ins that workerd only provides at recent dates
-    compatibilityDate: "latest",
+    compatibilityDate: compatibility.compatibilityDate,
     miniflareOptions: {
       defaultPersistRoot: resolve(rootDir, ".wrangler/state/v3"),
+      ...(compatibility.compatibilityFlags
+        ? { compatibilityFlags: compatibility.compatibilityFlags }
+        : {}),
     },
     // WebSocket upgrades go to the same Durable Object as with the `cloudflare-module` entry
     // when its binding is declared (`presets/cloudflare/runtime/_durable.ts`)

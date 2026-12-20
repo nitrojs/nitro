@@ -564,7 +564,7 @@ you can access `MY_VARIABLE` and `MY_KV` from the request event as illustrated a
 A few things differ from `wrangler dev`:
 
 - Local data of the bindings (KV, D1, R2, ...) is persisted in `.wrangler/state/v3`, shared with `wrangler dev`.
-- The newest compatibility date supported by the installed `miniflare` is used, regardless of `compatibility_date`.
+- The dev compatibility date uses the same precedence as the generated Wrangler config: `cloudflare.wrangler.compatibility_date` > the nearest Wrangler config's `compatibility_date` (respecting `wranglerEnv` / `CLOUDFLARE_ENV`) > Nitro's `compatibilityDate`. Default `"latest"` uses the newest date supported by the installed `miniflare`; dates older than `2025-11-17` are raised to `2025-11-17` with a warning because the dev bundle requires workerd's `node:fs` and `ctx.exports`.
 - Static assets are served by Nitro. Local Durable Objects, Workflows and `WorkerEntrypoint`s exported from [`server.ts`](#durable-objects) are available; bindings to other workers (`services`, `tail_consumers`, external Durable Objects and Workflows) and queue consumers are not available.
 - When `cloudflare.wrangler` is set, it is merged with the nearest Wrangler config file.
 
