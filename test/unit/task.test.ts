@@ -6,6 +6,10 @@ const { closeHookMock, cronMock, cronStopMock, virtualTasks, runTaskMock } = vi.
   return {
     virtualTasks: {
       scheduleRunner: true,
+      scheduledTasks: [
+        { cron: "*/5 * * * *", tasks: ["test"] },
+        { cron: "*/10 * * * *", tasks: ["test"] },
+      ],
       tasks: {
         test: {
           resolve: async () => ({ run: runTaskMock }),
@@ -30,10 +34,9 @@ vi.mock("../../src/runtime/internal/app.ts", () => ({
   useNitroHooks: () => ({ hook: closeHookMock }),
 }));
 vi.mock("#nitro/virtual/tasks", () => ({
-  scheduledTasks: [
-    { cron: "*/5 * * * *", tasks: ["test"] },
-    { cron: "*/10 * * * *", tasks: ["test"] },
-  ],
+  get scheduledTasks() {
+    return virtualTasks.scheduledTasks;
+  },
   get scheduleRunner() {
     return virtualTasks.scheduleRunner;
   },
@@ -42,7 +45,7 @@ vi.mock("#nitro/virtual/tasks", () => ({
   },
 }));
 
-import { startScheduleRunner } from "../../src/runtime/internal/task.ts";
+import { runCronTasks, startScheduleRunner } from "../../src/runtime/internal/task.ts";
 import tasksTemplate from "../../src/build/virtual/tasks.ts";
 
 describe("startScheduleRunner", () => {
@@ -290,6 +293,87 @@ describe("#nitro/virtual/tasks", () => {
     expect(code).toContain("export const scheduleRunner = false;");
     expect(code).toContain(
       `export const scheduledTasks = [{"cron":"* * * * *","tasks":["test"]}];`
+    );
+  });
+});
+
+describe("runCronTasks", () => {
+  const defaultScheduledTasks = [
+    { cron: "*/5 * * * *", tasks: ["test"] },
+    { cron: "*/10 * * * *", tasks: ["test"] },
+  ];
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    virtualTasks.scheduledTasks = [{ cron: "0 0 * * *", tasks: ["test", "other"] }];
+  });
+
+  afterEach(() => {
+    virtualTasks.scheduledTasks = defaultScheduledTasks;
+    vi.restoreAllMocks();
+  });
+
+  it("runs all tasks for a cron expression and returns their results", async () => {
+    runTaskMock.mockResolvedValueOnce({ result: "a" }).mockResolvedValueOnce({ result: "b" });
+
+    const results = await runCronTasks("0 0 * * *", {
+      payload: { scheduledTime: 1_000_000 },
+    });
+
+    expect(results).toEqual([{ result: "a" }, { result: "b" }]);
+  });
+
+  it("waits for remaining tasks to finish and logs errors when one task fails", async () => {
+    const error = new Error("task a failed");
+    const otherTask = deferred();
+    let otherFinished = false;
+    runTaskMock.mockRejectedValueOnce(error).mockImplementationOnce(async () => {
+      await otherTask.promise;
+      otherFinished = true;
+      return { result: "ok" };
+    });
+    const consoleErrorMock = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const pending = runCronTasks("0 0 * * *", {}).catch((err) => err);
+    await vi.waitFor(() => expect(runTaskMock).toHaveBeenCalledTimes(2));
+    await sleep();
+    expect(otherFinished).toBe(false);
+
+    otherTask.resolve();
+    const thrown = await pending;
+
+    expect(otherFinished).toBe(true);
+    expect(thrown).toBe(error);
+    expect(consoleErrorMock).toHaveBeenCalledWith(
+      'Error while running scheduled task "test"',
+      error
+    );
+  });
+
+  it("waits for all tasks, logs every failure, and throws AggregateError when multiple tasks fail", async () => {
+    const errorA = new Error("task a failed");
+    const errorB = new Error("task b failed");
+    const secondTask = deferred();
+    runTaskMock.mockRejectedValueOnce(errorA).mockImplementationOnce(async () => {
+      await secondTask.promise;
+      throw errorB;
+    });
+    const consoleErrorMock = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const pending = runCronTasks("0 0 * * *", {}).catch((err) => err);
+    await vi.waitFor(() => expect(runTaskMock).toHaveBeenCalledTimes(2));
+    secondTask.resolve();
+    const thrown = await pending;
+
+    expect(thrown).toBeInstanceOf(AggregateError);
+    expect((thrown as AggregateError).errors).toEqual([errorA, errorB]);
+    expect(consoleErrorMock).toHaveBeenCalledWith(
+      'Error while running scheduled task "test"',
+      errorA
+    );
+    expect(consoleErrorMock).toHaveBeenCalledWith(
+      'Error while running scheduled task "other"',
+      errorB
     );
   });
 });

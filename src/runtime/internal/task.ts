@@ -129,10 +129,28 @@ export function getCronTasks(cron: string): string[] {
 /** @experimental */
 export async function runCronTasks(
   cron: string,
-  ctx: { payload?: TaskPayload; context?: TaskContext }
+  ctx: { payload?: TaskPayload; context?: TaskContext } = {}
 ): Promise<TaskResult[]> {
   await useNitroApp().ready;
-  return Promise.all(getCronTasks(cron).map((name) => runTask(name, ctx)));
+  const taskNames = getCronTasks(cron);
+  const results = await Promise.allSettled(taskNames.map((name) => runTask(name, ctx)));
+  const errors: unknown[] = [];
+  const values: TaskResult[] = [];
+  for (const [index, result] of results.entries()) {
+    if (result.status === "fulfilled") {
+      values.push(result.value);
+    } else {
+      console.error(`Error while running scheduled task "${taskNames[index]}"`, result.reason);
+      errors.push(result.reason);
+    }
+  }
+  if (errors.length === 1) {
+    throw errors[0];
+  }
+  if (errors.length > 1) {
+    throw new AggregateError(errors, `Failed to run cron tasks for "${cron}"`);
+  }
+  return values;
 }
 
 function stopCronJobs(cronJobs: Cron[]): void {
