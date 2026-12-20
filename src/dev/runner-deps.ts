@@ -70,6 +70,7 @@ async function resolveMiniflareDeps(nitro: Nitro): Promise<MiniflareRunnerDeps> 
     compatibilityDate: "latest",
     miniflareOptions: {
       defaultPersistRoot: resolve(rootDir, ".wrangler/state/v3"),
+      ...nitro.options.cloudflare?.miniflareOptions,
     },
     // WebSocket upgrades go to the same Durable Object as with the `cloudflare-module` entry
     // when its binding is declared (`presets/cloudflare/runtime/_durable.ts`)
