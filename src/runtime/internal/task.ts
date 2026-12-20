@@ -132,7 +132,17 @@ export async function runCronTasks(
   ctx: { payload?: TaskPayload; context?: TaskContext }
 ): Promise<TaskResult[]> {
   await useNitroApp().ready;
-  return Promise.all(getCronTasks(cron).map((name) => runTask(name, ctx)));
+  const results = await Promise.allSettled(getCronTasks(cron).map((name) => runTask(name, ctx)));
+  const errors = results
+    .filter((r): r is PromiseRejectedResult => r.status === "rejected")
+    .map((r) => r.reason);
+  if (errors.length === 1) {
+    throw errors[0];
+  }
+  if (errors.length > 1) {
+    throw new AggregateError(errors, `Cron tasks failed for "${cron}"`);
+  }
+  return results.map((r) => (r as PromiseFulfilledResult<TaskResult>).value);
 }
 
 function stopCronJobs(cronJobs: Cron[]): void {

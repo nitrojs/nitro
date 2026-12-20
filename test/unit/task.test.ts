@@ -6,6 +6,10 @@ const { closeHookMock, cronMock, cronStopMock, virtualTasks, runTaskMock } = vi.
   return {
     virtualTasks: {
       scheduleRunner: true,
+      scheduledTasks: [
+        { cron: "*/5 * * * *", tasks: ["test"] },
+        { cron: "*/10 * * * *", tasks: ["test"] },
+      ],
       tasks: {
         test: {
           resolve: async () => ({ run: runTaskMock }),
@@ -30,10 +34,9 @@ vi.mock("../../src/runtime/internal/app.ts", () => ({
   useNitroHooks: () => ({ hook: closeHookMock }),
 }));
 vi.mock("#nitro/virtual/tasks", () => ({
-  scheduledTasks: [
-    { cron: "*/5 * * * *", tasks: ["test"] },
-    { cron: "*/10 * * * *", tasks: ["test"] },
-  ],
+  get scheduledTasks() {
+    return virtualTasks.scheduledTasks;
+  },
   get scheduleRunner() {
     return virtualTasks.scheduleRunner;
   },
@@ -270,6 +273,78 @@ describe("shutdown hook", () => {
 
     abort();
     expect(consoleWarn).toHaveBeenCalledWith(expect.stringContaining("`test`"));
+  });
+});
+
+describe("runCronTasks", () => {
+  const defaultScheduledTasks = [
+    { cron: "*/5 * * * *", tasks: ["test"] },
+    { cron: "*/10 * * * *", tasks: ["test"] },
+  ];
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.resetModules();
+    virtualTasks.scheduledTasks = [{ cron: "0 0 * * *", tasks: ["test", "other"] }];
+  });
+
+  afterEach(() => {
+    virtualTasks.scheduledTasks = defaultScheduledTasks;
+    vi.restoreAllMocks();
+  });
+
+  it("waits for all sibling cron tasks to settle when one rejects", async () => {
+    const error = new Error("task a failed");
+    const taskB = deferred();
+    let taskBFinished = false;
+    let settled = false;
+
+    runTaskMock.mockImplementation(async (event: { name: string }) => {
+      if (event.name === "test") {
+        throw error;
+      }
+      await taskB.promise;
+      taskBFinished = true;
+      return { result: "ok" };
+    });
+
+    const { runCronTasks } = await import("../../src/runtime/internal/task.ts");
+    const pending = runCronTasks("0 0 * * *", {});
+    pending.catch(() => {}).finally(() => (settled = true));
+
+    await sleep();
+    expect(taskBFinished).toBe(false);
+    expect(settled).toBe(false);
+
+    taskB.resolve();
+    await expect(pending).rejects.toBe(error);
+    expect(taskBFinished).toBe(true);
+  });
+
+  it("throws AggregateError when multiple cron tasks reject", async () => {
+    const errorA = new Error("task a failed");
+    const errorB = new Error("task b failed");
+    runTaskMock.mockImplementation(async (event: { name: string }) => {
+      throw event.name === "test" ? errorA : errorB;
+    });
+
+    const { runCronTasks } = await import("../../src/runtime/internal/task.ts");
+    await expect(runCronTasks("0 0 * * *", {})).rejects.toMatchObject({
+      name: "AggregateError",
+      errors: [errorA, errorB],
+    });
+  });
+
+  it("returns results in order when all cron tasks succeed", async () => {
+    runTaskMock.mockImplementation(async (event: { name: string }) => ({
+      result: event.name,
+    }));
+
+    const { runCronTasks } = await import("../../src/runtime/internal/task.ts");
+    await expect(runCronTasks("0 0 * * *", {})).resolves.toEqual([
+      { result: "test" },
+      { result: "other" },
+    ]);
   });
 });
 
