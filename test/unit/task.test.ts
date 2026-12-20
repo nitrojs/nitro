@@ -3,14 +3,29 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const { closeHookMock, cronMock, cronStopMock, virtualTasks, runTaskMock } = vi.hoisted(() => {
   const cronStopMock = vi.fn();
   const runTaskMock = vi.fn();
+  const scheduledTasks = [
+    { cron: "*/5 * * * *", tasks: ["test"] },
+    { cron: "*/10 * * * *", tasks: ["test"] },
+  ];
   return {
     virtualTasks: {
       scheduleRunner: true,
+      scheduledTasks,
+      initialScheduledTasks: scheduledTasks,
       tasks: {
         test: {
           resolve: async () => ({ run: runTaskMock }),
         },
         other: {
+          resolve: async () => ({ run: runTaskMock }),
+        },
+        a: {
+          resolve: async () => ({ run: runTaskMock }),
+        },
+        b: {
+          resolve: async () => ({ run: runTaskMock }),
+        },
+        c: {
           resolve: async () => ({ run: runTaskMock }),
         },
       } as Record<string, any>,
@@ -30,10 +45,9 @@ vi.mock("../../src/runtime/internal/app.ts", () => ({
   useNitroHooks: () => ({ hook: closeHookMock }),
 }));
 vi.mock("#nitro/virtual/tasks", () => ({
-  scheduledTasks: [
-    { cron: "*/5 * * * *", tasks: ["test"] },
-    { cron: "*/10 * * * *", tasks: ["test"] },
-  ],
+  get scheduledTasks() {
+    return virtualTasks.scheduledTasks;
+  },
   get scheduleRunner() {
     return virtualTasks.scheduleRunner;
   },
@@ -42,7 +56,7 @@ vi.mock("#nitro/virtual/tasks", () => ({
   },
 }));
 
-import { startScheduleRunner } from "../../src/runtime/internal/task.ts";
+import { runCronTasks, startScheduleRunner } from "../../src/runtime/internal/task.ts";
 import tasksTemplate from "../../src/build/virtual/tasks.ts";
 
 describe("startScheduleRunner", () => {
@@ -50,6 +64,7 @@ describe("startScheduleRunner", () => {
     vi.stubEnv("TEST", "");
     vi.clearAllMocks();
     virtualTasks.scheduleRunner = true;
+    virtualTasks.scheduledTasks = virtualTasks.initialScheduledTasks;
   });
 
   afterEach(() => {
@@ -154,6 +169,7 @@ describe("shutdown hook", () => {
     vi.clearAllMocks();
     vi.resetModules();
     virtualTasks.scheduleRunner = true;
+    virtualTasks.scheduledTasks = virtualTasks.initialScheduledTasks;
   });
 
   afterEach(() => {
@@ -270,6 +286,158 @@ describe("shutdown hook", () => {
 
     abort();
     expect(consoleWarn).toHaveBeenCalledWith(expect.stringContaining("`test`"));
+  });
+});
+
+describe("runCronTasks", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    runTaskMock.mockReset();
+    virtualTasks.scheduledTasks = [
+      { cron: "0 0 * * *", tasks: ["a", "b"] },
+      { cron: "0 1 * * *", tasks: ["a", "c", "b"] },
+      { cron: "0 2 * * *", tasks: ["a"] },
+      { cron: "0 3 * * *", tasks: ["b"] },
+    ];
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("returns results in task order when all tasks succeed", async () => {
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    const ctx = { payload: { scheduledTime: 123 }, context: { waitUntil: vi.fn() } };
+    runTaskMock.mockImplementation(async (event: any) => ({ result: `result:${event.name}` }));
+
+    await expect(runCronTasks("0 0 * * *", ctx)).resolves.toEqual([
+      { result: "result:a" },
+      { result: "result:b" },
+    ]);
+    expect(consoleError).not.toHaveBeenCalled();
+    expect(runTaskMock).toHaveBeenCalledWith(
+      expect.objectContaining({ name: "a", payload: ctx.payload, context: ctx.context })
+    );
+  });
+
+  it("waits for the other tasks before rethrowing a single failure", async () => {
+    const errorA = new Error("task a failed");
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    let finishB!: (value: { result: string }) => void;
+    const bFinished = new Promise<{ result: string }>((resolve) => {
+      finishB = resolve;
+    });
+    runTaskMock.mockImplementation((event: any) => {
+      if (event.name === "a") {
+        return Promise.reject(errorA);
+      }
+      return bFinished;
+    });
+
+    let settled = false;
+    const outcomePromise = runCronTasks("0 0 * * *", {}).then(
+      (value) => {
+        settled = true;
+        return { status: "fulfilled" as const, value };
+      },
+      (error) => {
+        settled = true;
+        return { status: "rejected" as const, error };
+      }
+    );
+
+    await vi.waitFor(() => expect(runTaskMock).toHaveBeenCalledTimes(2));
+    await sleep();
+    const settledBeforeB = settled;
+    finishB({ result: "b done" });
+    const outcome = await outcomePromise;
+
+    expect(settledBeforeB).toBe(false);
+    expect(outcome.status).toBe("rejected");
+    expect(outcome.status === "rejected" && outcome.error).toBe(errorA);
+    expect(consoleError).toHaveBeenCalledWith('Error while running scheduled task "a"', errorA);
+    expect(consoleError).toHaveBeenCalledTimes(1);
+  });
+
+  it("waits for all tasks and throws AggregateError when multiple tasks fail", async () => {
+    const errorA = new Error("task a failed");
+    const errorC = new Error("task c failed");
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    const unhandled = vi.fn();
+    process.on("unhandledRejection", unhandled);
+    try {
+      let finishB!: (value: { result: string }) => void;
+      const bFinished = new Promise<{ result: string }>((resolve) => {
+        finishB = resolve;
+      });
+      runTaskMock.mockImplementation((event: any) => {
+        if (event.name === "a") {
+          return Promise.reject(errorA);
+        }
+        if (event.name === "c") {
+          return Promise.reject(errorC);
+        }
+        return bFinished;
+      });
+
+      let settled = false;
+      const outcomePromise = runCronTasks("0 1 * * *", {}).then(
+        (value) => {
+          settled = true;
+          return { status: "fulfilled" as const, value };
+        },
+        (error) => {
+          settled = true;
+          return { status: "rejected" as const, error };
+        }
+      );
+
+      await vi.waitFor(() => expect(runTaskMock).toHaveBeenCalledTimes(3));
+      await sleep();
+      const settledBeforeB = settled;
+      finishB({ result: "b done" });
+      const outcome = await outcomePromise;
+      await sleep();
+
+      expect(settledBeforeB).toBe(false);
+      expect(outcome.status).toBe("rejected");
+      const error = outcome.status === "rejected" ? outcome.error : undefined;
+      expect(error).toBeInstanceOf(AggregateError);
+      expect((error as AggregateError).errors).toEqual([errorA, errorC]);
+      expect((error as AggregateError).message).toBe("Error while running scheduled tasks: a, c");
+      expect(consoleError).toHaveBeenCalledWith('Error while running scheduled task "a"', errorA);
+      expect(consoleError).toHaveBeenCalledWith('Error while running scheduled task "c"', errorC);
+      expect(consoleError).toHaveBeenCalledTimes(2);
+      expect(unhandled).not.toHaveBeenCalled();
+    } finally {
+      process.off("unhandledRejection", unhandled);
+    }
+  });
+
+  it("supports a single successful task", async () => {
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    runTaskMock.mockResolvedValue({ result: "single" });
+
+    await expect(runCronTasks("0 3 * * *", {})).resolves.toEqual([{ result: "single" }]);
+    expect(consoleError).not.toHaveBeenCalled();
+  });
+
+  it("rethrows the original error for a single failing task", async () => {
+    const errorA = new Error("single task failed");
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    runTaskMock.mockRejectedValue(errorA);
+
+    await expect(runCronTasks("0 2 * * *", {})).rejects.toBe(errorA);
+    expect(consoleError).toHaveBeenCalledWith('Error while running scheduled task "a"', errorA);
+    expect(consoleError).toHaveBeenCalledTimes(1);
+  });
+
+  it("returns an empty array when no tasks match the cron expression", async () => {
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    await expect(runCronTasks("0 9 * * *", {})).resolves.toEqual([]);
+    expect(runTaskMock).not.toHaveBeenCalled();
+    expect(consoleError).not.toHaveBeenCalled();
   });
 });
 
