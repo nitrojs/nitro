@@ -4,7 +4,7 @@ import { existsSync } from "node:fs";
 import { readFile, rename } from "node:fs/promises";
 import { writeFile } from "../_utils/fs.ts";
 import { parseTOML, parseJSONC } from "confbox";
-import { readGitConfig, readPackageJSON, findNearestFile } from "pkg-types";
+import { readGitConfig, readPackageJSON } from "pkg-types";
 import { createDefu, defu } from "defu";
 import { glob } from "tinyglobby";
 import { dirname, extname, join, relative, resolve } from "pathe";
@@ -27,6 +27,7 @@ import {
   sortRoutes,
 } from "../_utils/routes.ts";
 import { extendEnv } from "../../build/env.ts";
+import { findWranglerConfig, hasParentWranglerConfig } from "../../utils/wrangler.ts";
 
 // https://github.com/nitrojs/nitro/issues/4527
 const NODEJS_COMPAT_SUPPORTED_FROM_DATE = "2024-09-23";
@@ -270,12 +271,15 @@ const extensionParsers = {
   ".toml": parseTOML,
 } as const;
 
+export const CLOUDFLARE_MODULE_COMMANDS = {
+  preview: "npx wrangler --cwd ./ dev",
+  deploy: "npx wrangler --cwd ./ deploy",
+} as const;
+
 export async function readWranglerConfig(
   nitro: Nitro
 ): Promise<{ configPath?: string; config?: WranglerConfig }> {
-  const configPath = await findNearestFile(["wrangler.json", "wrangler.jsonc", "wrangler.toml"], {
-    startingFrom: nitro.options.rootDir,
-  }).catch(() => undefined);
+  const configPath = await findWranglerConfig(nitro.options.rootDir);
   if (!configPath) {
     return {};
   }
@@ -443,6 +447,36 @@ export async function writeWranglerConfig(nitro: Nitro, cfTarget: "pages" | "mod
     }),
     nitro.logger
   );
+}
+
+// https://github.com/nitrojs/nitro/issues/5147
+// Point deploy at the generated `wrangler.json` instead of relying on `.wrangler/deploy/config.json`,
+// which fails when a parent directory has a Wrangler config or `.output` is deployed standalone.
+// Preview keeps `--cwd ./` by default (preserving `<rootDir>/.dev.vars` and `.wrangler/state`),
+// and switches to `--config` with `--persist-to .wrangler/state` when a parent directory has a
+// Wrangler config and `rootDir` does not (where Wrangler rejects the redirect).
+export async function setupWranglerCommands(nitro: Nitro) {
+  if (!nitro.options.cloudflare?.deployConfig) {
+    return;
+  }
+  const wranglerConfigPath = join(nitro.options.output.serverDir, "wrangler.json");
+  // `./` resolves to `output.dir` when deploy commands run
+  if (nitro.options.commands.deploy === CLOUDFLARE_MODULE_COMMANDS.deploy) {
+    nitro.options.commands.deploy = `npx wrangler deploy --config ./${relative(
+      nitro.options.output.dir,
+      wranglerConfigPath
+    )}`;
+  }
+  if (
+    nitro.options.commands.preview === CLOUDFLARE_MODULE_COMMANDS.preview &&
+    !(await findWranglerConfig(nitro.options.rootDir)) &&
+    (await hasParentWranglerConfig(nitro.options.rootDir))
+  ) {
+    nitro.options.commands.preview = `npx wrangler dev --config ${relative(
+      nitro.options.rootDir,
+      wranglerConfigPath
+    )} --persist-to .wrangler/state`;
+  }
 }
 
 // Wrangler rejects two bindings with the same name, so binding lists are merged by
