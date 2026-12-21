@@ -29,7 +29,6 @@ import { resolveRunnerDeps } from "./runner-deps.ts";
 import { shutdownRunner } from "./shutdown.ts";
 import { createWorkerWebSocketProxy } from "./_proxy.ts";
 import { webSocketPlugin } from "./_ws.ts";
-import { attachWorkerSecret } from "./_worker-secret.ts";
 import { listenTasks } from "./_tasks.ts";
 import { writeDevBuildInfo } from "../build/info.ts";
 import type { DevAccessMode } from "./access/guard.ts";
@@ -388,10 +387,6 @@ class DevServer extends NitroDevApp implements NitroDevServer, RunnerRPCHooks {
       data: { entry: this.#entry, ...this.#workerData },
       plugins: this.#plugins,
     });
-    // The worker only answers requests that carry its secret (env-runner adds its own token otherwise)
-    if (runnerName === "miniflare") {
-      attachWorkerSecret(runner);
-    }
     runner.onMessage((message: any) => {
       if (message?.address) {
         this.#bootedRunners.add(runner);

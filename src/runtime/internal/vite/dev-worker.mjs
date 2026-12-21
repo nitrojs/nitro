@@ -29,8 +29,6 @@ class WorkerdModuleEvaluator {
 // ----- IPC -----
 
 let sendMessage;
-// In workerd, created when the IPC channel opens (`ipc.onOpen`): requests before that are refused
-let workerSecret;
 const messageListeners = new Set();
 
 // ----- Environment runners -----
@@ -259,12 +257,7 @@ reload();
 // ----- Exports (env-runner AppEntry) -----
 
 export async function fetch(req) {
-  // Only the dev server reaches the app (see `runtime/internal/dev-worker-secret.ts`)
-  req = verifyWorkerRequest(req);
-  if (!req) {
-    return workerForbidden();
-  }
-  const viteEnv = req.headers.get("x-vite-env") || "nitro";
+  const viteEnv = req?.headers.get("x-vite-env") || "nitro";
   const env = envs[viteEnv] || (await waitForEnv(viteEnv));
   if (!env) {
     return renderError(req, httpError(500, `Unknown vite environment "${viteEnv}"`));
@@ -280,10 +273,6 @@ export async function fetch(req) {
 // `build/vite/_dev-worker.ts`), so the runner installs its runtime's crossws adapter on demand.
 export const websocketOptions = {
   async resolve(request) {
-    request = verifyWorkerRequest(request);
-    if (!request) {
-      return { upgrade: () => workerForbidden() };
-    }
     const env = envs.nitro || (await waitForEnv("nitro"));
     const entry = await env?.waitForEntry();
     const websocket = entry?.default?.websocket || entry?.websocket;
@@ -306,13 +295,6 @@ export async function resolveExports() {
 export const ipc = {
   onOpen(ctx) {
     sendMessage = ctx.sendMessage;
-    if (isWorkerd()) {
-      // Created here: workerd only allows random values in handlers
-      workerSecret ??= Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) =>
-        b.toString(16).padStart(2, "0")
-      ).join("");
-      sendMessage({ type: WORKER_SECRET_EVENT, secret: workerSecret });
-    }
   },
   onMessage(message) {
     if (message?.type === "custom") {
@@ -443,61 +425,4 @@ function withTimeout(promise, ms) {
       timer = setTimeout(() => resolve(true), ms);
     }),
   ]).finally(() => clearTimeout(timer));
-}
-
-// ----- Worker secret -----
-
-// Same check as `runtime/internal/dev-worker-secret.ts` (this file loads without a bundler, so it
-// does not import it): in workerd, the worker only answers requests that carry its secret
-// (env-runner's other workers check the token of their runner).
-
-const WORKER_SECRET_HEADER = "x-nitro-worker-secret";
-const WORKER_SECRET_EVENT = "nitro:worker-secret";
-
-function isWorkerd() {
-  return globalThis.navigator?.userAgent === "Cloudflare-Workers";
-}
-
-function verifyWorkerRequest(req) {
-  if (!isWorkerd()) {
-    return req;
-  }
-  if (!workerSecret) {
-    return undefined;
-  }
-  const value = req?.headers.get(WORKER_SECRET_HEADER);
-  let diff = (value?.length ?? -1) ^ workerSecret.length;
-  for (let i = 0; i < workerSecret.length; i++) {
-    diff |= (value?.charCodeAt(i) || 0) ^ workerSecret.charCodeAt(i);
-  }
-  if (diff !== 0) {
-    return undefined;
-  }
-  const nodeReq = req.runtime?.node?.req;
-  if (nodeReq) {
-    delete nodeReq.headers[WORKER_SECRET_HEADER];
-    const raw = nodeReq.rawHeaders || [];
-    for (let i = raw.length - 2; i >= 0; i -= 2) {
-      if (raw[i].toLowerCase() === WORKER_SECRET_HEADER) {
-        raw.splice(i, 2);
-      }
-    }
-  }
-  try {
-    req.headers.delete(WORKER_SECRET_HEADER);
-    return req;
-  } catch {
-    // Immutable headers (workerd): a copy, with what the server adapter added (`runtime`, `ip`)
-    const headers = new Headers(req.headers);
-    headers.delete(WORKER_SECRET_HEADER);
-    const { headers: _, ...extras } = Object.getOwnPropertyDescriptors(req);
-    return Object.defineProperties(new Request(req, { headers }), extras);
-  }
-}
-
-function workerForbidden() {
-  return new Response("Forbidden", {
-    status: 403,
-    headers: { "content-type": "text/plain", "cache-control": "no-store" },
-  });
 }

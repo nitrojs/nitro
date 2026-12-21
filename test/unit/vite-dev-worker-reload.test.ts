@@ -67,28 +67,6 @@ describe("Vite dev worker reloads", () => {
     delete (globalThis as any).__nitro_vite_envs__;
   });
 
-  // In workerd (`miniflare` runner), whose workers do not check the token of their runner
-  test("only answers requests carrying the worker secret in workerd", async () => {
-    vi.stubGlobal("navigator", { userAgent: "Cloudflare-Workers" });
-    try {
-      const worker = await createWorker();
-      let secret = "";
-      worker.ipc.onOpen({ sendMessage: (message: any) => (secret ||= message?.secret || "") });
-      expect(secret).toMatch(/^[\da-f]{64}$/);
-      const send = (value?: string) =>
-        worker.fetch(
-          new Request("http://localhost", {
-            headers: value ? { "x-nitro-worker-secret": value } : {},
-          })
-        );
-      expect((await send()).status).toBe(403);
-      expect((await send("guessed")).status).toBe(403);
-      expect(await (await send(secret)).text()).toBe("v1");
-    } finally {
-      vi.unstubAllGlobals();
-    }
-  });
-
   test("waits for an in-flight reload before fetching", async () => {
     const worker = await createWorker();
     const reload = deferred<ReturnType<typeof entry>>();

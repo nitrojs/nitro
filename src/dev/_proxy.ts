@@ -6,7 +6,6 @@ import type { ProxyAddr, ProxyServerOptions, ProxyTarget } from "httpxy";
 import { createProxyServer, proxyFetch } from "httpxy";
 import { fromNodeHandler, HTTPError } from "h3";
 import { joinURL } from "ufo";
-import { WORKER_SECRET_HEADER } from "./_worker-secret.ts";
 
 export type DevProxy = ReturnType<typeof createDevProxy>;
 
@@ -256,7 +255,6 @@ const skipHeaders = new Set([
   "sec-websocket-extensions",
   "sec-websocket-protocol",
   "sec-websocket-accept",
-  WORKER_SECRET_HEADER,
 ]);
 
 function forwardHeaders(input: Headers) {
