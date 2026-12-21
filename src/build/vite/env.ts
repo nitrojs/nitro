@@ -100,7 +100,8 @@ export function createServiceEnvironment(
     },
     resolve: {
       ...(isDev ? { noExternal: [/^nitro(\/|$)/] } : {}),
-      conditions: _envConditions(ctx),
+      // The unwasm plugin only runs in the nitro environment (#5150)
+      conditions: _envConditions(ctx).filter((c) => c !== "unwasm"),
       externalConditions: _externalConditions(ctx),
     },
     dev: ctx._isVitest
