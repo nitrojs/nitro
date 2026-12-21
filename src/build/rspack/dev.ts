@@ -126,6 +126,8 @@ export function createDevWatch(
   const watchReloadEvents = new Set(["add", "addDir", "unlink", "unlinkDir"]);
   const scanDirsWatcher = createWatcher(nitro, [...handlerDirs, ...otherDirs], {
     ignoreInitial: true,
+    // A file removed and re-added within 100ms is reported as a `change` with `atomic`
+    atomic: false,
   }).on("all", (event, path) => {
     if (watchReloadEvents.has(event)) {
       // Changes of handler dirs only matter when the scanned handlers change
@@ -138,6 +140,7 @@ export function createDevWatch(
   const serverEntryRe = /^server\.[mc]?[jt]sx?$/;
   const rootDirWatcher = createWatcher(nitro, nitro.options.rootDir, {
     ignoreInitial: true,
+    atomic: false,
     depth: 0,
   }).on("all", (event, path) => {
     if (watchReloadEvents.has(event) && serverEntryRe.test(basename(path))) {
