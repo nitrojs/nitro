@@ -51,7 +51,7 @@ export default defineCommand({
       envName: args.envName,
       listen: {
         port: args.port,
-        hostname: args.host === "true" ? undefined : args.host,
+        hostname: args.host === "true" ? true : args.host,
         silent: false,
       },
       onClose(cause) {
