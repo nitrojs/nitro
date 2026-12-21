@@ -210,6 +210,16 @@ describe("dev access: IP approvals", () => {
     expect(fromPage("http://192.168.1.10:3000")).toBe(true);
     expect(fromPage("https://evil.example")).toBe(false);
   });
+
+  it("apply to requests from trusted origins, spelled as for cross-site requests", () => {
+    const req = request({
+      host: "192.168.1.10:3000",
+      headers: { origin: "https://studio.example", "sec-fetch-site": "cross-site" },
+    });
+    const opts = { trustedOrigins: ["https://Studio.example/"] };
+    expect(isCrossSiteRequest(req, opts)).toBe(false);
+    expect(ipApprovalApplies(req, opts)).toBe(true);
+  });
 });
 
 describe("dev access: internal routes", () => {

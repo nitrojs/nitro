@@ -109,7 +109,7 @@ export function isTrustedHost(hostname: string, trustedHosts: string[] = []): bo
  */
 export function isCrossSiteRequest(req: AccessRequest, opts: TrustOptions = {}): boolean {
   const origin = req.header("origin");
-  if (origin && opts.trustedOrigins?.some((trusted) => sameOrigin(trusted, origin))) {
+  if (origin && isTrustedOrigin(origin, opts.trustedOrigins)) {
     return false;
   }
   const site = req.header("sec-fetch-site");
@@ -125,6 +125,12 @@ export function isCrossSiteRequest(req: AccessRequest, opts: TrustOptions = {}):
     return true;
   }
   return from !== to && !(isLocalHost(from) && isLocalHost(to));
+}
+
+/** Whether an `Origin` is listed in `trustedOrigins` (case and trailing slashes ignored). */
+export function isTrustedOrigin(origin: string, trustedOrigins: string[] = []): boolean {
+  const normalize = (value: string) => value.toLowerCase().replace(/\/+$/, "");
+  return trustedOrigins.some((trusted) => normalize(trusted) === normalize(origin));
 }
 
 /** Whether the request is a page navigation (a link, a form, a redirect, the address bar). */
@@ -147,10 +153,6 @@ function originHost(origin: string): string | undefined {
     return;
   }
   return parseHostname(new URL(origin).host);
-}
-
-function sameOrigin(a: string, b: string): boolean {
-  return a.toLowerCase().replace(/\/+$/, "") === b.toLowerCase().replace(/\/+$/, "");
 }
 
 /** A forwarded client address: `127.0.0.1`, `127.0.0.1:1234`, `[::1]:1234`, `"[::1]"`. */

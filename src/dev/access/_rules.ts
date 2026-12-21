@@ -1,6 +1,6 @@
 import type { AccessRequest, TrustOptions } from "./_trust.ts";
 import { isIP } from "node:net";
-import { isTrustedHost, parseHostname } from "./_trust.ts";
+import { isTrustedHost, isTrustedOrigin, parseHostname } from "./_trust.ts";
 
 // Internal routes: local only, whatever the options. Listed exceptions are app-like routes.
 export const INTERNAL_RE = /^\/_(?:nitro|vfs)(?:[/.;]|$)/i;
@@ -31,7 +31,7 @@ export function ipApprovalApplies(ctx: AccessRequest, opts: TrustOptions): boole
   if (origin === undefined) {
     return true;
   }
-  if (opts.trustedOrigins?.some((o) => o.toLowerCase() === origin.toLowerCase())) {
+  if (isTrustedOrigin(origin, opts.trustedOrigins)) {
     return true;
   }
   return URL.canParse(origin) && parseHostname(new URL(origin).host) === hostname;
