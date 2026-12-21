@@ -78,7 +78,7 @@
   },
   "dependencies": {
     "crossws": "^0.4.17",
-    "env-runner": "^0.3.12",
+    "env-runner": "^0.3.13",
     "h3": "^2.1.2",
     "ocache": "^0.3.3",
     "rou3": "^1.0.0",
