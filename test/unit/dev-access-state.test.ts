@@ -245,6 +245,13 @@ describe("dev access: grants", () => {
     await expect(grants.add("ip", "10.0.0.2")).rejects.toThrow();
     grants.close();
   });
+
+  it("are not reported as removed when the directory cannot be read", async () => {
+    const file = join(root, "not-a-dir");
+    writeFileSync(file, "");
+    expect(await removeGrants(newDir())).toBe(0);
+    await expect(removeGrants(file)).rejects.toThrow(/ENOTDIR/);
+  });
 });
 
 describe("dev access: notices", () => {

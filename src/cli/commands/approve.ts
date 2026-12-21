@@ -47,7 +47,12 @@ export default defineCommand({
     const expires = Date.now() + GRANT_TTL;
     switch (parsed.command.action) {
       case "reset": {
-        const count = await removeGrants(dir);
+        const count = await removeGrants(dir).catch((error) => {
+          consola.error(
+            `Cannot revoke approved clients in \`${dir}\` (${error?.code || error?.message}): run the command as a user who can write to the project.`
+          );
+          process.exit(1);
+        });
         consola.success(`Revoked every approved client (${count}).`);
         return;
       }

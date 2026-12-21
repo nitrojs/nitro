@@ -85,7 +85,12 @@ export async function removeGrants(
   dir: string,
   filter: (kind: GrantKind) => boolean = (kind) => kind !== "local"
 ): Promise<number> {
-  const names = await readdir(dir).catch(() => [] as string[]);
+  const names = await readdir(dir).catch((error) => {
+    if (error?.code === "ENOENT") {
+      return [] as string[];
+    }
+    throw error;
+  });
   const removed = names.filter((name) => {
     const kind = GRANT_FILE_RE.exec(name)?.[1] as GrantKind | undefined;
     return kind && filter(kind);
