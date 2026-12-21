@@ -82,6 +82,8 @@ describe("nitro fetch dev server", () => {
     ["http://localhost:3000/", "http://localhost:3000/"],
     ["https://[::1]:3000/", "https://localhost:3000/"],
     ["http://192.168.1.10:3000/", "http://192.168.1.10:3000/"],
+    ["http://127.0.0.2:3000/", "http://127.0.0.2:3000/"],
+    ["http://[::ffff:127.0.0.1]:3000/", "http://localhost:3000/"],
     ["http://myapp.test:3000/", "http://myapp.test:3000/"],
   ])("shows %s as %s", (url, expected) => {
     expect(displayDevServerURL(url)).toBe(expected);
