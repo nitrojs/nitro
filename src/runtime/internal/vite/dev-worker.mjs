@@ -29,7 +29,7 @@ class WorkerdModuleEvaluator {
 // ----- IPC -----
 
 let sendMessage;
-// Created when the IPC channel opens (`ipc.onOpen`): requests before that are refused
+// In workerd, created when the IPC channel opens (`ipc.onOpen`): requests before that are refused
 let workerSecret;
 const messageListeners = new Set();
 
@@ -306,11 +306,13 @@ export async function resolveExports() {
 export const ipc = {
   onOpen(ctx) {
     sendMessage = ctx.sendMessage;
-    // Created here: workerd only allows random values in handlers
-    workerSecret ??= Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) =>
-      b.toString(16).padStart(2, "0")
-    ).join("");
-    sendMessage({ type: WORKER_SECRET_EVENT, secret: workerSecret });
+    if (isWorkerd()) {
+      // Created here: workerd only allows random values in handlers
+      workerSecret ??= Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) =>
+        b.toString(16).padStart(2, "0")
+      ).join("");
+      sendMessage({ type: WORKER_SECRET_EVENT, secret: workerSecret });
+    }
   },
   onMessage(message) {
     if (message?.type === "custom") {
@@ -446,12 +448,20 @@ function withTimeout(promise, ms) {
 // ----- Worker secret -----
 
 // Same check as `runtime/internal/dev-worker-secret.ts` (this file loads without a bundler, so it
-// does not import it): the worker only answers requests that carry its secret.
+// does not import it): in workerd, the worker only answers requests that carry its secret
+// (env-runner's other workers check the token of their runner).
 
 const WORKER_SECRET_HEADER = "x-nitro-worker-secret";
 const WORKER_SECRET_EVENT = "nitro:worker-secret";
 
+function isWorkerd() {
+  return globalThis.navigator?.userAgent === "Cloudflare-Workers";
+}
+
 function verifyWorkerRequest(req) {
+  if (!isWorkerd()) {
+    return req;
+  }
   if (!workerSecret) {
     return undefined;
   }

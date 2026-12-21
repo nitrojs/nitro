@@ -29,7 +29,7 @@ import { resolveRunnerDeps } from "./runner-deps.ts";
 import { shutdownRunner } from "./shutdown.ts";
 import { createWorkerWebSocketProxy } from "./_proxy.ts";
 import { webSocketPlugin } from "./_ws.ts";
-import { attachWorkerSecret, workerSecretOf } from "./_worker-secret.ts";
+import { attachWorkerSecret, workerProxyHeaders } from "./_worker-secret.ts";
 import { listenTasks } from "./_tasks.ts";
 import { writeDevBuildInfo } from "../build/info.ts";
 import type { DevAccessMode } from "./access/guard.ts";
@@ -173,7 +173,7 @@ class DevServer extends NitroDevApp implements NitroDevServer, RunnerRPCHooks {
       {
         // Bun/Deno bridged WebSockets keep a drained worker until they close
         track: (addr) => trackRunnerExchange(this.#manager, addr),
-        secret: (addr) => workerSecretOf(this.#runner, addr),
+        headers: (clientIp) => workerProxyHeaders(this.#manager, clientIp),
       }
     );
     this.#manager.onReady(async (_runner, addr) => {
@@ -388,8 +388,10 @@ class DevServer extends NitroDevApp implements NitroDevServer, RunnerRPCHooks {
       data: { entry: this.#entry, ...this.#workerData },
       plugins: this.#plugins,
     });
-    // The worker only answers requests that carry its secret
-    attachWorkerSecret(runner);
+    // The worker only answers requests that carry its secret (env-runner adds its own token otherwise)
+    if (runnerName === "miniflare") {
+      attachWorkerSecret(runner);
+    }
     runner.onMessage((message: any) => {
       if (message?.address) {
         this.#bootedRunners.add(runner);

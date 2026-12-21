@@ -406,13 +406,6 @@ describe("dev server access", () => {
     expect((await foreign("/_vfs", { headers: { "x-nitro-dev-token": token } })).status).toBe(403);
   });
 
-  it("sends the worker secret with every request", () => {
-    const secret = lastWorker().secret;
-    for (const req of lastWorker().requests) {
-      expect(req.headers.get("x-nitro-worker-secret")).toBe(secret);
-    }
-  });
-
   it("keeps serving when clients close connections during the access check", async () => {
     const { token, release } = await createLocalToken(accessDir(rootDir));
     const clients: { upgrade: boolean; headers: Record<string, string> }[] = [
@@ -884,7 +877,6 @@ class FakeWorker {
   ready = true;
   closed = false;
   address = { host: "127.0.0.1", port: 1 };
-  secret = `secret-${Math.random()}`;
   requests: { url: string; headers: Headers }[] = [];
   upgrades: IncomingHttpHeaders[] = [];
 
@@ -900,10 +892,8 @@ class FakeWorker {
 
   #listeners = new Set<(message: unknown) => void>();
 
-  // Workers announce their secret when their IPC opens, before they listen
   onMessage(listener: (message: unknown) => void) {
     this.#listeners.add(listener);
-    listener({ type: "nitro:worker-secret", secret: this.secret });
   }
 
   offMessage(listener: (message: unknown) => void) {
@@ -919,8 +909,6 @@ class FakeWorker {
       });
     }
   }
-
-  async waitForReady() {}
 
   async close() {
     this.closed = true;

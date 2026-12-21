@@ -128,7 +128,7 @@ describeIf(supported, "nitro:preset:nitro-dev", async () => {
             req.end();
           });
         expect(await status()).toBe(403);
-        expect(await status({ "x-nitro-worker-secret": "guess" })).toBe(403);
+        expect(await status({ "x-env-runner-secret": "guess" })).toBe(403);
       });
 
       describe("dev error page recovery", () => {

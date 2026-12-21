@@ -41,22 +41,9 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
-// The worker only answers requests carrying the secret it announces to the dev server.
-async function loadWorker() {
-  const worker = await import("../../src/runtime/internal/vite/dev-worker.mjs");
-  let secret = "";
-  worker.ipc.onOpen({ sendMessage: (message: any) => (secret ||= message?.secret || "") });
-  const fetch = (req: Request) => {
-    const headers = new Headers(req.headers);
-    headers.set("x-nitro-worker-secret", secret);
-    return worker.fetch(new Request(req, { headers }));
-  };
-  return { ...worker, fetch, unverifiedFetch: worker.fetch };
-}
-
 async function createWorker() {
   importEntry.mockResolvedValueOnce(entry("v1"));
-  const worker = await loadWorker();
+  const worker = await import("../../src/runtime/internal/vite/dev-worker.mjs");
   worker.setModuleRunner(moduleRunner);
   worker.ipc.onMessage({
     type: "custom",
@@ -80,15 +67,26 @@ describe("Vite dev worker reloads", () => {
     delete (globalThis as any).__nitro_vite_envs__;
   });
 
-  test("only answers requests carrying the worker secret", async () => {
-    const worker = await createWorker();
-    const guessed = new Request("http://localhost", {
-      headers: { "x-nitro-worker-secret": "guessed" },
-    });
-    expect((await worker.unverifiedFetch(new Request("http://localhost"))).status).toBe(403);
-    expect((await worker.unverifiedFetch(guessed)).status).toBe(403);
-    const res = await worker.fetch(new Request("http://localhost"));
-    expect(await res.text()).toBe("v1");
+  // In workerd (`miniflare` runner), whose workers do not check the token of their runner
+  test("only answers requests carrying the worker secret in workerd", async () => {
+    vi.stubGlobal("navigator", { userAgent: "Cloudflare-Workers" });
+    try {
+      const worker = await createWorker();
+      let secret = "";
+      worker.ipc.onOpen({ sendMessage: (message: any) => (secret ||= message?.secret || "") });
+      expect(secret).toMatch(/^[\da-f]{64}$/);
+      const send = (value?: string) =>
+        worker.fetch(
+          new Request("http://localhost", {
+            headers: value ? { "x-nitro-worker-secret": value } : {},
+          })
+        );
+      expect((await send()).status).toBe(403);
+      expect((await send("guessed")).status).toBe(403);
+      expect(await (await send(secret)).text()).toBe("v1");
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   test("waits for an in-flight reload before fetching", async () => {
@@ -316,7 +314,7 @@ describe("Vite dev worker reloads", () => {
   // dispatches them over HTTP and IPC over a WebSocket).
   test("waits for the environment to register before fetching", async () => {
     importEntry.mockResolvedValueOnce(entry("v1"));
-    const worker = await loadWorker();
+    const worker = await import("../../src/runtime/internal/vite/dev-worker.mjs");
     worker.setModuleRunner(moduleRunner);
 
     const response = worker.fetch(new Request("http://localhost"));

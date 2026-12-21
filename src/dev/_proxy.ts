@@ -80,14 +80,14 @@ export function createDevProxy(defaults: ProxyServerOptions = {}) {
  * to start or for runners that only support upgrades from a Node.js host (`self`).
  *
  * `track` is called with the dialed address once the upstream connects, and the function it
- * returns once the proxied connection ends (throwing closes the peer with `1011`). `secret` returns
- * the secret of the worker at the dialed address, which the worker requires.
+ * returns once the proxied connection ends (throwing closes the peer with `1011`). `headers` returns
+ * the headers the worker requires (the token of its runner), for the client at `clientIp`.
  */
 export function createWorkerWebSocketProxy(
   getAddress: () => ProxyAddr | undefined | Promise<ProxyAddr | undefined>,
   opts: {
     track?: (addr: ProxyAddr) => (() => void) | undefined;
-    secret?: (addr: ProxyAddr) => string | undefined;
+    headers?: (clientIp?: string) => Record<string, string> | undefined;
   } = {}
 ): () => Promise<Partial<Hooks>> {
   let hooks: Promise<Partial<Hooks>> | undefined;
@@ -112,9 +112,8 @@ export function createWorkerWebSocketProxy(
           ws: true,
           append: true,
         });
-        const secret = opts.secret?.(dialed.get(peer)!);
-        if (secret) {
-          headers.set(WORKER_SECRET_HEADER, secret);
+        for (const [name, value] of Object.entries(opts.headers?.(peer.remoteAddress) || {})) {
+          headers.set(name, value);
         }
         return Object.fromEntries(headers);
       },

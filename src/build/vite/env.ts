@@ -225,8 +225,10 @@ async function _loadRunner(ctx: NitroPluginContext, manager: RunnerManager) {
     name: "nitro-vite",
     data: { entry },
   });
-  // The worker only answers requests that carry its secret
-  attachWorkerSecret(runner);
+  // The worker only answers requests that carry its secret (env-runner adds its own token otherwise)
+  if (runnerName === "miniflare") {
+    attachWorkerSecret(runner);
+  }
   await manager.reload(runner, { drain: ctx.nitro!.options.devServer.drain });
 }
 

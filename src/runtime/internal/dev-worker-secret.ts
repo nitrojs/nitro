@@ -1,7 +1,8 @@
 /**
- * The dev worker only answers its dev server: each worker creates a secret, sends it to the dev
- * server over IPC (`ipc.onOpen`, before the worker reports its address), and the dev server adds it
- * to every request and WebSocket upgrade it forwards (see `src/dev/_worker-secret.ts`).
+ * The dev worker only answers its dev server. env-runner's workers check the token of their
+ * runner, except in workerd (`miniflare` runner): there, each worker creates a secret, sends it to
+ * the dev server over IPC (`ipc.onOpen`, before the worker reports its address), and the dev server
+ * adds it to every request and WebSocket upgrade it forwards (see `src/dev/_worker-secret.ts`).
  *
  * The Vite dev worker (`vite/dev-worker.mjs`) applies the same check.
  */
@@ -26,7 +27,9 @@ function workerSecret(create?: boolean): string | undefined {
 
 /** Send the secret of this worker to the dev server (from `ipc.onOpen`). */
 export function announceWorkerSecret(sendMessage: (message: unknown) => void): void {
-  sendMessage({ type: WORKER_SECRET_EVENT, secret: workerSecret(true) });
+  if (isWorkerd()) {
+    sendMessage({ type: WORKER_SECRET_EVENT, secret: workerSecret(true) });
+  }
 }
 
 /**
@@ -35,6 +38,9 @@ export function announceWorkerSecret(sendMessage: (message: unknown) => void): v
  * @returns The request to handle, or `undefined` when it does not carry the secret of this worker.
  */
 export function verifyWorkerRequest<T extends Request>(req: T): T | undefined {
+  if (!isWorkerd()) {
+    return req;
+  }
   const secret = workerSecret();
   const value = req.headers.get(WORKER_SECRET_HEADER);
   if (!secret || !value || !safeEqual(value, secret)) {
@@ -49,6 +55,13 @@ export function workerForbidden(): Response {
     status: 403,
     headers: { "content-type": "text/plain", "cache-control": "no-store" },
   });
+}
+
+function isWorkerd(): boolean {
+  return (
+    (globalThis as { navigator?: { userAgent?: string } }).navigator?.userAgent ===
+    "Cloudflare-Workers"
+  );
 }
 
 function withoutHeader<T extends Request>(req: T, name: string): T {

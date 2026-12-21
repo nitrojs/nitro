@@ -18,8 +18,8 @@ importers:
         specifier: ^0.4.17
         version: 0.4.17(srvx@1.0.11)
       env-runner:
-        specifier: ^0.3.11
-        version: 0.3.11
+        specifier: ^0.3.12
+        version: 0.3.12
       h3:
         specifier: ^2.1.2
         version: 2.1.2(crossws@0.4.17)(ocache@0.3.3)
@@ -4819,8 +4819,8 @@ packages:
     resolution: {integrity: sha512-oJFNDJg3kTPwAD1cNn2+WmUq4wFoo09npc3Ydf1D7ED4smRiWrsKnaLxykrTWgyGEcusc87P5dxlAleol9kpkg==}
     engines: {node: '>=20.19.0'}
 
-  env-runner@0.3.11:
-    resolution: {integrity: sha512-jKG29hxqGrL9ktunIwmt9aHbP3n995DGUY1KyXS7iGYFoD/yDdpc2CjJt6remFI3x2H1JOmBBMo0KXxjEQ2G6g==}
+  env-runner@0.3.12:
+    resolution: {integrity: sha512-UI1W5oMe7Di45348IVoNEFhTLFsmlZ7nJNXb16kyDhnlUObqguXXDeBSiGaY0FTKYeR098+hMpAHxo490dWv8A==}
     hasBin: true
 
   eol@0.9.1:
@@ -11470,7 +11470,7 @@ snapshots:
 
   entities@9.0.0: {}
 
-  env-runner@0.3.11:
+  env-runner@0.3.12:
     dependencies:
       crossws: 0.4.17(srvx@1.0.11)
       srvx: 1.0.11
