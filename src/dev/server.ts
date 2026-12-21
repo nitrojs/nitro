@@ -427,13 +427,16 @@ class DevServer extends NitroDevApp implements NitroDevServer, RunnerRPCHooks {
     }
   }
 
-  /** Without a listener of its own, `nitro task` reaches the dev server on a loopback port. */
+  /** Without a listener with a URL (none, or a unix socket), `nitro task` reaches the dev server on a loopback port. */
   async #listenTasks() {
+    if (this.#tasksListener || this.#closing || !this.nitro.options.experimental?.tasks) {
+      return;
+    }
+    await Promise.allSettled(this.#listeners.map((listener) => listener.ready()));
     if (
       this.#tasksListener ||
-      this.#listeners.length > 0 ||
       this.#closing ||
-      !this.nitro.options.experimental?.tasks
+      this.#listeners.some((l) => URL.canParse(l.url || ""))
     ) {
       return;
     }

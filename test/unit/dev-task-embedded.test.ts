@@ -196,6 +196,47 @@ describe(`listening dev server tasks (${builder})`, () => {
       rmSync(rootDir, { recursive: true, force: true });
     }
   }, 90_000);
+
+  it.skipIf(process.platform === "win32" || !!process.versions.bun)(
+    "lists and runs tasks with a unix socket listener",
+    async () => {
+      const rootDir = mkdtempSync(join(tmpdir(), "nitro-dev-task-unix-"));
+      for (const [file, contents] of Object.entries(files)) {
+        mkdirSync(dirname(join(rootDir, file)), { recursive: true });
+        writeFileSync(join(rootDir, file), contents);
+      }
+      const nitro = await createNitro({
+        rootDir,
+        serverDir: ".",
+        builder,
+        dev: true,
+        compatibilityDate: "latest",
+        logLevel: 0,
+        experimental: { tasks: true },
+      });
+      const devServer = createDevServer(nitro);
+      const server = await devServer.listen({ node: { path: join(rootDir, "dev.sock") } }).ready();
+      try {
+        const ready = new Promise<void>((resolve) =>
+          nitro.hooks.hook("dev:reload", () => resolve())
+        );
+        await prepare(nitro);
+        await build(nitro);
+        await ready;
+        await vi.waitFor(
+          async () => expect((await getDevBuildInfo(rootDir))?.dev?.tasksURL).toBeDefined(),
+          { timeout: 10_000, interval: 100 }
+        );
+        expect(await listTasks({ cwd: rootDir })).toEqual({ hello: { description: "Say hello" } });
+      } finally {
+        await server.close(true);
+        await devServer.close();
+        await nitro.close();
+        rmSync(rootDir, { recursive: true, force: true });
+      }
+    },
+    90_000
+  );
 });
 
 function send(addr: WorkerAddress, path: string, headers: Record<string, string>, method = "POST") {
