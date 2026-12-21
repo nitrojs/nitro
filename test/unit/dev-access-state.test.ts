@@ -321,6 +321,7 @@ describe("nitro approve", () => {
   it.each<[string[], unknown]>([
     [["--ip", "192.168.1.20"], { action: "ip", ip: "192.168.1.20" }],
     [["--ip=[fd00::1]"], { action: "ip", ip: "fd00::1" }],
+    [["--ip", "FD00:0:0:0:0:0:0:5"], { action: "ip", ip: "fd00::5" }],
     [["--token"], { action: "token" }],
     [["--reset", "--dir", "app"], { action: "reset" }],
   ])("%j", (args, command) => {

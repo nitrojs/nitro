@@ -2,7 +2,8 @@ import { readFile } from "node:fs/promises";
 import { isIP } from "node:net";
 
 /**
- * Normalize an IP address: lower case, without brackets, zone index or IPv4-mapped IPv6 prefix.
+ * Normalize an IP address: lower case, without brackets, zone index or IPv4-mapped IPv6 prefix,
+ * IPv6 addresses compressed (`fd00::5`).
  *
  * @returns `undefined` for anything that is not an IP address.
  */
@@ -22,6 +23,7 @@ export function normalizeIP(value: string | undefined): string | undefined {
     if (bytes.slice(0, 10).every((b) => b === 0) && bytes[10] === 0xff && bytes[11] === 0xff) {
       return bytes.slice(12).join(".");
     }
+    return new URL(`http://[${ip}]`).hostname.slice(1, -1);
   }
   return version ? ip : undefined;
 }
