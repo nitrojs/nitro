@@ -356,6 +356,8 @@ describe("dev server access", () => {
     const res = await verifyCode(lan, secret, code, true);
     expect(res.status).toBe(303);
     expect((await lan("/api")).status).toBe(200);
+    // The runner passes it on to the app (`req.ip`)
+    expect(lastWorker().requests.at(-1)!.ip).toBe(lanIP);
     await removeGrants(accessDir(rootDir));
     await devServer.access.state.grants.sync();
     expect((await lan("/api")).status).toBe(403);
@@ -877,11 +879,15 @@ class FakeWorker {
   ready = true;
   closed = false;
   address = { host: "127.0.0.1", port: 1 };
-  requests: { url: string; headers: Headers }[] = [];
+  requests: { url: string; headers: Headers; ip?: string }[] = [];
   upgrades: IncomingHttpHeaders[] = [];
 
   fetch = async (input: Request, init?: RequestInit) => {
-    this.requests.push({ url: input.url, headers: new Headers(init?.headers ?? input.headers) });
+    this.requests.push({
+      url: input.url,
+      headers: new Headers(init?.headers ?? input.headers),
+      ip: (input as ServerRequest).ip,
+    });
     return new Response(`app ${new URL(input.url).pathname}`);
   };
 

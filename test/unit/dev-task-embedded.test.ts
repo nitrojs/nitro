@@ -34,6 +34,7 @@ const files: Record<string, string> = {
       globalThis.__sawToken = event.req.headers.has("x-nitro-dev-token");
     });`,
   "routes/index.ts": `export default () => "app";`,
+  "routes/ip.ts": `export default (event) => event.req.ip ?? "none";`,
 };
 
 describe.each(runners)(`embedded dev server tasks (${builder}, %s)`, (runner) => {
@@ -89,6 +90,11 @@ describe.each(runners)(`embedded dev server tasks (${builder}, %s)`, (runner) =>
     expect(
       await runTask({ name: "hello", payload: { name: "nitro" }, context: {} }, { cwd: rootDir })
     ).toEqual({ result: { hello: "nitro", sawToken: false } });
+  });
+
+  it("passes the client address to the app", async () => {
+    const req = Object.assign(new Request("http://localhost/ip"), { ip: "192.0.2.1" });
+    expect(await (await devServer.fetch(req)).text()).toBe("192.0.2.1");
   });
 
   it("refuses other requests", async () => {
