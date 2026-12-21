@@ -386,6 +386,8 @@ class DevServer extends NitroDevApp implements NitroDevServer, RunnerRPCHooks {
       name: `Nitro_${this.#workerIdCtr++}`,
       data: { entry: this.#entry, ...this.#workerData },
       plugins: this.#plugins,
+      // TODO: a pre-started worker serves stale routes after a scan reload with rspack
+      ...(this.nitro.options.builder === "rspack" && { prewarm: false }),
     });
     runner.onMessage((message: any) => {
       if (message?.address) {
