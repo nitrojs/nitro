@@ -19,11 +19,11 @@ describe("task runner devFetch", () => {
 
   // A dev server that accepts connections but never responds, like a
   // stalled dev server whose pid is still alive.
-  async function stalledDevServer() {
+  async function stalledDevServer(handler: http.RequestListener = () => {}) {
     const cwd = await mkdtemp(join(tmpdir(), "nitro-task-test-"));
     cleanups.push(() => rm(cwd, { recursive: true, force: true }));
 
-    const server = http.createServer(() => {});
+    const server = http.createServer(handler);
     cleanups.push(() => new Promise((resolve) => server.close(() => resolve())));
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     const { port } = server.address() as AddressInfo;
@@ -68,6 +68,34 @@ describe("task runner devFetch", () => {
     const { cwd } = await stalledDevServer();
     await expect(listTasks({ cwd, timeout: 200 })).rejects.toThrow(/timed out/i);
   }, 5000);
+
+  it.each([
+    ["an empty body", 200, ""],
+    ["a body that is not JSON", 200, "<html>"],
+    ["no content", 204, ""],
+  ])(
+    "rejects a response with %s",
+    async (_, status, body) => {
+      const { cwd } = await stalledDevServer((_req, res) => res.writeHead(status).end(body));
+      await expect(listTasks({ cwd })).rejects.toThrow(/not JSON/);
+      expect(await readdir(accessDir(cwd))).toEqual([]);
+    },
+    5000
+  );
+
+  it.each([
+    [302, "Found"],
+    [304, "Not Modified"],
+  ])(
+    "rejects a %s response",
+    async (status, message) => {
+      const { cwd } = await stalledDevServer((_req, res) =>
+        res.writeHead(status, status === 302 ? { location: "/" } : {}).end("{}")
+      );
+      await expect(listTasks({ cwd })).rejects.toThrow(message);
+    },
+    5000
+  );
 
   it("honours an opt-in timeout for runTask", async () => {
     const { cwd } = await stalledDevServer();

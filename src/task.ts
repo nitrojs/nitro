@@ -108,7 +108,7 @@ async function _getTasksContext(
           },
         },
         (response) => {
-          if (!response.statusCode || (response.statusCode >= 400 && response.statusCode < 600)) {
+          if (!response.statusCode || response.statusCode < 200 || response.statusCode >= 300) {
             response.resume();
             reject(
               new Error(
@@ -124,7 +124,17 @@ async function _getTasksContext(
           response
             .on("data", (chunk) => (data += chunk))
             // Response of tasks is always JSON
-            .on("end", () => resolve(JSON.parse(data)))
+            .on("end", () => {
+              try {
+                resolve(JSON.parse(data));
+              } catch {
+                reject(
+                  new Error(
+                    `\`${url}\` answered ${response.statusCode} with a body that is not JSON.`
+                  )
+                );
+              }
+            })
             .on("error", (e) => reject(e));
         }
       );
