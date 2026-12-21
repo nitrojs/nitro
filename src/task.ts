@@ -1,4 +1,5 @@
 import http from "node:http";
+import https from "node:https";
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { resolve } from "pathe";
@@ -49,7 +50,7 @@ async function _getTasksContext(
 
   const buildInfo = JSON.parse(await readFile(buildInfoPath, "utf8")) as NitroBuildInfo;
 
-  if (!buildInfo.dev?.pid || !buildInfo.dev?.workerAddress) {
+  if (!buildInfo.dev?.pid || !(buildInfo.dev.url || buildInfo.dev.workerAddress)) {
     throw new Error(`Missing dev server info in: \`${buildInfoPath}\` ${_devHint}`);
   }
 
@@ -57,8 +58,18 @@ async function _getTasksContext(
     throw new Error(`Dev server is not running (pid: ${buildInfo.dev.pid})`);
   }
 
-  const baseURL = `http://${buildInfo.dev.workerAddress.host || "localhost"}:${buildInfo.dev.workerAddress.port || "3000"}`;
-  const socketPath = buildInfo.dev.workerAddress.socketPath;
+  // The dev server restricts the tasks routes to local requests. Its worker only answers the
+  // dev server (env-runner), so it is only used without a listening dev server.
+  const devURL = buildInfo.dev.url ? new URL(buildInfo.dev.url) : undefined;
+  if (devURL && (devURL.hostname === "[::]" || devURL.hostname === "0.0.0.0")) {
+    devURL.hostname = "localhost";
+  }
+  const workerAddress = devURL ? undefined : buildInfo.dev.workerAddress;
+  const baseURL =
+    devURL?.origin ||
+    `http://${workerAddress?.host || "localhost"}:${workerAddress?.port || "3000"}`;
+  const socketPath = workerAddress?.socketPath;
+  const secure = devURL?.protocol === "https:";
 
   const devFetch = <T = any>(
     path: string,
@@ -74,10 +85,12 @@ async function _getTasksContext(
         url = withQuery(url, options.query);
       }
 
-      const request = http.request(
+      const request = (secure ? https : http).request(
         url,
         {
           socketPath,
+          // Dev servers may use self-signed certificates
+          ...(secure ? { rejectUnauthorized: false } : {}),
           method: options?.method,
           // Omit when unset: the default agent still emits `timeout` after its own 5s idle timeout
           ...(timeout ? { timeout } : {}),
@@ -88,7 +101,11 @@ async function _getTasksContext(
         },
         (response) => {
           if (!response.statusCode || (response.statusCode >= 400 && response.statusCode < 600)) {
-            reject(new Error(response.statusMessage));
+            reject(
+              new Error(
+                `Request to \`${path}\` failed with status ${response.statusCode} ${response.statusMessage || ""}`.trim()
+              )
+            );
             return;
           }
 
