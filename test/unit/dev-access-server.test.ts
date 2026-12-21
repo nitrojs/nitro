@@ -28,6 +28,7 @@ const { createDevServer } = await import("../../src/dev/server.ts");
 type NitroDevApp = import("../../src/dev/app.ts").NitroDevApp;
 const { accessDir, createLocalToken, hashSecret, removeGrants, writeGrant } =
   await import("../../src/dev/access/_store.ts");
+const { checkNodeRequest, guardFetch } = await import("../../src/dev/access/_server.ts");
 
 /** Terminal output of the dev servers. */
 const logs: string[] = [];
@@ -609,6 +610,101 @@ describe("dev server access options", () => {
       await devServer.close();
       rmSync(rootDir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("dev access: connections of approved clients", () => {
+  // Closers of the connections that are tracked until their grant is revoked
+  function trackingAccess() {
+    const open = new Set<() => void>();
+    const grant = { kind: "token", hash: hashSecret("t"), expires: Date.now() + 60_000 };
+    const access = {
+      check: async () => ({ grant }),
+      state: {
+        grants: {
+          track: (_: unknown, close: () => void) => {
+            open.add(close);
+            return () => open.delete(close);
+          },
+        },
+      },
+    } as unknown as Parameters<typeof guardFetch>[0];
+    return { access, open };
+  }
+
+  it("are not tracked when closed during the access check", async () => {
+    const { access, open } = trackingAccess();
+    let checked!: () => void;
+    const done = new Promise<void>((resolve) => (checked = resolve));
+    const server = createServer(async (req, res) => {
+      if (!req.socket.destroyed) {
+        await new Promise((resolve) => req.socket.once("close", resolve));
+      }
+      await checkNodeRequest(access, req, res, "listener");
+      checked();
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    try {
+      const { port } = server.address() as AddressInfo;
+      await resetDuringRequest("127.0.0.1", port, 0, { upgrade: false, headers: {} });
+      await done;
+      expect(open.size).toBe(0);
+    } finally {
+      server.close();
+    }
+  });
+
+  it.each<[string, (body: ReadableStream<Uint8Array>) => Promise<unknown>, ReadableStream]>([
+    [
+      "read to the end",
+      (body) => new Response(body).text(),
+      new ReadableStream({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode("ok"));
+          controller.close();
+        },
+      }),
+    ],
+    [
+      "cancelled",
+      async (body) => {
+        const reader = body.getReader();
+        await reader.read();
+        await reader.cancel();
+      },
+      new ReadableStream({ pull: (controller) => controller.enqueue(new Uint8Array(1)) }),
+    ],
+    [
+      "failed",
+      (body) => new Response(body).text().catch(() => {}),
+      new ReadableStream({ pull: (controller) => controller.error(new Error("source")) }),
+    ],
+  ])("are untracked once their response body is %s", async (_, consume, source) => {
+    const { access, open } = trackingAccess();
+    const res = await guardFetch(
+      access,
+      new Request("http://dev.example/") as any,
+      "listener",
+      () => new Response(source)
+    );
+    expect(open.size).toBe(1);
+    await consume(res.body!);
+    expect(open.size).toBe(0);
+  });
+
+  it("end response bodies when their grant is revoked", async () => {
+    const { access, open } = trackingAccess();
+    const res = await guardFetch(
+      access,
+      new Request("http://dev.example/") as any,
+      "listener",
+      () => new Response(new ReadableStream({ pull: () => new Promise(() => {}) }))
+    );
+    const text = res.text();
+    for (const close of open) {
+      close();
+    }
+    await expect(text).rejects.toThrow("Access revoked");
   });
 });
 

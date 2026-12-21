@@ -99,9 +99,9 @@ function trackNodeConnection(
   access: DevAccess,
   grant: Grant,
   socket: Duplex | undefined,
-  res?: { once(event: "close", listener: () => void): unknown }
+  res?: { once(event: "close", listener: () => void): unknown; destroyed?: boolean }
 ) {
-  if (!socket) {
+  if (!socket || socket.destroyed || res?.destroyed) {
     return;
   }
   const untrack = access.state.grants.track(grant, () => socket.destroy());
@@ -121,6 +121,9 @@ function trackResponse(access: DevAccess, grant: Grant, res: Response): Response
         );
       },
       flush() {
+        untrack?.();
+      },
+      cancel() {
         untrack?.();
       },
     })
