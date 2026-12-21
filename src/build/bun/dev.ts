@@ -73,7 +73,9 @@ export async function watchDev(nitro: Nitro, config: BunConfig, container: Plugi
   ]);
 
   const watchReloadEvents = new Set(["add", "addDir", "unlink", "unlinkDir"]);
-  const scanDirsWatcher = createWatcher(nitro, scanDirs, watchOptions).on("all", (event) => {
+  // A file removed and re-added within 100ms is reported as a `change` with `atomic`
+  const scanWatchOptions = { ...watchOptions, atomic: false };
+  const scanDirsWatcher = createWatcher(nitro, scanDirs, scanWatchOptions).on("all", (event) => {
     if (watchReloadEvents.has(event)) {
       reload();
     } else if (event === "change") {
@@ -84,7 +86,7 @@ export async function watchDev(nitro: Nitro, config: BunConfig, container: Plugi
 
   const serverEntryRe = /^server\.[mc]?[jt]sx?$/;
   const rootDirWatcher = createWatcher(nitro, nitro.options.rootDir, {
-    ...watchOptions,
+    ...scanWatchOptions,
     depth: 0,
   }).on("all", (event, path) => {
     if (watchReloadEvents.has(event) && serverEntryRe.test(basename(path))) {
