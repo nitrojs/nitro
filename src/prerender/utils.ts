@@ -95,11 +95,11 @@ function tryDecodeURIComponent(value: string): string | undefined {
   }
 }
 
-const EXT_REGEX = /\.[\da-z]+$/;
+const EXT_REGEX = /\.[\da-z]+$/i;
 
 function getExtension(link: string): string {
   const pathname = parseURL(link).pathname;
-  return (pathname.match(EXT_REGEX) || [])[0] || "";
+  return (pathname.match(EXT_REGEX) || [])[0]?.toLowerCase() || "";
 }
 
 export function getLinkParents(route: string): string[] {

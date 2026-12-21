@@ -46,6 +46,16 @@ describe("prerender utils", () => {
     expect(links).toEqual(["/a%20b", "/about"]);
   });
 
+  it("ignores the case of file extensions", async () => {
+    const links = await extractLinks(
+      `<a href="/brochure.pdf">a</a><a href="/brochure.PDF">b</a><a href="/data.JSON">c</a><a href="/about">d</a>`,
+      "/",
+      new Response(),
+      true
+    );
+    expect(links).toEqual(["/data.JSON", "/about"]);
+  });
+
   it("skips header links it cannot decode", async () => {
     const res = new Response(null, { headers: { "x-nitro-prerender": "/ignored%,/api/ok" } });
     expect(await extractLinks("", "/", res, false)).toEqual(["/api/ok"]);
