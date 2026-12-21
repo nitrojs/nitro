@@ -109,6 +109,8 @@ describe("dev access: local requests", () => {
     ["Forwarded for", { headers: { forwarded: 'for="[2001:db8::1]"' } }, false],
     ["Forwarded loopback", { headers: { forwarded: "for=127.0.0.1;host=localhost:3000" } }, true],
     ["Forwarded host", { headers: { forwarded: "for=127.0.0.1;host=example.com" } }, false],
+    ["Forwarded without a client", { headers: { forwarded: "proto=https;by=203.0.113.9" } }, false],
+    ["malformed Forwarded", { headers: { forwarded: "8.8.8.8" } }, false],
     ["upgrade without origin", { upgrade: true }, true],
     [
       "upgrade from a local page",

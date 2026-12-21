@@ -169,6 +169,7 @@ function isLoopbackAddress(value: string): boolean {
 /** RFC 7239 `Forwarded`: every `for` must be a loopback address and every `host` a local one. */
 function isLocalForwarded(value: string, opts: TrustOptions): boolean {
   for (const element of value.split(",")) {
+    let client = false;
     for (const pair of element.split(";")) {
       const [key = "", ...rest] = pair.split("=");
       const param = key.trim().toLowerCase();
@@ -176,12 +177,18 @@ function isLocalForwarded(value: string, opts: TrustOptions): boolean {
         .join("=")
         .trim()
         .replace(/^"(.*)"$/, "$1");
-      if (param === "for" && !isLoopbackAddress(paramValue)) {
-        return false;
+      if (param === "for") {
+        if (!isLoopbackAddress(paramValue)) {
+          return false;
+        }
+        client = true;
       }
       if (param === "host" && !isLocalHost(paramValue, opts.trustedHosts)) {
         return false;
       }
+    }
+    if (!client) {
+      return false;
     }
   }
   return true;
