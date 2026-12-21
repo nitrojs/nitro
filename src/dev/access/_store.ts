@@ -80,6 +80,11 @@ export async function readGrants(dir: string): Promise<Grant[]> {
   return grants;
 }
 
+/** Remove a grant, if its file exists. */
+export async function removeGrant(dir: string, kind: GrantKind, hash: string): Promise<void> {
+  await rm(join(dir, `${kind}-${hash}.json`), { force: true });
+}
+
 /** Remove grants (all but `local` ones by default). @returns How many were removed. */
 export async function removeGrants(
   dir: string,

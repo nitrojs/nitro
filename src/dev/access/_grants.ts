@@ -1,5 +1,5 @@
 import { type Grant, type GrantKind, hashSecret, randomSecret } from "./_store.ts";
-import { readGrant, readGrants, writeGrant } from "./_store.ts";
+import { readGrant, readGrants, removeGrant, writeGrant } from "./_store.ts";
 
 export type { Grant, GrantKind } from "./_store.ts";
 
@@ -56,6 +56,13 @@ export class Grants {
     await writeGrant(this.#dir, grant);
     this.#grants.set(`${kind}:${grant.hash}`, grant);
     return secret;
+  }
+
+  /** Withdraw an approval given by `add()`. */
+  async remove(kind: "session" | "ip", secret: string): Promise<void> {
+    const hash = hashSecret(secret);
+    this.#grants.delete(`${kind}:${hash}`);
+    await removeGrant(this.#dir, kind, hash);
   }
 
   /** Read the directory again, and close the connections of grants that are gone or expired. */

@@ -360,6 +360,28 @@ describe("dev server access", () => {
     expect((await lan("/api")).status).toBe(403);
   });
 
+  it.runIf(lanIP)("approves nothing when the IP approval cannot be written", async () => {
+    const lan: Remote = (path, opts = {}) => send(lanIP!, port, path, opts);
+    const { grants } = devServer.access.state;
+    const add = grants.add.bind(grants);
+    const spy = vi
+      .spyOn(grants, "add")
+      .mockImplementation((kind, ip) =>
+        kind === "ip" ? Promise.reject(new Error("EACCES")) : add(kind, ip)
+      );
+    try {
+      const { secret, code } = await requestCode(lan);
+      const res = await verifyCode(lan, secret, code, true);
+      expect(res.status).toBe(503);
+      expect(res.headers["set-cookie"]).toBeUndefined();
+      expect(res.body).toMatch("cannot save approvals");
+      expect(logs.at(-1)).toMatch("Cannot approve");
+      expect(readdirSync(accessDir(rootDir)).filter((name) => !name.startsWith("."))).toEqual([]);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it("approves the browser only when the IP address cannot be approved", async () => {
     // Loopback: every tunnel of the machine connects from it
     const { secret, code } = await requestCode(foreign);

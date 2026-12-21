@@ -124,18 +124,11 @@ export async function handleAccessRoute(
     });
   }
 
-  const session = await access.state.grants.add("session").catch((error) => {
-    access.nitro.logger.info(
-      `Cannot approve ${ip}: the approval cannot be written to \`${access.state.dir}\` (${error?.message}).`
-    );
-  });
-  if (!session) {
-    return accessPage({
-      accessURL,
-      returnTo,
-      status: 503,
-      message: "The development server cannot save approvals. Check its terminal.",
-    });
+  let session: string;
+  try {
+    session = await access.state.grants.add("session");
+  } catch (error) {
+    return notSaved(access, { ip, error, returnTo });
   }
   let ipRefused = false;
   let ipApproved = false;
@@ -145,7 +138,12 @@ export async function handleAccessRoute(
       ipRefused = true;
       access.nitro.logger.info(`Not approving the IP address ${ip}: ${refused}`);
     } else {
-      await access.state.grants.add("ip", peer);
+      try {
+        await access.state.grants.add("ip", peer);
+      } catch (error) {
+        await access.state.grants.remove("session", session).catch(() => {});
+        return notSaved(access, { ip, error, returnTo });
+      }
       ipApproved = true;
     }
   }
@@ -206,6 +204,18 @@ function notifyPaused(access: DevAccess) {
       { interval: 5 * 60_000, channel: "codes" }
     );
   }
+}
+
+function notSaved(access: DevAccess, opts: { ip: string; error: unknown; returnTo?: string }) {
+  access.nitro.logger.info(
+    `Cannot approve ${opts.ip}: the approval cannot be written to \`${access.state.dir}\` (${(opts.error as Error)?.message}).`
+  );
+  return accessPage({
+    accessURL: access.accessURL,
+    returnTo: opts.returnTo,
+    status: 503,
+    message: "The development server cannot save approvals. Check its terminal.",
+  });
 }
 
 function redirect(location: string, headers?: Record<string, string>) {
