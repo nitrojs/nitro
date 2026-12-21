@@ -130,7 +130,7 @@ describe("tsconfig-paths", () => {
         builder: false,
         dev: true,
       });
-      server = createDevServer(nitro).listen({ port: 0 });
+      server = createDevServer(nitro).listen({ port: 0, hostname: "127.0.0.1" });
       await server.ready();
       const ready = new Promise<void>((resolve) => {
         nitro.hooks.hookOnce("dev:reload", () => resolve());

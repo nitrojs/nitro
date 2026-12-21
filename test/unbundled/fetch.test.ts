@@ -252,7 +252,9 @@ describe("nitro fetch (running dev server)", () => {
     const res = await fetchCLI(["http://example.com/mode"]);
     expect(res.exitCode).toBe(0);
     expect(JSON.parse(res.stdout)).toEqual({ dev: true, url: "http://example.com/mode" });
-    expect(res.stderr).toContain(`Using the running dev server at \`${devURL}\``);
+    // Shown with `localhost` for a loopback address
+    const shown = devURL.replace(/\/\/(?:\[::1?\]|127\.0\.0\.1|0\.0\.0\.0)/, "//localhost");
+    expect(res.stderr).toContain(`Using the running dev server at \`${shown}\``);
     expect((await fetchCLI(["/hello.txt"])).stdout).toBe("static asset");
     const envName = await fetchCLI(["/mode", "--envName", "development"]);
     expect(JSON.parse(envName.stdout)).toMatchObject({ dev: true });

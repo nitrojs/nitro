@@ -1,4 +1,9 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "pathe";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { serverAccessContext } from "../../src/dev/access/_request.ts";
+import { DevAccess } from "../../src/dev/access/guard.ts";
 import type { Nitro, NitroOptions } from "nitro/types";
 
 import {
@@ -287,9 +292,14 @@ describe("setupVercelSchedulesDev", () => {
     expect(template()).toContain(`createScheduleHandler({"cleanup":"cleanup"}, {})`);
   });
 
-  it("restricts the dev routes to local requests", () => {
+  it("restricts the dev routes to local requests", async () => {
     vi.stubEnv("VERCEL_SCHEDULE_DEV_API_VERSION", "1");
-    const nitro = createNitro("private", { baseURL: "/app/", dev: true });
+    const nitro = createNitro("private", {
+      baseURL: "/app/",
+      dev: true,
+      rootDir: mkdtempSync(join(tmpdir(), "nitro-vercel-dev-")),
+      devServer: {} as NitroOptions["devServer"],
+    });
     setupVercelSchedulesDev(nitro);
     expect(nitro.options.devHandlers.map((h) => [h.route, h.middleware])).toEqual([
       ["/app/_vercel/dev-manifest", true],
@@ -298,12 +308,24 @@ describe("setupVercelSchedulesDev", () => {
       ["/app/_vercel/tasks/**", true],
     ]);
     const assertLocal = nitro.options.devHandlers[0].handler as (event: unknown) => void;
-    const event = (ip: string) => ({
-      req: Object.assign(new Request("http://localhost/app/_vercel/tasks"), { ip }),
-      runtime: { node: { req: { socket: { remoteAddress: ip } } } },
-    });
-    expect(() => assertLocal(event("127.0.0.1"))).not.toThrow();
-    expect(() => assertLocal(event("192.168.1.20"))).toThrow("Forbidden IP");
+    // The access guard of the dev server tells which requests come from the local machine
+    const access = new DevAccess({
+      ...nitro,
+      logger: { info() {}, error: console.error },
+    } as unknown as Nitro);
+    const event = async (ip: string) => {
+      const req = Object.assign(new Request("http://localhost/app/_vercel/tasks"), { ip });
+      await access.check(serverAccessContext(req), "listener");
+      return { req };
+    };
+    try {
+      expect(assertLocal(await event("127.0.0.1"))).toBeUndefined();
+      const remote = await event("192.168.1.20");
+      expect(() => assertLocal(remote)).toThrow("Forbidden IP");
+    } finally {
+      access.close();
+      rmSync(nitro.options.rootDir, { recursive: true, force: true });
+    }
   });
 
   it("serves the dev manifest for vercel dev", () => {

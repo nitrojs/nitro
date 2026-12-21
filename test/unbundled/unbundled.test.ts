@@ -11,7 +11,7 @@ import {
 } from "nitro/builder";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { networkInterfaces, tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { pkgDir } from "#nitro/meta";
 import { getRandomPort } from "get-port-please";
@@ -22,6 +22,10 @@ import { startUnbundledServer } from "../../src/build/unbundled/serve.ts";
 
 const rootDir = fileURLToPath(new URL("fixture", import.meta.url));
 
+const lanIP = Object.values(networkInterfaces())
+  .flat()
+  .find((i) => i && i.family === "IPv4" && !i.internal)?.address;
+
 describe("builder: false", () => {
   describe("dev", () => {
     let nitro: Nitro;
@@ -31,7 +35,7 @@ describe("builder: false", () => {
     beforeAll(async () => {
       nitro = await createNitro({ rootDir, dev: true });
       const devServer = createDevServer(nitro);
-      server = devServer.listen({ port: 0 });
+      server = devServer.listen({ port: 0, hostname: "127.0.0.1" });
       await server.ready();
       const ready = new Promise<void>((resolve) => {
         nitro.hooks.hookOnce("dev:reload", () => resolve());
@@ -289,6 +293,30 @@ describe("builder: false", () => {
       await rm(dir, { recursive: true, force: true });
     }
   });
+
+  it.runIf(lanIP)(
+    "listens on all addresses with `hostname: true`, whatever `NITRO_HOST` and `HOST`",
+    async () => {
+      const dir = await mkdtemp(join(tmpdir(), "nitro-unbundled-"));
+      await writeFile(join(dir, "nitro.config.mjs"), `export default { serverDir: "./" };`);
+      await mkdir(join(dir, "routes"));
+      await writeFile(join(dir, "routes/index.ts"), `export default () => "Served!";`);
+      vi.stubEnv("NITRO_HOST", "127.0.0.1");
+      vi.stubEnv("HOST", "127.0.0.1");
+      const server = await startUnbundledServer({
+        rootDir: dir,
+        listen: { port: 0, hostname: true },
+      });
+      try {
+        const res = await fetch(`http://${lanIP}:${server.runner.address?.port}/`);
+        expect(await res.text()).toBe("Served!");
+      } finally {
+        vi.unstubAllEnvs();
+        await server.close();
+        await rm(dir, { recursive: true, force: true });
+      }
+    }
+  );
 
   it("runs the build hooks of modules (`nitro serve`)", async () => {
     const dir = await mkdtemp(join(tmpdir(), "nitro-unbundled-"));

@@ -32,8 +32,8 @@ const presetOutputDirs = [
   "dist/_worker.js",
 ];
 
-/** Server bundles written to `buildDir` (dev, prerender and Vite services builds). */
-const buildOutputDirs = ["dev", "prerender", "vite/services"];
+/** Server bundles (dev, prerender and Vite services builds) and dev access approvals in `buildDir`. */
+const buildOutputDirs = ["dev", "prerender", "vite/services", "dev-access"];
 
 /** Default `buildDir` (relative to `rootDir`). */
 const defaultBuildDir = "node_modules/.nitro";

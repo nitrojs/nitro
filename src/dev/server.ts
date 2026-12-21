@@ -1,7 +1,7 @@
 import type { IncomingMessage } from "node:http";
 import type { Socket } from "node:net";
 import type { FSWatcher } from "chokidar";
-import type { ServerOptions, Server } from "srvx";
+import type { ServerOptions, Server, ServerRequest } from "srvx";
 import type { Hooks } from "crossws";
 import type { ProxyAddr } from "httpxy";
 import type {
@@ -29,7 +29,10 @@ import { resolveRunnerDeps } from "./runner-deps.ts";
 import { shutdownRunner } from "./shutdown.ts";
 import { createWorkerWebSocketProxy } from "./_proxy.ts";
 import { webSocketPlugin } from "./_ws.ts";
+import { listenTasks } from "./_tasks.ts";
 import { writeDevBuildInfo } from "../build/info.ts";
+import type { DevAccessMode } from "./access/guard.ts";
+import { accessPlugin, checkNodeUpgrade, guardFetch, requestGrant } from "./access/_server.ts";
 
 export interface NitroDevServer {
   fetch: (req: Request) => Response | Promise<Response>;
@@ -39,8 +42,19 @@ export interface NitroDevServer {
   close: () => Promise<void>;
 }
 
-export function createDevServer(nitro: Nitro): NitroDevServer {
-  return new DevServer(nitro);
+export interface CreateDevServerOptions {
+  /**
+   * How requests reach `fetch()` and `upgrade()` (requests to `listen()` servers are always
+   * `listener` ones). With `embedded` (default), access protection is opt-in
+   * (`devServer.accessControl`) and only internal routes are local-only.
+   *
+   * @internal
+   */
+  accessMode?: DevAccessMode;
+}
+
+export function createDevServer(nitro: Nitro, opts?: CreateDevServerOptions): NitroDevServer {
+  return new DevServer(nitro, opts);
 }
 
 class DevServer extends NitroDevApp implements NitroDevServer, RunnerRPCHooks {
@@ -48,7 +62,8 @@ class DevServer extends NitroDevApp implements NitroDevServer, RunnerRPCHooks {
   #workerData: EnvRunnerData = {};
   #plugins?: EnvRunnerPluginOption[];
   #listeners: Server[] = [];
-  #devInfo: { workerAddress?: WorkerAddress; url?: string } = {};
+  #tasksListener?: Server;
+  #devInfo: { workerAddress?: WorkerAddress; url?: string; tasksURL?: string } = {};
   #devInfoWrite: Promise<void> = Promise.resolve();
   #watcher?: FSWatcher;
   #manager: RunnerManager;
@@ -64,8 +79,10 @@ class DevServer extends NitroDevApp implements NitroDevServer, RunnerRPCHooks {
   #reloadPromise?: Promise<void>;
   #shuttingDown: boolean = false;
   #closing: boolean = false;
+  #accessMode: DevAccessMode;
+  #appFetch: (req: Request) => Promise<Response>;
 
-  constructor(nitro: Nitro) {
+  constructor(nitro: Nitro, opts: CreateDevServerOptions = {}) {
     super(nitro, async (event) => {
       const req = event.req as Request;
       let waitedRunner: EnvRunner | undefined;
@@ -122,14 +139,19 @@ class DevServer extends NitroDevApp implements NitroDevServer, RunnerRPCHooks {
 
     // Open dev error pages wait for the next reload
     const appFetch = this.fetch;
-    this.fetch = async (req) =>
+    this.#appFetch = async (req) =>
       withDevErrorRecovery(req, await appFetch(req), {
         signal: this.reloadSignal,
         base: nitro.options.baseURL,
       });
 
-    // Attach to Nitro.fetch
-    nitro.fetch = this.fetch.bind(this);
+    // Requests from other servers go through the access guard
+    this.#accessMode = opts.accessMode || "embedded";
+    this.fetch = (req) =>
+      guardFetch(this.access, req as ServerRequest, this.#accessMode, () => this.#appFetch(req));
+
+    // In-process requests (`nitro.fetch`) have no client to check
+    nitro.fetch = this.#appFetch;
 
     this.#entry = resolve(nitro.options.output.dir, nitro.options.output.serverDir, "index.mjs");
 
@@ -156,6 +178,7 @@ class DevServer extends NitroDevApp implements NitroDevServer, RunnerRPCHooks {
     this.#manager.onReady(async (_runner, addr) => {
       this.#workerRetries = 0;
       this.#devInfo.workerAddress = addr;
+      await this.#listenTasks();
       this.#writeDevInfo();
     });
     this.#manager.onClose((_runner, cause) => {
@@ -214,6 +237,12 @@ class DevServer extends NitroDevApp implements NitroDevServer, RunnerRPCHooks {
   // #region Public Methods
 
   async upgrade(req: IncomingMessage, socket: Socket, head: any) {
+    if (await checkNodeUpgrade(this.access, req, socket, this.#accessMode)) {
+      return this.#upgrade(req, socket, head);
+    }
+  }
+
+  async #upgrade(req: IncomingMessage, socket: Socket, head: any) {
     if (this.proxyUpgrade(req, socket, head)) {
       return;
     }
@@ -230,18 +259,45 @@ class DevServer extends NitroDevApp implements NitroDevServer, RunnerRPCHooks {
    * Runtime-agnostic alternative to {@link upgrade}: resolve `crossws` hooks proxying a WebSocket
    * upgrade request to a matching `devProxy` rule or to the dev worker.
    */
-  resolveWebSocketHooks(req: Request): Promise<Partial<Hooks>> {
-    return this.resolveWebSocketProxy(req) || this.#workerWebSocket();
+  async resolveWebSocketHooks(req: Request): Promise<Partial<Hooks>> {
+    const hooks = await (this.resolveWebSocketProxy(req) || this.#workerWebSocket());
+    // Revoking the approval of the device closes the WebSocket
+    const grant = requestGrant(req);
+    if (!grant) {
+      return hooks;
+    }
+    const untrack = new WeakMap<object, () => void>();
+    return {
+      ...hooks,
+      open: (peer) => {
+        untrack.set(
+          peer,
+          this.access.state.grants.track(grant, () => peer.close(1008))
+        );
+        return hooks.open?.(peer);
+      },
+      close: (peer, details) => {
+        untrack.get(peer)?.();
+        return hooks.close?.(peer, details);
+      },
+    };
   }
 
+  /** Listen for requests. Only trusted clients reach the app (see `devServer.accessControl`). */
   listen(opts?: Partial<Omit<ServerOptions, "fetch">>): Server {
     const server = serve({
       ...opts,
-      fetch: this.fetch,
+      fetch: this.#appFetch,
       gracefulShutdown: false,
-      plugins: [...(opts?.plugins || []), webSocketPlugin(this.resolveWebSocketHooks)],
+      plugins: [
+        ...(opts?.plugins || []),
+        webSocketPlugin(this.resolveWebSocketHooks),
+        // Runs first (plugins add their middleware in front)
+        accessPlugin(this.access, "listener"),
+      ],
     });
     this.#listeners.push(server);
+    this.access.start();
     server.ready().then(
       () => {
         if (!this.#devInfo.url && server.url) {
@@ -252,7 +308,15 @@ class DevServer extends NitroDevApp implements NitroDevServer, RunnerRPCHooks {
       () => {}
     );
     if (server.node?.server) {
-      server.node.server.on("upgrade", (req, sock, head) => this.upgrade(req, sock, head));
+      server.node.server.on("upgrade", (req, sock, head) => {
+        checkNodeUpgrade(this.access, req, sock, "listener")
+          .then((allowed) => {
+            if (allowed) {
+              return this.#upgrade(req, sock as Socket, head);
+            }
+          })
+          .catch(() => sock.destroy());
+      });
     }
     return server;
   }
@@ -268,8 +332,9 @@ class DevServer extends NitroDevApp implements NitroDevServer, RunnerRPCHooks {
     }
     await Promise.all(
       [
-        Promise.all(this.#listeners.map((l) => l.close())).then(() => {
+        Promise.all([...this.#listeners, this.#tasksListener].map((l) => l?.close())).then(() => {
           this.#listeners = [];
+          this.#tasksListener = undefined;
         }),
         drain ? this.#manager.shutdown() : this.#manager.close(),
         Promise.resolve(this.#watcher?.close()).then(() => {
@@ -357,6 +422,30 @@ class DevServer extends NitroDevApp implements NitroDevServer, RunnerRPCHooks {
       await shutdownRunner(this.#manager, { warn: (message) => this.nitro.logger.warn(message) });
     } finally {
       this.#shuttingDown = false;
+    }
+  }
+
+  /** Without a listener with a URL (none, or a unix socket), `nitro task` reaches the dev server on a loopback port. */
+  async #listenTasks() {
+    if (this.#tasksListener || this.#closing || !this.nitro.options.experimental?.tasks) {
+      return;
+    }
+    await Promise.allSettled(this.#listeners.map((listener) => listener.ready()));
+    if (
+      this.#tasksListener ||
+      this.#closing ||
+      this.#listeners.some((l) => URL.canParse(l.url || ""))
+    ) {
+      return;
+    }
+    this.#tasksListener = listenTasks(this.access, this.fetch);
+    try {
+      await this.#tasksListener.ready();
+      this.#devInfo.tasksURL = this.#tasksListener.url;
+    } catch (error) {
+      this.nitro.logger.warn(
+        `\`nitro task\` cannot reach the dev server: ${error instanceof Error ? error.message : String(error)}`
+      );
     }
   }
 

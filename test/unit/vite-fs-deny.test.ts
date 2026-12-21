@@ -64,6 +64,8 @@ describe("vite: server.fs.deny of Nitro", () => {
       "../other/dist/_worker.js/index.js",
       "../other/node_modules/.nitro/dev/index.mjs",
       "../other/node_modules/.nitro/vite/services/ssr/index.js",
+      "../other/node_modules/.nitro/dev-access/session-abc.json",
+      "node_modules/.nitro/dev-access/session-abc.json",
     ]) {
       expect(isDenied(deny, join(rootDir, path)), path).toBe(true);
     }

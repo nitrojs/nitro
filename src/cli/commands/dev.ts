@@ -1,31 +1,46 @@
 import type { Nitro, NitroConfig } from "nitro/types";
-import { defineCommand } from "citty";
+import { networkInterfaces } from "node:os";
+import { defineCommand, parseArgs } from "citty";
 import { consola } from "consola";
 import { build, createNitro, prepare } from "../../builder.ts";
 import { resolve } from "pathe";
 import { commonArgs } from "../common.ts";
 import { createDevServer } from "../../dev/server.ts";
+import { DevAccess } from "../../dev/access/guard.ts";
+import {
+  devListenOptions,
+  formatDevServerURLs,
+  getDevServerURLs,
+  normalizeHostArgs,
+  resolveDevHostname,
+} from "../_host.ts";
 import { onWatchError } from "../../utils/watch.ts";
 
 const hmrKeyRe = /^runtimeConfig\.|routeRules\./;
+
+const devArgs = {
+  ...commonArgs,
+  port: { type: "string", description: "specify port" },
+  host: {
+    type: "string",
+    description: "specify hostname (`--host` alone listens on all addresses)",
+  },
+  envName: {
+    type: "string",
+    alias: "mode",
+    description:
+      "The environment name used to apply `$env.<name>` config overrides and exposed as `import.meta.envName` (default: `development`).",
+  },
+} as const;
 
 export default defineCommand({
   meta: {
     name: "dev",
     description: "Start the development server",
   },
-  args: {
-    ...commonArgs,
-    port: { type: "string", description: "specify port" },
-    host: { type: "string", description: "specify hostname " },
-    envName: {
-      type: "string",
-      alias: "mode",
-      description:
-        "The environment name used to apply `$env.<name>` config overrides and exposed as `import.meta.envName` (default: `development`).",
-    },
-  },
-  async run({ args }) {
+  args: devArgs,
+  async run({ rawArgs }) {
+    const args = parseArgs(normalizeHostArgs(rawArgs), devArgs);
     await runDev({
       rootDir: resolve((args.dir || args._dir || ".") as string),
       port: args.port,
@@ -90,12 +105,37 @@ export async function runDev(opts: {
     nitro.hooks.hookOnce("restart", reload);
     const server = createDevServer(nitro);
 
-    await server.listen({
+    // Only this machine, unless a host is given
+    const hostname = resolveDevHostname(
+      opts.host || nitro.options.devServer.hostname || process.env.NITRO_HOST || process.env.HOST
+    );
+    const listener = server.listen({
+      ...devListenOptions(hostname),
       port: opts.port || nitro.options.devServer.port,
-      hostname: opts.host || nitro.options.devServer.hostname,
+      silent: true,
     });
+    listener.ready().then(
+      () => printDevServerURLs(nitro, { hostname, url: listener.url }),
+      (error) => nitro.logger.error("Failed to start the dev server:", error)
+    );
     await prepare(nitro);
     await build(nitro);
   };
   await reload();
+}
+
+function printDevServerURLs(nitro: Nitro, opts: { hostname?: string; url?: string }) {
+  if (!opts.url || !URL.canParse(opts.url)) {
+    return;
+  }
+  const url = new URL(opts.url);
+  const urls = getDevServerURLs({
+    hostname: opts.hostname,
+    port: url.port,
+    protocol: url.protocol,
+    baseURL: nitro.options.baseURL,
+    interfaces: networkInterfaces(),
+  });
+  const accessControl = new DevAccess(nitro).resolve("listener").enabled;
+  console.log(formatDevServerURLs(urls, { accessControl }).join("\n"));
 }

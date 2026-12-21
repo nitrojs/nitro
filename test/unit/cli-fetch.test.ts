@@ -2,6 +2,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "pathe";
 import { describe, expect, it } from "vitest";
+import { displayDevServerURL } from "../../src/cli/commands/fetch/_dev.ts";
 import { createFetchRequest, parseFetchArgs } from "../../src/cli/commands/fetch/_request.ts";
 
 const request = (args: string[]) => createFetchRequest(parseFetchArgs(args));
@@ -69,5 +70,22 @@ describe("nitro fetch arguments", () => {
     expect(() => parseFetchArgs(["-L", "/"])).toThrow("-L");
     expect(() => parseFetchArgs(["/a", "/b"])).toThrow("single URL");
     await expect(request(["-H", "invalid"])).rejects.toThrow("Invalid header");
+  });
+});
+
+describe("nitro fetch dev server", () => {
+  it.each([
+    ["http://[::1]:3000/", "http://localhost:3000/"],
+    ["http://127.0.0.1:3000/", "http://localhost:3000/"],
+    ["http://[::]:3000/", "http://localhost:3000/"],
+    ["http://0.0.0.0:3000/base/", "http://localhost:3000/base/"],
+    ["http://localhost:3000/", "http://localhost:3000/"],
+    ["https://[::1]:3000/", "https://localhost:3000/"],
+    ["http://192.168.1.10:3000/", "http://192.168.1.10:3000/"],
+    ["http://127.0.0.2:3000/", "http://127.0.0.2:3000/"],
+    ["http://[::ffff:127.0.0.1]:3000/", "http://localhost:3000/"],
+    ["http://myapp.test:3000/", "http://myapp.test:3000/"],
+  ])("shows %s as %s", (url, expected) => {
+    expect(displayDevServerURL(url)).toBe(expected);
   });
 });
