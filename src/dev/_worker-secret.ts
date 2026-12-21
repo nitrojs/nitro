@@ -105,24 +105,3 @@ function setNodeHeader(
   }
   raw.push(name, value);
 }
-
-/**
- * Answer the worker when it asks whether the local token of a `nitro task` request is valid (see
- * `verifyTaskRequest` in `src/runtime/internal/dev-worker-secret.ts`). Errors refuse it.
- */
-export function answerTaskAccess(runner: EnvRunner, check: (token: string) => Promise<boolean>) {
-  runner.onMessage((message: any) => {
-    if (message?.type !== "nitro:task-access" || typeof message.id !== "number") {
-      return;
-    }
-    const token = typeof message.token === "string" && message.token.length <= 128;
-    (token ? check(message.token) : Promise.resolve(false))
-      .catch(() => false)
-      .then((allowed) => {
-        if (!runner.closed) {
-          runner.sendMessage({ type: "nitro:task-access-result", id: message.id, allowed });
-        }
-      })
-      .catch(() => {});
-  });
-}

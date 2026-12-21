@@ -169,6 +169,8 @@ export interface NitroBuildInfo {
     workerAddress?: WorkerAddress;
     /** Public URL of the dev server (its first listener). */
     url?: string;
+    /** Loopback URL of `nitro task` when the dev server does not listen (embedded). */
+    tasksURL?: string;
     /** `baseURL` of the app (for `nitro task`). */
     baseURL?: string;
   };

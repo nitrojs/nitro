@@ -91,10 +91,13 @@ describe.each(runners)(`embedded dev server tasks (${builder}, %s)`, (runner) =>
     ).toEqual({ result: { hello: "nitro", sawToken: false } });
   });
 
-  it("refuses other requests to the worker", async () => {
+  it("refuses other requests", async () => {
     const run = "/_nitro/tasks/hello";
-    expect((await sendWorker(worker, run, {})).status).toBe(403);
-    expect((await sendWorker(worker, run, { "x-nitro-dev-token": "wrong" })).status).toBe(403);
+    const tasksURL = new URL((await getDevBuildInfo(rootDir))!.dev!.tasksURL!);
+    const tasks = { host: tasksURL.hostname, port: Number(tasksURL.port) };
+    expect(tasks.host).toBe("127.0.0.1");
+    expect((await send(tasks, run, {})).status).toBe(403);
+    expect((await send(tasks, run, { "x-nitro-dev-token": "wrong" })).status).toBe(403);
 
     const expired = crypto.randomUUID();
     await writeGrant(accessDir(rootDir), {
@@ -102,34 +105,38 @@ describe.each(runners)(`embedded dev server tasks (${builder}, %s)`, (runner) =>
       hash: hashSecret(expired),
       expires: Date.now() - 1,
     });
-    expect((await sendWorker(worker, run, { "x-nitro-dev-token": expired })).status).toBe(403);
+    expect((await send(tasks, run, { "x-nitro-dev-token": expired })).status).toBe(403);
 
     const { token, release } = await createLocalToken(accessDir(rootDir));
     try {
       const headers = { "x-nitro-dev-token": token };
-      expect((await sendWorker(worker, "/", headers, "GET")).status).toBe(403);
-      expect((await sendWorker(worker, "/_nitro/tasksx", headers)).status).toBe(403);
+      // The worker only answers the dev server, local token or not
+      expect((await send(worker, run, {})).status).toBe(403);
+      expect((await send(worker, run, headers)).status).toBe(403);
+
+      expect((await send(tasks, "/", headers, "GET")).status).toBe(403);
+      expect((await send(tasks, "/_nitro/tasksx", headers)).status).toBe(403);
       expect(
-        (await sendWorker(worker, "/_nitro/tasks/../../", headers, "GET")).status
+        (await send(tasks, "/_nitro/tasks/../../", headers, "GET")).status
       ).toBeGreaterThanOrEqual(400);
       expect(
-        (await sendWorker(worker, "/_nitro/tasks/%2e%2e/", headers, "GET")).status
+        (await send(tasks, "/_nitro/tasks/%2e%2e/", headers, "GET")).status
       ).toBeGreaterThanOrEqual(400);
       expect(
         (
-          await sendWorker(worker, run, {
+          await send(tasks, run, {
             ...headers,
             origin: "https://site.example",
             "sec-fetch-site": "cross-site",
           })
         ).status
       ).toBe(403);
-      expect((await sendWorker(worker, run, headers, "GET")).status).not.toBe(200);
-      expect((await sendWorker(worker, run, headers)).status).toBe(200);
+      expect((await send(tasks, run, headers, "GET")).status).not.toBe(200);
+      expect((await send(tasks, run, headers)).status).toBe(200);
     } finally {
       await release();
     }
-    expect((await sendWorker(worker, run, { "x-nitro-dev-token": token })).status).toBe(403);
+    expect((await send(tasks, run, { "x-nitro-dev-token": token })).status).toBe(403);
   });
 });
 
@@ -173,6 +180,7 @@ describe(`listening dev server tasks (${builder})`, () => {
         result: { hello: "world", sawToken: false },
       });
       expect(readdirSync(accessDir(rootDir))).toEqual([]);
+      expect((await getDevBuildInfo(rootDir))?.dev?.tasksURL).toBeUndefined();
     } finally {
       await server.close(true);
       await devServer.close();
@@ -182,12 +190,7 @@ describe(`listening dev server tasks (${builder})`, () => {
   }, 90_000);
 });
 
-function sendWorker(
-  addr: WorkerAddress,
-  path: string,
-  headers: Record<string, string>,
-  method = "POST"
-) {
+function send(addr: WorkerAddress, path: string, headers: Record<string, string>, method = "POST") {
   return new Promise<{ status: number; body: string }>((resolve, reject) => {
     const req = httpRequest({
       ...(addr.socketPath

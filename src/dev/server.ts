@@ -29,7 +29,8 @@ import { resolveRunnerDeps } from "./runner-deps.ts";
 import { shutdownRunner } from "./shutdown.ts";
 import { createWorkerWebSocketProxy } from "./_proxy.ts";
 import { webSocketPlugin } from "./_ws.ts";
-import { answerTaskAccess, attachWorkerSecret, workerSecretOf } from "./_worker-secret.ts";
+import { attachWorkerSecret, workerSecretOf } from "./_worker-secret.ts";
+import { listenTasks } from "./_tasks.ts";
 import { writeDevBuildInfo } from "../build/info.ts";
 import type { DevAccessMode } from "./access/guard.ts";
 import { accessPlugin, checkNodeUpgrade, guardFetch, requestGrant } from "./access/_server.ts";
@@ -62,7 +63,8 @@ class DevServer extends NitroDevApp implements NitroDevServer, RunnerRPCHooks {
   #workerData: EnvRunnerData = {};
   #plugins?: EnvRunnerPluginOption[];
   #listeners: Server[] = [];
-  #devInfo: { workerAddress?: WorkerAddress; url?: string } = {};
+  #tasksListener?: Server;
+  #devInfo: { workerAddress?: WorkerAddress; url?: string; tasksURL?: string } = {};
   #devInfoWrite: Promise<void> = Promise.resolve();
   #watcher?: FSWatcher;
   #manager: RunnerManager;
@@ -177,6 +179,7 @@ class DevServer extends NitroDevApp implements NitroDevServer, RunnerRPCHooks {
     this.#manager.onReady(async (_runner, addr) => {
       this.#workerRetries = 0;
       this.#devInfo.workerAddress = addr;
+      await this.#listenTasks();
       this.#writeDevInfo();
     });
     this.#manager.onClose((_runner, cause) => {
@@ -330,8 +333,9 @@ class DevServer extends NitroDevApp implements NitroDevServer, RunnerRPCHooks {
     }
     await Promise.all(
       [
-        Promise.all(this.#listeners.map((l) => l.close())).then(() => {
+        Promise.all([...this.#listeners, this.#tasksListener].map((l) => l?.close())).then(() => {
           this.#listeners = [];
+          this.#tasksListener = undefined;
         }),
         drain ? this.#manager.shutdown() : this.#manager.close(),
         Promise.resolve(this.#watcher?.close()).then(() => {
@@ -384,13 +388,8 @@ class DevServer extends NitroDevApp implements NitroDevServer, RunnerRPCHooks {
       data: { entry: this.#entry, ...this.#workerData },
       plugins: this.#plugins,
     });
-    // The worker only answers requests that carry its secret (and `nitro task`, which it checks
-    // with the dev server)
+    // The worker only answers requests that carry its secret
     attachWorkerSecret(runner);
-    answerTaskAccess(
-      runner,
-      async (token) => !!(await this.access.state.grants.find("local", token))
-    );
     runner.onMessage((message: any) => {
       if (message?.address) {
         this.#bootedRunners.add(runner);
@@ -426,6 +425,27 @@ class DevServer extends NitroDevApp implements NitroDevServer, RunnerRPCHooks {
       await shutdownRunner(this.#manager, { warn: (message) => this.nitro.logger.warn(message) });
     } finally {
       this.#shuttingDown = false;
+    }
+  }
+
+  /** Without a listener of its own, `nitro task` reaches the dev server on a loopback port. */
+  async #listenTasks() {
+    if (
+      this.#tasksListener ||
+      this.#listeners.length > 0 ||
+      this.#closing ||
+      !this.nitro.options.experimental?.tasks
+    ) {
+      return;
+    }
+    this.#tasksListener = listenTasks(this.access, this.fetch);
+    try {
+      await this.#tasksListener.ready();
+      this.#devInfo.tasksURL = this.#tasksListener.url;
+    } catch (error) {
+      this.nitro.logger.warn(
+        `\`nitro task\` cannot reach the dev server: ${error instanceof Error ? error.message : String(error)}`
+      );
     }
   }
 

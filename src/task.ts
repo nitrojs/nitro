@@ -9,7 +9,6 @@ import { joinURL, withBase, withQuery } from "ufo";
 import type { QueryObject } from "ufo";
 import type { RequestOptions } from "node:http";
 import type { NitroBuildInfo, TaskEvent, TaskMeta, TaskRunnerOptions } from "nitro/types";
-import type { WorkerAddress } from "env-runner";
 import { TOKEN_HEADER } from "./dev/access/_request.ts";
 import { createLocalToken } from "./dev/access/_store.ts";
 
@@ -58,9 +57,10 @@ async function _getTasksContext(
 
   const buildInfo = JSON.parse(await readFile(buildInfoPath, "utf8")) as NitroBuildInfo;
   const dev = buildInfo.dev;
-  const devURL = dev?.url && URL.canParse(dev.url) ? new URL(dev.url) : undefined;
+  // The dev server, or its loopback listener for `nitro task` when it does not listen itself
+  const devURL = [dev?.url, dev?.tasksURL].find((url) => url && URL.canParse(url));
 
-  if (!dev?.pid || (!devURL && !dev.workerAddress)) {
+  if (!dev?.pid || !devURL) {
     throw new Error(`Missing dev server info in: \`${buildInfoPath}\` ${_devHint}`);
   }
 
@@ -68,10 +68,9 @@ async function _getTasksContext(
     throw new Error(`Dev server is not running (pid: ${dev.pid})`);
   }
 
-  // The dev server (or its worker, when the dev server does not listen) trusts a short-lived local
-  // token, written next to the dev info
+  // The dev server trusts a short-lived local token, written next to the dev info
   const accessDir = join(dirname(buildInfoPath), "dev-access");
-  const target = devURL ? _devServerTarget(devURL) : _workerTarget(dev.workerAddress!);
+  const target = _devServerTarget(new URL(devURL));
 
   const devFetch = async <T = any>(
     path: string,
@@ -96,7 +95,6 @@ async function _getTasksContext(
         url,
         {
           method: options?.method,
-          socketPath: target.socketPath,
           // Only for the dev server on this machine (often with a self-signed certificate)
           ...(target.https ? { rejectUnauthorized: !target.own } : {}),
           // Omit when unset: the default agent still emits `timeout` after its own 5s idle timeout
@@ -161,7 +159,6 @@ async function _getTasksContext(
 
 interface _Target {
   baseURL: string;
-  socketPath?: string;
   https?: boolean;
   /** The dev server is on this machine (its TLS certificate is not checked). */
   own?: boolean;
@@ -175,14 +172,6 @@ function _devServerTarget(url: URL): _Target {
   }
   const own = url.hostname === "localhost" || _isOwnAddress(hostname);
   return { baseURL: url.origin, https: url.protocol === "https:", own };
-}
-
-function _workerTarget(addr: WorkerAddress): _Target {
-  const host = addr.host && !["::", "0.0.0.0"].includes(addr.host) ? addr.host : "localhost";
-  return {
-    baseURL: `http://${host.includes(":") ? `[${host}]` : host}:${addr.port || "3000"}`,
-    socketPath: addr.socketPath,
-  };
 }
 
 function _isOwnAddress(address: string) {

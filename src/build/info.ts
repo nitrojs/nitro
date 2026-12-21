@@ -106,7 +106,7 @@ export async function writeBuildInfo(
 
 export async function writeDevBuildInfo(
   nitro: Nitro,
-  dev: { workerAddress?: WorkerAddress; url?: string }
+  dev: { workerAddress?: WorkerAddress; url?: string; tasksURL?: string }
 ): Promise<void> {
   const buildInfoPath = join(nitro.options.rootDir, NITRO_WELLKNOWN_DIR, "nitro.dev.json");
   const buildInfo: NitroBuildInfo = {
