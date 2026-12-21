@@ -336,6 +336,9 @@ describe("nitro approve", () => {
     [["--ip"]],
     [["--ip", "host"]],
     [["--force"]],
+    [["--reset=false"]],
+    [["--token=false"]],
+    [["--token="]],
   ])("refuses %j", (args) => {
     expect(parseApproveArgs(args).command).toBeUndefined();
   });

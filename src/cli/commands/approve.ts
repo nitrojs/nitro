@@ -101,6 +101,9 @@ export function parseApproveArgs(rawArgs: string[]): {
       }
       actions.push({ action: "ip", ip });
     } else if (name === "token" || name === "reset") {
+      if (inline !== undefined) {
+        return { dir: resolve(dir), error: `\`--${name}\` takes no value.` };
+      }
       actions.push({ action: name });
     } else {
       return { dir: resolve(dir), error: `Unknown argument \`${arg}\`.` };
