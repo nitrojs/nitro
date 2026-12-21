@@ -112,7 +112,7 @@ async function _getTasksContext(
               new Error(
                 response.statusCode === 403
                   ? `The dev server refused the request (403 ${response.statusMessage}): run the command on the machine of the dev server, from its project directory.`
-                  : response.statusMessage
+                  : `Request to \`${path}\` failed with status ${response.statusCode} ${response.statusMessage || ""}`.trim()
               )
             );
             return;

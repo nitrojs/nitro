@@ -26,7 +26,7 @@ export default defineConfig({});
     "dev": "nitro dev"
   },
   "devDependencies": {
-    "elysia": "^1.4.32",
+    "elysia": "^1.4.34",
     "nitro": "latest",
     "rolldown": "latest"
   }

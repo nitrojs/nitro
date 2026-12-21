@@ -1,7 +1,8 @@
 import type { OpenAPI3 } from "../../src/types/openapi-ts.ts";
 import { request } from "node:http";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { getDevBuildInfo } from "../../src/build/info.ts";
+import { listTasks, runTask } from "../../src/task.ts";
 import { describeIf, setupTest, testNitro } from "../tests.ts";
 
 // Nitro dev server does not support the vite builder (use `vite dev`)
@@ -109,6 +110,21 @@ describeIf(supported, "nitro:preset:nitro-dev", async () => {
           });
           expect(status).toBe(200);
           expect(data.result.payload.key).toBe("value");
+        });
+
+        // `nitro task list` / `nitro task run` find the dev server from `nitro.dev.json`,
+        // which is written in the background
+        it("lists and runs tasks from the CLI", async () => {
+          const tasks = await vi.waitFor(() => listTasks({ cwd: ctx.rootDir }), {
+            timeout: 5000,
+            interval: 100,
+          });
+          expect(tasks.test).toMatchObject({ description: "task to debug" });
+          const res = await runTask(
+            { name: "test", payload: { key: "value" }, context: {} },
+            { cwd: ctx.rootDir }
+          );
+          expect((res.result as any).payload.key).toBe("value");
         });
       });
 

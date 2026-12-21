@@ -169,10 +169,10 @@ class DevServer extends NitroDevApp implements NitroDevServer, RunnerRPCHooks {
         }
         return this.#manager.address;
       },
+      // Bun/Deno bridged WebSockets keep a drained worker until they close
       {
-        // Bun/Deno bridged WebSockets keep a drained worker until they close
         track: (addr) => trackRunnerExchange(this.#manager, addr),
-        headers: (clientIp) => this.#manager.proxyHeaders(clientIp),
+        proxyHeaders: (clientIp) => this.#manager.proxyHeaders(clientIp),
       }
     );
     this.#manager.onReady(async (_runner, addr) => {

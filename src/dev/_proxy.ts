@@ -79,20 +79,22 @@ export function createDevProxy(defaults: ProxyServerOptions = {}) {
  * to start or for runners that only support upgrades from a Node.js host (`self`).
  *
  * `track` is called with the dialed address once the upstream connects, and the function it
- * returns once the proxied connection ends (throwing closes the peer with `1011`). `headers` returns
- * the headers the worker requires (the token of its runner), for the client at `clientIp`.
+ * returns once the proxied connection ends (throwing closes the peer with `1011`).
+ *
+ * `proxyHeaders` adds the headers the worker requires on direct connections (the runner token and
+ * the client IP, see `RunnerManager.proxyHeaders()`).
  */
 export function createWorkerWebSocketProxy(
   getAddress: () => ProxyAddr | undefined | Promise<ProxyAddr | undefined>,
   opts: {
     track?: (addr: ProxyAddr) => (() => void) | undefined;
-    headers?: (clientIp?: string) => Record<string, string> | undefined;
+    proxyHeaders?: (clientIp?: string) => Record<string, string> | undefined;
   } = {}
 ): () => Promise<Partial<Hooks>> {
   let hooks: Promise<Partial<Hooks>> | undefined;
   const dialed = new WeakMap<Peer, ProxyAddr>();
   const settles = new WeakMap<Peer, () => void>();
-  const { track } = opts;
+  const { track, proxyHeaders } = opts;
   return () =>
     (hooks ??= createWebSocketProxy({
       target: async (peer) => {
@@ -111,8 +113,8 @@ export function createWorkerWebSocketProxy(
           ws: true,
           append: true,
         });
-        for (const [name, value] of Object.entries(opts.headers?.(peer.remoteAddress) || {})) {
-          headers.set(name, value);
+        for (const [key, value] of Object.entries(proxyHeaders?.(peer.remoteAddress) || {})) {
+          headers.set(key, value);
         }
         return Object.fromEntries(headers);
       },
