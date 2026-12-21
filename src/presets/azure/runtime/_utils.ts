@@ -16,6 +16,14 @@ export function getAzureParsedCookiesFromHeaders(headers: Headers): Cookie[] {
     const setCookieOptions = Object.fromEntries(
       _setCookieOptions.map(([k, v]) => [k.toLowerCase(), v])
     );
+    // `parse` drops attributes without a value such as `Secure`, and attribute names
+    // are case-insensitive (RFC 6265 5.2)
+    const attributeNames = new Set(
+      setCookieStr
+        .split(";")
+        .slice(1)
+        .map((attribute) => attribute.split("=", 1)[0]!.trim().toLowerCase())
+    );
     const cookieObject: Cookie = {
       name: key,
       value: value || "",
@@ -24,8 +32,8 @@ export function getAzureParsedCookiesFromHeaders(headers: Headers): Cookie[] {
       expires: parseNumberOrDate(setCookieOptions.expires || ""),
       sameSite: setCookieOptions.samesite as "Lax" | "Strict" | "None",
       maxAge: parseNumber(setCookieOptions["max-age"] || ""),
-      secure: setCookieStr.includes("Secure") ? true : undefined,
-      httpOnly: setCookieStr.includes("HttpOnly") ? true : undefined,
+      secure: attributeNames.has("secure") ? true : undefined,
+      httpOnly: attributeNames.has("httponly") ? true : undefined,
     };
     azureCookies.push(cookieObject);
   }

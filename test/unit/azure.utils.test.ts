@@ -75,6 +75,21 @@ describe("getAzureParsedCookiesFromHeaders", () => {
       },
     ]);
   });
+  it("reads lowercase secure and httponly attributes", () => {
+    expect(
+      getAzureParsedCookiesFromHeaders(
+        new Headers({ "set-cookie": "session=xyz; path=/; secure; httponly" })
+      )
+    ).toMatchObject([{ name: "session", value: "xyz", path: "/", secure: true, httpOnly: true }]);
+  });
+  it("does not take Secure or HttpOnly from the cookie value or other attributes", () => {
+    const [cookie] = getAzureParsedCookiesFromHeaders(
+      new Headers({ "set-cookie": "theme=SecureHttpOnly; Path=/Secure/HttpOnly" })
+    );
+    expect(cookie).toMatchObject({ name: "theme", value: "SecureHttpOnly" });
+    expect(cookie.secure).toBeUndefined();
+    expect(cookie.httpOnly).toBeUndefined();
+  });
 });
 
 describe("resolveBaseUrl", () => {
