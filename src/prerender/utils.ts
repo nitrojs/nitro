@@ -95,7 +95,7 @@ function tryDecodeURIComponent(value: string): string | undefined {
   }
 }
 
-const EXT_REGEX = /\.[\da-z]+$/i;
+const EXT_REGEX = /\.(?:[\da-z]+|[\dA-Z]+)$/;
 
 function getExtension(link: string): string {
   const pathname = parseURL(link).pathname;
