@@ -29,7 +29,7 @@ import { resolveRunnerDeps } from "./runner-deps.ts";
 import { shutdownRunner } from "./shutdown.ts";
 import { createWorkerWebSocketProxy } from "./_proxy.ts";
 import { webSocketPlugin } from "./_ws.ts";
-import { attachWorkerSecret, workerProxyHeaders } from "./_worker-secret.ts";
+import { attachWorkerSecret } from "./_worker-secret.ts";
 import { listenTasks } from "./_tasks.ts";
 import { writeDevBuildInfo } from "../build/info.ts";
 import type { DevAccessMode } from "./access/guard.ts";
@@ -173,7 +173,7 @@ class DevServer extends NitroDevApp implements NitroDevServer, RunnerRPCHooks {
       {
         // Bun/Deno bridged WebSockets keep a drained worker until they close
         track: (addr) => trackRunnerExchange(this.#manager, addr),
-        headers: (clientIp) => workerProxyHeaders(this.#manager, clientIp),
+        headers: (clientIp) => this.#manager.proxyHeaders(clientIp),
       }
     );
     this.#manager.onReady(async (_runner, addr) => {
