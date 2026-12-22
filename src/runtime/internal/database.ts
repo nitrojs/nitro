@@ -12,7 +12,11 @@ export function useDatabase(name = "default"): Database {
   if (!connectionConfigs[name]) {
     throw new Error(`Database connection "${name}" not configured.`);
   }
-  const options = expandEnv(connectionConfigs[name].options || {}, `database connection "${name}"`);
+  const options = expandEnv(
+    connectionConfigs[name].options || {},
+    `database connection "${name}"`,
+    { warn: import.meta.prerender }
+  );
   return (instances[name] = traceDatabase(
     createDatabase(connectionConfigs[name].connector(options))
   ));

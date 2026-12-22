@@ -82,6 +82,41 @@ describe("expandEnv", () => {
     });
   });
 
+  it("supports escaping placeholders with a backslash", () => {
+    vi.stubEnv("PGHOST", "db.internal");
+    expect(
+      expandEnv(
+        {
+          a: String.raw`\{{PGHOST}}`,
+          b: String.raw`\{{ NITRO_TEST_UNSET }} {{PGHOST}}`,
+          c: String.raw`C:\\{{PGHOST}}`,
+          d: String.raw`\\\{{PGHOST:-x}}`,
+          e: String.raw`a\b \{{a.b}}`,
+        },
+        "test"
+      )
+    ).toEqual({
+      a: "{{PGHOST}}",
+      b: "{{ NITRO_TEST_UNSET }} db.internal",
+      c: String.raw`C:\db.internal`,
+      d: String.raw`\{{PGHOST:-x}}`,
+      e: String.raw`a\b \{{a.b}}`,
+    });
+  });
+
+  it("warns and keeps the placeholder of unset variables with `warn`", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.stubEnv("PGHOST", "db.internal");
+    expect(expandEnv(["{{NITRO_TEST_UNSET}}", "{{PGHOST}}"], "test", { warn: true })).toEqual([
+      "{{NITRO_TEST_UNSET}}",
+      "db.internal",
+    ]);
+    expect(warn).toHaveBeenCalledExactlyOnceWith(
+      expect.stringContaining("`NITRO_TEST_UNSET` used in test is not set")
+    );
+    warn.mockRestore();
+  });
+
   it("does not interpret replacement patterns in env values", () => {
     vi.stubEnv("PGPASSWORD", "a$&b$1c$$");
     expect(expandEnv({ url: "postgresql://app:{{PGPASSWORD}}@db/app" }, "test")).toEqual({
