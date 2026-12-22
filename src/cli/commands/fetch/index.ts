@@ -60,7 +60,7 @@ export default defineCommand({
           rootDir,
           envName: opts.envName,
           // Listen (on a random port), so that requests go through the server middleware
-          listen: { port: 0, hostname: "127.0.0.1", silent: true },
+          listen: { port: 0, hostname: "127.0.0.1", silent: true, entryOptions: false },
         });
 
     let outputError: Error | undefined;

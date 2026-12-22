@@ -34,6 +34,9 @@ import { writeDevBuildInfo } from "../build/info.ts";
 import type { DevAccessMode } from "./access/guard.ts";
 import { accessPlugin, checkNodeUpgrade, guardFetch, requestGrant } from "./access/_server.ts";
 
+// The messages of the entry can come after the address (miniflare runner)
+const ENTRY_PORT_TIMEOUT = 1000;
+
 export interface NitroDevServer {
   fetch: (req: Request) => Response | Promise<Response>;
   upgrade: (req: IncomingMessage, socket: Socket, head: any) => Promise<void>;
@@ -51,6 +54,14 @@ export interface CreateDevServerOptions {
    * @internal
    */
   accessMode?: DevAccessMode;
+
+  /**
+   * Called when each worker starts with the `port` of the server entry, or with `undefined`
+   * without one or when it is not known (failed build or worker).
+   *
+   * @internal
+   */
+  onEntryPort?: (port: number | string | undefined) => void;
 }
 
 export function createDevServer(nitro: Nitro, opts?: CreateDevServerOptions): NitroDevServer {
@@ -80,6 +91,7 @@ class DevServer extends NitroDevApp implements NitroDevServer, RunnerRPCHooks {
   #shuttingDown: boolean = false;
   #closing: boolean = false;
   #accessMode: DevAccessMode;
+  #onEntryPort?: CreateDevServerOptions["onEntryPort"];
   #appFetch: (req: Request) => Promise<Response>;
 
   constructor(nitro: Nitro, opts: CreateDevServerOptions = {}) {
@@ -147,6 +159,13 @@ class DevServer extends NitroDevApp implements NitroDevServer, RunnerRPCHooks {
 
     // Requests from other servers go through the access guard
     this.#accessMode = opts.accessMode || "embedded";
+    this.#onEntryPort =
+      opts.onEntryPort &&
+      ((port) => {
+        if (!this.#closing) {
+          opts.onEntryPort!(port);
+        }
+      });
     this.fetch = (req) =>
       guardFetch(this.access, req as ServerRequest, this.#accessMode, () => this.#appFetch(req));
 
@@ -186,6 +205,7 @@ class DevServer extends NitroDevApp implements NitroDevServer, RunnerRPCHooks {
         return;
       }
       this.#workerError = cause;
+      this.#onEntryPort?.(undefined);
       if (this.#workerRetries++ < 3) {
         this.nitro.logger.info("Restarting dev worker...", cause ? `Cause: ${cause}` : "");
         // Open error pages are not reloaded, since the worker may crash again on each request
@@ -223,6 +243,7 @@ class DevServer extends NitroDevApp implements NitroDevServer, RunnerRPCHooks {
     nitro.hooks.hook("dev:error", (cause: unknown) => {
       this.#buildError = cause;
       this.#building = false;
+      this.#onEntryPort?.(undefined);
       this.reloadSignal.bump();
     });
 
@@ -387,8 +408,21 @@ class DevServer extends NitroDevApp implements NitroDevServer, RunnerRPCHooks {
       data: { entry: this.#entry, ...this.#workerData },
       plugins: this.#plugins,
     });
+    let entryPortKnown = false;
     runner.onMessage((message: any) => {
+      if (message?.event === "server-options") {
+        entryPortKnown = true;
+        this.#onEntryPort?.(message.port);
+      }
       if (message?.address) {
+        // A custom `entry` does not report its options
+        if (this.#onEntryPort && !entryPortKnown) {
+          setTimeout(() => {
+            if (!entryPortKnown && this.#runner === runner) {
+              this.#onEntryPort?.(undefined);
+            }
+          }, ENTRY_PORT_TIMEOUT);
+        }
         this.#bootedRunners.add(runner);
       }
     });
@@ -434,6 +468,8 @@ class DevServer extends NitroDevApp implements NitroDevServer, RunnerRPCHooks {
     if (
       this.#tasksListener ||
       this.#closing ||
+      // Listens once the port of the server entry is known
+      (this.#onEntryPort && this.#listeners.length === 0) ||
       this.#listeners.some((l) => URL.canParse(l.url || ""))
     ) {
       return;

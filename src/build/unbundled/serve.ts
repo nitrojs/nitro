@@ -66,11 +66,7 @@ export async function startUnbundledServer(opts: UnbundledServerOptions): Promis
       data: { entry, virtual },
       plugins: await unbundledPlugins(nitro, { sync: self }),
       // After `createNitro`, so `.env` files can set them
-      listen: opts.listen && {
-        ...opts.listen,
-        port: opts.listen.port ?? process.env.NITRO_PORT,
-        hostname: opts.listen.hostname || process.env.NITRO_HOST,
-      },
+      listen: opts.listen && resolveListenOptions(opts.listen),
       hooks: {
         onClose: (_runner, cause) => {
           closeCause = cause;
@@ -92,6 +88,20 @@ export async function startUnbundledServer(opts: UnbundledServerOptions): Promis
       await (runner.shutdown?.() ?? runner.close());
       await nitro.close();
     },
+  };
+}
+
+/** `NITRO_*` env variables, then the options of the server entry, then `PORT` and `HOST`. */
+function resolveListenOptions(listen: ListenOptions): ListenOptions {
+  const { NITRO_PORT, NITRO_HOST, NITRO_SSL_CERT: cert, NITRO_SSL_KEY: key } = process.env;
+  const entryOptions = listen.entryOptions ?? true;
+  return {
+    ...listen,
+    port: listen.port ?? (NITRO_PORT || undefined),
+    hostname: listen.hostname || NITRO_HOST || undefined,
+    // Not for the internal listener of `nitro fetch`
+    tls: listen.tls ?? (entryOptions && cert && key ? { cert, key } : undefined),
+    entryOptions,
   };
 }
 

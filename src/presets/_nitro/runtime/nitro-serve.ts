@@ -21,6 +21,7 @@ if (import.meta._tasks) {
 
 export default {
   ...serverEntryOptions,
+  port: resolvePort(serverEntryOptions.port),
   fetch: nitroApp.fetch,
   plugins: [...tracingSrvxPlugins],
   websocket: import.meta._websocket
@@ -30,3 +31,10 @@ export default {
     onClose: () => nitroHooks.callHook("close"),
   },
 } satisfies AppEntry;
+
+function resolvePort(port: number | string | undefined): number | string | undefined {
+  if (port === undefined || (/^\d+$/.test(`${port}`) && +port <= 65_535)) {
+    return port;
+  }
+  console.warn(`[nitro] Ignoring the invalid \`port\` of the server entry: \`${port}\`.`);
+}
