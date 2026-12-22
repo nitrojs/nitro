@@ -7,8 +7,8 @@ const envPlaceholderRx = /(\\*)(\{\{\s*([A-Z_a-z]\w*)\s*(?:(:?-)([^{}]*))?\}\})/
  * Like in POSIX shells, a backslash escapes a placeholder (`\{{VAR}}`) or another backslash
  * before it (`\\{{VAR}}`).
  *
- * Throws when a variable without a default is not set. With `warn`, logs a warning and keeps the
- * placeholder instead.
+ * Throws when a variable without a default is not set. With `warn`, logs a warning and uses
+ * an empty string instead.
  */
 export function expandEnv<T>(value: T, label: string, opts: { warn?: boolean } = {}): T {
   return _expand(value, label, opts.warn) as T;
@@ -49,7 +49,7 @@ function _expandString(value: string, label: string, warn?: boolean): string {
       const message = `Environment variable \`${name}\` used in ${label} is not set. Set it, or provide a default with \`{{${name}:-default}}\`.`;
       if (warn) {
         console.warn(`[nitro] ${message}`);
-        return prefix + placeholder;
+        return prefix;
       }
       throw new Error(message);
     }

@@ -104,11 +104,11 @@ describe("expandEnv", () => {
     });
   });
 
-  it("warns and keeps the placeholder of unset variables with `warn`", () => {
+  it("warns and uses an empty string for unset variables with `warn`", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     vi.stubEnv("PGHOST", "db.internal");
-    expect(expandEnv(["{{NITRO_TEST_UNSET}}", "{{PGHOST}}"], "test", { warn: true })).toEqual([
-      "{{NITRO_TEST_UNSET}}",
+    expect(expandEnv(["a{{NITRO_TEST_UNSET}}b", "{{PGHOST}}"], "test", { warn: true })).toEqual([
+      "ab",
       "db.internal",
     ]);
     expect(warn).toHaveBeenCalledExactlyOnceWith(

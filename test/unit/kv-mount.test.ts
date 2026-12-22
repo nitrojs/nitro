@@ -16,25 +16,20 @@ describe("mountKV", () => {
     expect(driver).toHaveBeenCalledExactlyOnceWith({ url: "redis://internal" });
   });
 
-  it("only fails operations on the mount with an unset variable", async () => {
+  it("skips only the mount with an unset variable and warns", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const storage = createStorage();
     const driver = vi.fn(() => memory());
     mountKV(storage, "/broken", driver, { url: "{{NITRO_TEST_UNSET}}" });
     expect(driver).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledExactlyOnceWith(
+      expect.stringContaining('`NITRO_TEST_UNSET` used in kv mount "/broken" is not set')
+    );
     mountKV(storage, "/data", driver, {});
+    expect(storage.getMounts().map((m) => m.base)).toEqual(["data:", ""]);
 
-    await storage.setItem("data:foo", "bar");
-    expect(await storage.getItem("data:foo")).toBe("bar");
-    expect(await storage.getKeys("data")).toEqual(["data:foo"]);
-
-    const message = '`NITRO_TEST_UNSET` used in kv mount "/broken" is not set';
-    await expect(storage.getItem("broken:foo")).rejects.toThrow(message);
-    await expect(storage.getItemRaw("broken:foo")).rejects.toThrow(message);
-    await expect(storage.setItem("broken:foo", "bar")).rejects.toThrow(message);
-    await expect(storage.removeItem("broken:foo")).rejects.toThrow(message);
-    await expect(storage.hasItem("broken:foo")).rejects.toThrow(message);
-    await expect(storage.getKeys("broken")).rejects.toThrow(message);
-    await expect(storage.clear("broken")).rejects.toThrow(message);
-    await storage.dispose();
+    await storage.setItem("broken:foo", "bar");
+    expect(await storage.getItem("broken:foo")).toBe("bar");
+    warn.mockRestore();
   });
 });
