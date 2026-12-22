@@ -25,6 +25,8 @@ const BLEED = props.mini ? 3 : props.gpu ? 2.5 : 2.8
 const HOVER_RADIUS = 0.9
 const PRESS_RADIUS = 0.6
 
+const REPOSITORY = 'https://github.com/nitrojs/nitro'
+
 /** Yaw and pitch of the lit logo at rest, turned enough to show how thick it is. */
 const REST = [-0.28, 0.16] as const
 
@@ -121,7 +123,7 @@ function run(
     }
   }
 
-  function locate(event: PointerEvent) {
+  function locate(event: MouseEvent) {
     const box = el.getBoundingClientRect()
     const x = ((event.clientX - box.left) / box.width - 0.5) * BLEED
     const y = ((event.clientY - box.top) / box.height - 0.5) * BLEED
@@ -152,11 +154,35 @@ function run(
     }
   }
 
+  let byTouch = false
+
   function onPointerDown(event: PointerEvent) {
+    byTouch = event.pointerType !== 'mouse'
     const { x, y } = locate(event)
-    if (visible && Math.hypot(x, y) < PRESS_RADIUS) {
+    if (!still && event.button === 0 && visible && Math.hypot(x, y) < PRESS_RADIUS) {
       cubes.explode(...tilt.unproject(x, y))
       wake()
+    }
+  }
+
+  /** On the logo itself, not on text or links its canvas overlaps. */
+  function isOnLogo(event: MouseEvent) {
+    const { x, y } = locate(event)
+    return visible && Math.hypot(x, y) < PRESS_RADIUS && (event.target as Node).contains(el)
+  }
+
+  /** Repeated clicks on the logo would otherwise select the text next to it. */
+  function onMouseDown(event: MouseEvent) {
+    if (isOnLogo(event)) {
+      event.preventDefault()
+    }
+  }
+
+  /** A right click opens the repository. A long press, which also ends up here, does not. */
+  function onContextMenu(event: MouseEvent) {
+    if (!byTouch && isOnLogo(event)) {
+      event.preventDefault()
+      window.open(REPOSITORY, '_blank', 'noopener')
     }
   }
 
@@ -198,9 +224,13 @@ function run(
   // Listening on the window keeps the oversized canvas out of the way of the
   // text and links it overlaps.
   const listeners = new AbortController()
-  if (!still && !props.mini) {
-    const options = { passive: true, signal: listeners.signal }
+  const options = { passive: true, signal: listeners.signal }
+  if (!props.mini) {
     window.addEventListener('pointerdown', onPointerDown, options)
+    window.addEventListener('mousedown', onMouseDown, { signal: listeners.signal })
+    window.addEventListener('contextmenu', onContextMenu, { signal: listeners.signal })
+  }
+  if (!still && !props.mini) {
     window.addEventListener('pointermove', onPointerMove, options)
     window.addEventListener('pointerup', onPointerUp, options)
     window.addEventListener('pointercancel', onPointerGone, options)
