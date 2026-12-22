@@ -10,7 +10,7 @@ import {
   cacheHandlerDefaults,
   createCacheStorage,
 } from "#nitro/virtual/cache";
-import { useNitroApp } from "./app.ts";
+import { appInstance } from "./app-instance.ts";
 
 import type { EventHandler, H3Event } from "h3";
 import type { CachedFunctionOptions, CachedHandlerOptions } from "nitro/types";
@@ -23,7 +23,7 @@ export function cacheStorage(): StorageInterface {
 
 export function defaultOnError(error: unknown): void {
   console.error("[cache]", error);
-  useNitroApp().captureError?.(error as Error, { tags: ["cache"] });
+  appInstance.current?.captureError?.(error as Error, { tags: ["cache"] });
 }
 
 export function defineCachedFunction<T, ArgsT extends unknown[] = any[]>(

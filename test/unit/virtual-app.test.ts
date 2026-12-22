@@ -89,13 +89,15 @@ describe("virtual/app template", () => {
 
   it("only imports the runtime helpers it needs", () => {
     expect(app(createNitroStub({ routeRules: true })).template()).toContain(
-      'import { createRouteRulesMiddleware, createCacheRuleMiddleware, getRouteRules } from "#nitro/runtime/app";'
+      'import { createRouteRulesMiddleware, createCacheRuleMiddleware, getRouteRules } from "#nitro/runtime/route-rules";'
     );
     expect(app(createNitroStub({ routedMiddleware: true })).template()).toContain(
-      'import { createRoutedMiddleware } from "#nitro/runtime/app";'
+      'import { createRoutedMiddleware } from "#nitro/runtime/routing";'
     );
-    expect(app(createNitroStub({ routeRules: true, routedMiddleware: true })).template()).toContain(
-      'import { createRouteRulesMiddleware, createRoutedMiddleware, createCacheRuleMiddleware, getRouteRules } from "#nitro/runtime/app";'
+    expect(
+      app(createNitroStub({ routedMiddleware: true, methodRoutes: true })).template()
+    ).toContain(
+      'import { createRoutedMiddleware, createMethodNotAllowedMatcher } from "#nitro/runtime/routing";'
     );
   });
 
@@ -110,7 +112,8 @@ describe("virtual/app template", () => {
 
   it("does not import the runtime helpers when nothing is path-dependent", () => {
     const template = app(createNitroStub({ globalMiddleware: true })).template();
-    expect(template).not.toContain("#nitro/runtime/app");
+    expect(template).not.toContain("#nitro/runtime/route-rules");
+    expect(template).not.toContain("#nitro/runtime/routing");
     expect(template).not.toContain('~findRoute"] = (event) => {\n    event.context.routeRules');
     expect(template).toContain("push(...globalMiddleware)");
   });

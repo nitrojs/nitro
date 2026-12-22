@@ -1,15 +1,11 @@
-import type { NitroApp, NitroRuntimeHooks, ResolvedRouteRules } from "nitro/types";
+import type { NitroApp, NitroRuntimeHooks } from "nitro/types";
 import type { ServerRequest } from "srvx";
-import type { ComposedMiddleware, H3Route, Middleware, WebSocketHooks } from "h3";
-import type { MatchedRoute } from "rou3";
-import { composeMiddleware, HTTPError } from "h3";
+import type { WebSocketHooks } from "h3";
 import { HookableCore } from "hookable";
-import type { MatchedRouteRules } from "h3/rules";
-import { createMatcherFromFind, memoizeRouteRulesMatcher } from "h3/rules";
+import { appInstance } from "./app-instance.ts";
 import { createSubRequest, type FetchContext } from "./sub-request.ts";
 
 // IMPORTANT: virtual imports and user code should be imported last to avoid initialization order issues
-import { findRouteRules } from "#nitro/virtual/routing";
 import { createNitroApp, initNitroPlugins } from "#nitro/virtual/app";
 
 declare global {
@@ -25,7 +21,7 @@ export function useNitroApp(): NitroApp {
   if (instance) {
     return instance;
   }
-  instance = (useNitroApp as any)._instance = createNitroApp();
+  instance = (useNitroApp as any)._instance = appInstance.current = createNitroApp();
   globalThis.__nitro__ = globalThis.__nitro__ || {};
   globalThis.__nitro__[APP_ID] = instance;
   initNitroPlugins(instance);
@@ -98,197 +94,4 @@ export function fetch(
   }
   resource = (resource as any)._request || resource; // unwrap srvx request
   return globalThis.fetch(resource, init);
-}
-
-/**
- * Get the resolved route rules for a method and pathname.
- *
- * The result is memoized and shared, so treat it as read-only.
- */
-export function getRouteRules(
-  method: string,
-  pathname: string
-): { routeRules: ResolvedRouteRules } {
-  return matchRouteRules(method, pathname);
-}
-
-/**
- * Middleware that runs the route-rule middleware (`redirect`, `headers`,
- * `cors`, ...) matched for the current request, except `cache` (see
- * `createCacheRuleMiddleware`). The composed chain is cached per memoized
- * match, so each distinct match is composed once.
- *
- * `event.context.routeRules` is assigned earlier, from `~findRoute`, so it is
- * populated for every middleware regardless of its position in the chain.
- */
-export function createRouteRulesMiddleware(): Middleware {
-  const middleware: Middleware = (event, next) => {
-    const { rules, cache } = resolveRouteRuleChains(event.req.method, event.url.pathname);
-    if (cache) {
-      (event as CacheRuleCarrier)[kCacheRule] = cache;
-    }
-    return rules ? rules(event, next as any) : next();
-  };
-  return markUntraced(middleware);
-}
-
-/**
- * Middleware that runs the `cache` route rule matched for the current request.
- * The rule dispatches the matched route handler itself, so it is registered
- * after global and routed middleware for them to run on cached routes too.
- *
- * The rule is matched by `createRouteRulesMiddleware`, on the same pathname as
- * the other rules, even if a middleware rewrites `event.url` in between.
- */
-export function createCacheRuleMiddleware(): Middleware {
-  const middleware: Middleware = (event, next) => {
-    const cache = (event as CacheRuleCarrier)[kCacheRule];
-    return cache ? cache(event, next) : next();
-  };
-  return markUntraced(middleware);
-}
-
-/**
- * Middleware that runs the routed (`server/middleware/**` with a route)
- * middleware matched for the current request. Chains are cached by the identity
- * of the matched handlers (a trie keyed on the router's stable data slots), so
- * the cache is bounded by the number of distinct match combinations rather than
- * by request pathnames.
- */
-export function createRoutedMiddleware(
-  findRoutedMiddleware: (method: string, pathname: string) => RoutedMatch[]
-): Middleware {
-  const root: RoutedChainNode = { children: new Map() };
-  const middleware: Middleware = (event, next) => {
-    const matched = findRoutedMiddleware(event.req.method, event.url.pathname);
-    if (matched.length === 0) {
-      return next();
-    }
-    (event as RoutedMatchesCarrier)[kRoutedMatches] = matched;
-    let node = root;
-    for (const { data } of matched) {
-      let child = node.children.get(data);
-      if (!child) {
-        child = { children: new Map() };
-        node.children.set(data, child);
-      }
-      node = child;
-    }
-    return (node.chain ??= composeMiddleware(matched.map(withMiddlewareParams)))(
-      event,
-      next as any
-    );
-  };
-  return markUntraced(middleware);
-}
-
-// `~findRoute` fallback: `405` with an `Allow` header when the path is routed
-// only for other `methods` (a method-agnostic route would have matched already).
-export function createMethodNotAllowedMatcher(
-  findRoute: (method: string, pathname: string) => unknown,
-  methods: string[]
-): (method: string, pathname: string) => MatchedRoute<H3Route> | undefined {
-  return (method, pathname) => {
-    let allow: string | undefined;
-    for (const m of methods) {
-      if (m !== method && findRoute(m, pathname)) {
-        allow = allow ? `${allow}, ${m}` : m;
-      }
-    }
-    if (!allow) {
-      return;
-    }
-    // Returned rather than thrown: h3 handles it the same, without the unwinding cost
-    return {
-      data: {
-        handler: () =>
-          new HTTPError({
-            status: 405,
-            statusText: "Method Not Allowed",
-            message: `Method ${method} is not allowed for ${pathname} (allowed: ${allow})`,
-            headers: { allow },
-          }),
-      },
-    };
-  };
-}
-
-let _matchRouteRules: ReturnType<typeof createMatcherFromFind> | undefined;
-
-function matchRouteRules(
-  method: string,
-  pathname: string
-): {
-  routeRules: ResolvedRouteRules;
-  matchedRules: MatchedRouteRules;
-  routeRuleMiddleware: Middleware[];
-} {
-  return (_matchRouteRules ??= memoizeRouteRulesMatcher(createMatcherFromFind(findRouteRules)))(
-    method,
-    pathname
-  );
-}
-
-const kCacheRule: unique symbol = /* @__PURE__ */ Symbol("nitro.cacheRule");
-
-type CacheRuleCarrier = { [kCacheRule]?: Middleware };
-
-const _routeRuleChains = /* @__PURE__ */ new WeakMap<Middleware[], RouteRuleChains>();
-
-function resolveRouteRuleChains(method: string, pathname: string): RouteRuleChains {
-  const { matchedRules, routeRuleMiddleware } = matchRouteRules(method, pathname);
-  if (routeRuleMiddleware.length === 0) {
-    return {};
-  }
-  let chains = _routeRuleChains.get(routeRuleMiddleware);
-  if (!chains) {
-    // `cache` has the highest `order` of the rule handlers, so it is always last
-    const hasCache = !!matchedRules.cache?.handler;
-    const rules = hasCache ? routeRuleMiddleware.slice(0, -1) : routeRuleMiddleware;
-    chains = {
-      rules: rules.length > 0 ? composeMiddleware(rules) : undefined,
-      cache: hasCache ? routeRuleMiddleware.at(-1) : undefined,
-    };
-    _routeRuleChains.set(routeRuleMiddleware, chains);
-  }
-  return chains;
-}
-
-type RouteRuleChains = {
-  rules?: ComposedMiddleware;
-  cache?: Middleware;
-};
-
-type RoutedMatch = { data: Middleware; params?: Record<string, string> };
-
-const kRoutedMatches: unique symbol = /* @__PURE__ */ Symbol("nitro.routedMatches");
-
-type RoutedMatchesCarrier = { [kRoutedMatches]?: RoutedMatch[] };
-
-// Chains are shared across requests: read the params of the current match at
-// `index`, and merge them before the middleware runs (as h3's `app.use(route)`).
-function withMiddlewareParams({ data }: RoutedMatch, index: number): Middleware {
-  return (event, next) => {
-    const params = (event as RoutedMatchesCarrier)[kRoutedMatches]?.[index]?.params;
-    // rou3 returns empty params for `/**` at its base path, h3 sets none.
-    // Params are created per match: the first set is used as is, without a copy.
-    for (const _ in params) {
-      const prev = event.context.middlewareParams;
-      event.context.middlewareParams = prev ? { ...prev, ...params } : params;
-      break;
-    }
-    return data(event, next);
-  };
-}
-
-type RoutedChainNode = {
-  children: Map<object, RoutedChainNode>;
-  chain?: ComposedMiddleware;
-};
-
-// Nitro's own wrappers are not user middleware: opt them out of `h3/tracing`
-// so they do not add anonymous spans around the whole downstream chain.
-function markUntraced(middleware: Middleware): Middleware {
-  (middleware as Middleware & { __traced__?: boolean }).__traced__ = true;
-  return middleware;
 }

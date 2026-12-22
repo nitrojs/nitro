@@ -13,13 +13,10 @@ vi.mock("h3", async (importOriginal) => {
   return { ...h3, composeMiddleware: vi.fn(h3.composeMiddleware) };
 });
 vi.mock("#nitro/virtual/routing", () => ({ findRouteRules }));
-vi.mock("#nitro/virtual/app", () => ({
-  createNitroApp: () => ({}),
-  initNitroPlugins: () => {},
-}));
 
-const { createMethodNotAllowedMatcher, createRouteRulesMiddleware, createRoutedMiddleware } =
-  await import("../../src/runtime/internal/app.ts");
+const { createRouteRulesMiddleware } = await import("../../src/runtime/internal/route-rules.ts");
+const { createMethodNotAllowedMatcher, createRoutedMiddleware } =
+  await import("../../src/runtime/internal/routing.ts");
 
 describe("runtime middleware wrappers", () => {
   it("are opted out of h3 tracing", () => {

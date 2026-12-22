@@ -189,15 +189,21 @@ export default function app(nitro: Nitro) {
       // Route rules, global, routed middleware and the `cache` rule (which
       // dispatches the route handler itself) are registered on `~middleware`
       // in that order so h3 precomposes the chain once on first dispatch.
-      const runtimeAppImports = [
-        hasRouteRules && "createRouteRulesMiddleware",
+      // Runtime helpers must not import `#nitro/runtime/app`, which imports this module: bundlers
+      // can deadlock on the circular import when a plugin uses top-level await.
+      if (hasRouteRules) {
+        imports.push(
+          `import { createRouteRulesMiddleware, createCacheRuleMiddleware, getRouteRules } from "#nitro/runtime/route-rules";`
+        );
+      }
+      const runtimeRoutingImports = [
         hasRoutedMiddleware && "createRoutedMiddleware",
-        hasRouteRules && "createCacheRuleMiddleware",
-        hasRouteRules && "getRouteRules",
         hasMethodRoutes && "createMethodNotAllowedMatcher",
       ].filter(Boolean);
-      if (runtimeAppImports.length) {
-        imports.push(`import { ${runtimeAppImports.join(", ")} } from "#nitro/runtime/app";`);
+      if (runtimeRoutingImports.length) {
+        imports.push(
+          `import { ${runtimeRoutingImports.join(", ")} } from "#nitro/runtime/routing";`
+        );
       }
       if (hasMethodRoutes) {
         code.push(
