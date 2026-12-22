@@ -97,3 +97,4 @@ minimumReleaseAgeExclude:
   - untyped*
   - unwasm*
   - rc9@3.1.0
+  - rendu@0.1.2

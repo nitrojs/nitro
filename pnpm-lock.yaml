@@ -247,8 +247,8 @@ importers:
         specifier: ^2.2.0
         version: 2.2.0
       rendu:
-        specifier: ^0.1.1
-        version: 0.1.1
+        specifier: ^0.1.2
+        version: 0.1.2
       rolldown:
         specifier: ^1.5.1
         version: 1.5.1
@@ -6531,8 +6531,8 @@ packages:
   remark-stringify@11.0.0:
     resolution: {integrity: sha512-1OSmLd3awB/t8qdoEOMazZkNsfVTeY4fTsgzcQFdXNq8ToTN4ZGwrMnlda4K6smTFKD+GRV6O48i6Z4iKgPPpw==}
 
-  rendu@0.1.1:
-    resolution: {integrity: sha512-t38fb4WDesJ51zcnLsji75IWN0O4gMCJLUcKIUYXjPKuBMw81PpWlWzAK4yQkLOsfBvRWFwNsAU6p4GxcBalbw==}
+  rendu@0.1.2:
+    resolution: {integrity: sha512-kf7g14DnK0SbpSVHkGTYfsOM4noCZ3Y1vDQNosKoo3YfYRQPY1tDRRNWXwVNS0sRcbgCLRSkJR+x0HnMR7QEyA==}
     hasBin: true
 
   require-directory@2.1.1:
@@ -13488,7 +13488,7 @@ snapshots:
       mdast-util-to-markdown: 2.2.6
       unified: 11.0.5
 
-  rendu@0.1.1:
+  rendu@0.1.2:
     dependencies:
       srvx: 1.0.11
 
