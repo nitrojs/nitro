@@ -27,7 +27,7 @@ export default defineCommand({
       },
       middleware: [loggerMiddleware()],
       gracefulShutdown: false,
-      port: args.port,
+      port: args.port || process.env.PORT || 3000,
       hostname: args.host,
       // Listen once the build output is loaded
       manual: true,
@@ -37,6 +37,12 @@ export default defineCommand({
       rootDir,
       loader: { srvxServer: server },
     });
+
+    // The server is created before the build output is loaded (which attaches to it)
+    const { serveOptions } = server as { serveOptions?: { port?: number | string } };
+    if (!args.port && preview.port !== undefined && serveOptions) {
+      serveOptions.port = preview.port;
+    }
     await server.serve();
 
     if (preview.upgrade) {

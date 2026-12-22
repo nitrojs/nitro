@@ -14,6 +14,7 @@ import {
   normalizeHostArgs,
   resolveDevHostname,
 } from "../_host.ts";
+import { createEntryPortListener, mayHaveEntryPort } from "../_port.ts";
 import { onWatchError } from "../../utils/watch.ts";
 
 const hmrKeyRe = /^runtimeConfig\.|routeRules\./;
@@ -103,21 +104,30 @@ export async function runDev(opts: {
       }
     );
     nitro.hooks.hookOnce("restart", reload);
-    const server = createDevServer(nitro);
+
+    // Without an explicit port, the one of the server entry is only known once the worker runs it
+    const port = opts.port || nitro.options.devServer.port || process.env.NITRO_PORT || undefined;
+    const waitForEntry = port === undefined && (await mayHaveEntryPort(nitro));
+    const server = createDevServer(nitro, {
+      onEntryPort: waitForEntry
+        ? createEntryPortListener(nitro, (port) => listen(port))
+        : undefined,
+    });
 
     // Only this machine, unless a host is given
     const hostname = resolveDevHostname(
       opts.host || nitro.options.devServer.hostname || process.env.NITRO_HOST || process.env.HOST
     );
-    const listener = server.listen({
-      ...devListenOptions(hostname),
-      port: opts.port || nitro.options.devServer.port,
-      silent: true,
-    });
-    listener.ready().then(
-      () => printDevServerURLs(nitro, { hostname, url: listener.url }),
-      (error) => nitro.logger.error("Failed to start the dev server:", error)
-    );
+    const listen = (port: number | string = process.env.PORT || 3000) => {
+      const listener = server.listen({ ...devListenOptions(hostname), port, silent: true });
+      listener.ready().then(
+        () => printDevServerURLs(nitro, { hostname, url: listener.url }),
+        (error) => nitro.logger.error("Failed to start the dev server:", error)
+      );
+    };
+    if (!waitForEntry) {
+      listen(port);
+    }
     await prepare(nitro);
     await build(nitro);
   };

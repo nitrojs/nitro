@@ -20,6 +20,8 @@ export interface PreviewInstance {
     opts?: ProxyUpgradeOptions
   ) => Promise<void>;
   close: () => Promise<void>;
+  /** Port the built server would listen on (from its environment variables or server entry). */
+  port?: number | string;
 }
 
 export interface PreviewOptions {
@@ -96,6 +98,7 @@ export async function startPreview(opts: PreviewOptions): Promise<PreviewInstanc
     });
   }
 
+  let port: PreviewInstance["port"];
   let fetchHandler: ServerHandler = () =>
     Promise.resolve(new Response("Not Found", { status: 404 }));
 
@@ -104,6 +107,7 @@ export async function startPreview(opts: PreviewOptions): Promise<PreviewInstanc
     const { loadServerEntry } = await import("srvx/loader");
     const entryPath = resolve(outputDir, buildInfo.serverEntry);
     const entry = await loadServerEntry({ entry: entryPath, ...opts.loader });
+    port = entry.srvxServer?.options.port;
     if (entry.fetch) {
       fetchHandler = entry.fetch;
     }
@@ -124,6 +128,7 @@ export async function startPreview(opts: PreviewOptions): Promise<PreviewInstanc
 
   return {
     fetch: fetchHandler,
+    port,
     async close() {
       // No-op for in-process preview for now
     },
