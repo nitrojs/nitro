@@ -29,8 +29,10 @@ const noscriptCss = `<style>
 </script>
 
 <template>
-  <div v-if="page" class="landing">
-    <MarkdownRenderer :value="page" />
+  <div v-if="page" class="landing-root">
+    <div class="landing">
+      <MarkdownRenderer :value="page" />
+    </div>
     <!-- eslint-disable-next-line vue/no-v-html -->
     <noscript v-html="noscriptCss" />
   </div>
@@ -44,7 +46,48 @@ const noscriptCss = `<style>
   font-display: swap;
 }
 
+/* The landing sits on pure black; other pages keep the stock dark surface. */
+html.dark:has(.landing) {
+  --background: hsl(0 0% 0%);
+  --card: hsl(0 0% 4%);
+  --muted: hsl(0 0% 7%);
+  --accent: hsl(0 0% 11%);
+  --border: #ffffff1f;
+  --grid-guide: hsl(0 0% 12%);
+}
+
+/* The rails and the bolt replace the stock backdrop. */
+.ug-page:has(.landing) > .ashes {
+  display: none;
+}
+
+/* The page is monochrome. The project accent (or the one a visitor picked)
+ * stays reachable as `--landing-accent` for the few marks that carry it. */
+.landing-root {
+  --landing-accent: var(--brand);
+}
+
+.landing {
+  --brand: var(--foreground);
+  --brand-hover: var(--muted-foreground);
+  position: relative;
+}
+
+/* Vertical rails on the edges of the content container. */
+.landing::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  left: 50%;
+  z-index: -1;
+  width: min(100%, var(--ui-container));
+  translate: -50% 0;
+  border-inline: 1px solid var(--grid-guide);
+  pointer-events: none;
+}
+
 .landing h1 {
   font-family: "Geist Pixels", var(--font-sans);
+  text-shadow: none;
 }
 </style>

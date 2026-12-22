@@ -10,11 +10,11 @@ defineProps<{
 </script>
 
 <template>
-  <section class="border-t border-border">
+  <section class="border-t border-(--grid-guide)">
     <Container>
       <Reveal>
         <div class="mx-auto max-w-2xl py-20 text-center sm:py-28">
-          <h2 class="text-heading-24 sm:text-heading-32 text-foreground text-balance">
+          <h2 class="text-heading-32 sm:text-[2.5rem] sm:leading-[1.1] sm:tracking-[-0.05em] text-foreground text-balance">
             <slot name="title" />
           </h2>
 

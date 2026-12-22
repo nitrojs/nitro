@@ -35,13 +35,13 @@ function width(value: number): string {
           <span class="text-copy-14 text-muted-foreground">{{ item.label }}</span>
           <span
             class="font-mono text-copy-14 tabular-nums"
-            :class="item.highlight ? 'text-brand' : 'text-foreground'"
+            :class="item.highlight ? 'text-(--landing-accent)' : 'text-foreground'"
           >
             {{ item.display ?? item.value }}
           </span>
         </div>
 
-        <div class="mt-2 h-2 w-full overflow-hidden rounded-full bg-muted">
+        <div class="mt-2 h-1 w-full overflow-hidden rounded-full bg-muted">
           <Motion
             class="reveal-bar h-full"
             :initial="{ width: '0%' }"
@@ -55,7 +55,7 @@ function width(value: number): string {
           >
             <div
               class="h-full rounded-full"
-              :class="item.highlight ? 'bg-brand' : 'bg-foreground/20'"
+              :class="item.highlight ? 'bg-(--landing-accent)' : 'bg-foreground/20'"
             />
           </Motion>
         </div>
