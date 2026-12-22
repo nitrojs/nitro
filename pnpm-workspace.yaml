@@ -53,58 +53,58 @@ updateConfig:
 
 minimumReleaseAgeExcludePrune: true
 minimumReleaseAgeExclude:
-  - automd*
-  - c12*
-  - changelogen*
-  - citty*
-  - compatx*
-  - confbox*
-  - consola*
-  - cookie-es*
-  - crossws*
-  - db0*
-  - defu*
-  - destr*
-  - env-runner*
-  - exsolve*
-  - get-port-please*
-  - giget*
-  - h3*
-  - h3-rules*
-  - hookable*
-  - httpxy*
+  - automd
+  - c12
+  - changelogen
+  - citty
+  - compatx
+  - confbox
+  - consola
+  - cookie-es
+  - crossws
+  - db0
+  - defu
+  - destr
+  - env-runner
+  - exsolve
+  - get-port-please
+  - giget
+  - h3
+  - h3-rules
+  - hookable
+  - httpxy
   - jiti
-  - knitwork*
+  - knitwork
   - magicast
   - mdbox
-  - mlly*
-  - nf3*
+  - mlly
+  - nf3
   - node-fetch-native
-  - nypm*
-  - obuild*
-  - ocache*
-  - ofetch*
-  - ohash*
+  - nypm
+  - obuild
+  - ocache
+  - ofetch
+  - ohash
   - oxbox
-  - pathe*
-  - perfect-debounce*
-  - pkg-types*
+  - pathe
+  - perfect-debounce
+  - pkg-types
   - radix3
   - rc9
   - rendu
-  - rou3*
-  - scule*
-  - serve-placeholder*
-  - srvx*
-  - std-env*
-  - ufo*
-  - uncrypto*
-  - unctx*
-  - unenv*
+  - rou3
+  - scule
+  - serve-placeholder
+  - srvx
+  - std-env
+  - ufo
+  - uncrypto
+  - unctx
+  - unenv
   - unhead
   - "@unhead/bundler"
   - "@unhead/vue"
   - unplugin
-  - unstorage*
-  - untyped*
-  - unwasm*
+  - unstorage
+  - untyped
+  - unwasm
