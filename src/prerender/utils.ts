@@ -126,7 +126,7 @@ export function formatPrerenderRoute(route: PrerenderRoute, opts: { verbose?: bo
       str += `\n${shown.map((link) => `  │ └── Linked from ${link}`).join("\n")}`;
       const hidden = parents.length - shown.length;
       if (hidden > 0) {
-        str += `\n  │ └── ...and ${hidden} more (set DEBUG=1 to list all)`;
+        str += `\n  │ └── ...and ${hidden} more (enable the debug option to list all)`;
       }
     }
   }

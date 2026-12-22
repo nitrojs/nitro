@@ -39,14 +39,14 @@ describe("prerender utils", () => {
     const short = formatPrerenderRoute(route);
     expect(short).toContain("Linked from /page-5");
     expect(short).not.toContain("Linked from /page-6");
-    expect(short).toContain("...and 3 more (set DEBUG=1 to list all)");
+    expect(short).toContain("...and 3 more (enable the debug option to list all)");
 
     const full = formatPrerenderRoute(route, { verbose: true });
     expect(full).toContain("Linked from /page-8");
-    expect(full).not.toContain("more (set DEBUG=1");
+    expect(full).not.toContain("to list all)");
 
     const fewer = { ...route, linkedFrom: linkedFrom.slice(0, 5) };
-    expect(formatPrerenderRoute(fewer)).not.toContain("more (set DEBUG=1");
+    expect(formatPrerenderRoute(fewer)).not.toContain("to list all)");
   });
 
   it("stores parents by the decoded route", async () => {
