@@ -76,21 +76,21 @@ function parse(value: string, from = 0) {
 
 <template>
   <!-- Bottom rule comes from the next section's `border-t`, so the two never double up. -->
-  <section ref="root" class="border-t border-(--grid-guide)">
+  <section ref="root" class="border-t border-border bg-muted/40">
     <Container>
       <Reveal>
-        <div class="-mx-4 -mb-px grid grid-cols-2 overflow-hidden sm:-mx-6 sm:grid-cols-4 lg:-mx-8">
-          <div v-for="(stat, i) in stats" :key="stat.label" class="-mr-px border-r border-b border-(--grid-guide) px-4 py-8 sm:px-6 lg:px-8">
-            <div class="inline-grid font-mono text-heading-32 tabular-nums text-foreground">
+        <div class="grid grid-cols-2 gap-y-8 py-10 sm:grid-cols-4 sm:divide-x sm:divide-border">
+          <div v-for="(stat, i) in stats" :key="stat.label" class="px-2 text-center sm:px-4">
+            <div class="inline-grid pixel-number text-foreground">
               <!-- Invisible sizer holds the widest frame so counting never shifts the layout. -->
               <span aria-hidden="true" class="invisible col-start-1 row-start-1">
                 {{ parsed[i]!.widest }}
               </span>
-              <span class="col-start-1 row-start-1 justify-self-start">
+              <span class="col-start-1 row-start-1 justify-self-center">
                 {{ shown[i] }}
               </span>
             </div>
-            <div class="mt-1 text-copy-14 text-muted-foreground">
+            <div class="mt-3 text-label-12 uppercase tracking-[0.14em] text-muted-foreground">
               {{ stat.label }}
             </div>
           </div>
