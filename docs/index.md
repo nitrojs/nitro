@@ -25,7 +25,7 @@ Write API routes, then deploy the same codebase to Node.js, Bun, Deno, or server
 # `animateFrom` is only where each counter starts spinning. It is a visual
 # effect with no meaning, never a real measurement.
 stats:
-  - value: "3.8 kB"
+  - value: "4.5 kB"
     label: Gzipped output
     animateFrom: 100
   - value: "0"
@@ -34,7 +34,7 @@ stats:
   - value: "25+"
     label: Deploy targets
     animateFrom: 0
-  - value: "~50 ms"
+  - value: "< 50 ms"
     label: Cold start
     animateFrom: 350
 ---
@@ -219,17 +219,17 @@ A production build of a minimal Nitro server is three files with nothing to inst
 #visual
   :::bar-chart
   ---
-  title: Production server output
+  title: Production server code
   data:
     - label: Unminified
-      value: 16.2
-      display: 16.2 kB
+      value: 20.3
+      display: 20.3 kB
     - label: Minified
-      value: 8.8
-      display: 8.8 kB
+      value: 11
+      display: "< 11 kB"
     - label: Minified + gzipped
-      value: 3.8
-      display: 3.8 kB
+      value: 4.5
+      display: 4.5 kB
       highlight: true
   ---
   :::
