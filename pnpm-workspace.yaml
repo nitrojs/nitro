@@ -73,17 +73,25 @@ minimumReleaseAgeExclude:
   - h3-rules*
   - hookable*
   - httpxy*
+  - jiti
   - knitwork*
+  - magicast
+  - mdbox
   - mlly*
   - nf3*
+  - node-fetch-native
   - nypm*
   - obuild*
   - ocache*
   - ofetch*
   - ohash*
+  - oxbox
   - pathe*
   - perfect-debounce*
   - pkg-types*
+  - radix3
+  - rc9
+  - rendu
   - rou3*
   - scule*
   - serve-placeholder*
@@ -93,8 +101,10 @@ minimumReleaseAgeExclude:
   - uncrypto*
   - unctx*
   - unenv*
+  - unhead
+  - "@unhead/bundler"
+  - "@unhead/vue"
+  - unplugin
   - unstorage*
   - untyped*
   - unwasm*
-  - rc9@3.1.0
-  - rendu@0.1.2
