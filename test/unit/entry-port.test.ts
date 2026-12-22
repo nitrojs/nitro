@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { stripAnsi } from "consola/utils";
 import { getRandomPort } from "get-port-please";
+import { createHooks } from "hookable";
 import { join } from "pathe";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createEntryPortListener } from "../../src/cli/_port.ts";
@@ -16,7 +17,10 @@ describe("createEntryPortListener", () => {
   function setup() {
     const logger = { info: vi.fn(), warn: vi.fn() };
     const listen = vi.fn();
-    const onEntryPort = createEntryPortListener({ logger } as unknown as Nitro, listen);
+    const onEntryPort = createEntryPortListener(
+      { logger, hooks: createHooks() } as unknown as Nitro,
+      listen
+    );
     return { logger, listen, onEntryPort };
   }
 
@@ -127,6 +131,59 @@ describe("server entry port", { timeout: 60_000 }, () => {
     expect(await run(args, { TEST_ENTRY_PORT: port })).toBe(port);
     const res = await fetch(`http://127.0.0.1:${port}/`);
     expect(await res.text()).toBe("from entry");
+  });
+
+  // The miniflare runner is ready before it passes on the messages of the entry
+  it("nitro dev: with the miniflare runner", async () => {
+    for (const dep of ["miniflare", "wrangler"]) {
+      await symlink(
+        await realpath(join(pkgDir, "node_modules", dep)),
+        join(rootDir, "node_modules", dep),
+        "junction"
+      );
+    }
+    const [port, entryPort] = [String(await getRandomPort()), String(await getRandomPort())];
+    await writeFile(
+      join(rootDir, "server.ts"),
+      `export default { port: ${entryPort}, fetch: () => new Response("from entry") };`
+    );
+    const env = { NITRO_PRESET: "cloudflare-module", PORT: port };
+    expect(await run(["dev"], env)).toBe(entryPort);
+  });
+
+  it("nitro dev: tells when it waits for the entry", async () => {
+    await writeFile(
+      join(rootDir, "server.ts"),
+      `await new Promise((resolve) => setTimeout(resolve, 60_000)); export default {};`
+    );
+    run(["dev"], {}).catch(() => {});
+    await vi.waitFor(() => expect(output).toContain("Waiting for the server entry"), 15_000);
+  });
+
+  it("nitro dev: `devServer.port: 0` listens on a random port", async () => {
+    await writeFile(
+      join(rootDir, "nitro.config.mjs"),
+      `export default { serverDir: "./", devServer: { port: 0 } };`
+    );
+    const entryPort = String(await getRandomPort());
+    const port = await run(["dev"], { TEST_ENTRY_PORT: entryPort });
+    expect(port).not.toBe(entryPort);
+    expect(port).not.toBe("3000");
+  });
+
+  it.each(["dev", "serve", "preview"])("nitro %s: ignores an invalid port", async (command) => {
+    if (command === "preview") {
+      await run(["build"], {});
+    }
+    // `TEST_ENTRY_PORT` is not set: the port is `NaN`
+    expect(await run([command], {})).toBe("3000");
+    expect(output).toContain("Ignoring the invalid");
+  });
+
+  it("nitro preview: NITRO_PORT without a server in the build", async () => {
+    await run(["build"], { NITRO_PRESET: "standard" });
+    const port = String(await getRandomPort());
+    expect(await run(["preview"], { NITRO_PORT: port })).toBe(port);
   });
 
   it("nitro serve: with async build plugins (Node.js worker)", async () => {

@@ -1,5 +1,8 @@
 import type { Nitro } from "nitro/types";
+import { consola } from "consola";
 import { hasServerEntryDefaultExport } from "../build/virtual/server-entry.ts";
+
+const WAIT_NOTICE_DELAY = 3000;
 
 /** Whether the server entry can export a `port` (only known for sure once it is evaluated). */
 export async function mayHaveEntryPort(nitro: Nitro): Promise<boolean> {
@@ -14,18 +17,27 @@ export async function mayHaveEntryPort(nitro: Nitro): Promise<boolean> {
  * dev server keeps its port when a later worker reports another one.
  */
 export function createEntryPortListener(
-  nitro: Pick<Nitro, "logger">,
+  nitro: Pick<Nitro, "logger" | "hooks">,
   listen: (port: number | undefined) => void
 ): (port: number | string | undefined) => void {
   let listening = false;
   let current: number | undefined;
-  return (value) => {
-    const port = parsePort(value);
-    if (value !== undefined && port === undefined) {
-      nitro.logger.warn(`Ignoring the invalid \`port\` of the server entry: \`${value}\`.`);
+  let notice: NodeJS.Timeout | undefined;
+  nitro.hooks.hookOnce("dev:reload", () => {
+    if (!listening) {
+      notice = setTimeout(() => {
+        nitro.logger.info(
+          "Waiting for the server entry to start, as it can set the port. Use `--port` to listen right away."
+        );
+      }, WAIT_NOTICE_DELAY);
     }
+  });
+  nitro.hooks.hookOnce("close", () => clearTimeout(notice));
+  return (value) => {
+    const port = resolveEntryPort(value, nitro.logger);
     if (!listening) {
       listening = true;
+      clearTimeout(notice);
       current = port;
       listen(port);
     } else if (port !== undefined && port !== current) {
@@ -37,9 +49,17 @@ export function createEntryPortListener(
   };
 }
 
-function parsePort(value: number | string | undefined): number | undefined {
+/** Port exported by the server entry, or `undefined` (with a warning) for an invalid one. */
+export function resolveEntryPort(
+  value: number | string | undefined,
+  logger: Pick<Nitro["logger"], "warn"> = consola
+): number | undefined {
+  if (value === undefined) {
+    return;
+  }
   const port = typeof value === "string" && value.trim() ? Number(value) : value;
-  return typeof port === "number" && Number.isInteger(port) && port >= 0 && port <= 65_535
-    ? port
-    : undefined;
+  if (typeof port === "number" && Number.isInteger(port) && port >= 0 && port <= 65_535) {
+    return port;
+  }
+  logger.warn(`Ignoring the invalid \`port\` of the server entry: \`${value}\`.`);
 }

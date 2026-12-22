@@ -106,7 +106,10 @@ export async function runDev(opts: {
     nitro.hooks.hookOnce("restart", reload);
 
     // Without an explicit port, the one of the server entry is only known once the worker runs it
-    const port = opts.port || nitro.options.devServer.port || process.env.NITRO_PORT || undefined;
+    const port =
+      (opts.port || undefined) ??
+      nitro.options.devServer.port ??
+      (process.env.NITRO_PORT || undefined);
     const waitForEntry = port === undefined && (await mayHaveEntryPort(nitro));
     const server = createDevServer(nitro, {
       onEntryPort: waitForEntry
