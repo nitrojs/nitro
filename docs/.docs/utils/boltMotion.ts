@@ -29,7 +29,8 @@ export function restPose(): BoltPose {
 
 /**
  * Turns the bolt towards the mouse, and spins it when dragged by mouse or touch.
- * It springs back to its front once released.
+ * It springs back to its front once released. Touches count on the whole section,
+ * since on small screens the bolt sits behind the text.
  * Nothing moves on its own: frames are only requested until the pose settles.
  */
 export function trackMotion(element: HTMLElement, onPose: (pose: BoltPose) => void): () => void {
@@ -114,12 +115,15 @@ export function trackMotion(element: HTMLElement, onPose: (pose: BoltPose) => vo
   }
 
   function onDown(event: PointerEvent) {
-    if (drag || event.button !== 0) {
+    const onBolt = element.contains(event.target as Node)
+    if (drag || event.button !== 0 || (event.pointerType === 'mouse' && !onBolt)) {
       return
     }
     drag = { id: event.pointerId, x: event.clientX, time: event.timeStamp }
     velocity = 0
-    element.setPointerCapture(event.pointerId)
+    if (event.pointerType === 'mouse') {
+      element.setPointerCapture(event.pointerId)
+    }
     point(event)
   }
 
@@ -157,7 +161,8 @@ export function trackMotion(element: HTMLElement, onPose: (pose: BoltPose) => vo
 
   const controller = new AbortController()
   const options = { signal: controller.signal, passive: true }
-  element.addEventListener('pointerdown', onDown, options)
+  const section = element.closest('section') ?? element
+  section.addEventListener('pointerdown', onDown, options)
   window.addEventListener('pointermove', onMove, options)
   window.addEventListener('pointerup', onUp, options)
   window.addEventListener('pointercancel', onUp, options)

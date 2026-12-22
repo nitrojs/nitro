@@ -93,7 +93,7 @@ function readInk() {
     ref="root"
     aria-hidden="true"
     :class="live && 'cursor-grab active:cursor-grabbing'"
-    class="relative mx-auto touch-pan-y select-none text-foreground aspect-square w-full max-w-[36rem] max-lg:-my-8 max-lg:max-w-sm lg:-my-20"
+    class="hero-bolt aspect-square touch-pan-y select-none text-foreground max-lg:absolute max-lg:top-1/2 max-lg:-right-32 max-lg:w-[30rem] max-lg:-translate-y-1/2 max-lg:opacity-20 sm:max-lg:right-0 lg:relative lg:-my-20 lg:mx-auto lg:w-full lg:max-w-[36rem]"
   >
     <div
       class="poster absolute inset-0 bg-foreground transition-opacity duration-500"

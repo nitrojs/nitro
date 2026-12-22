@@ -73,6 +73,20 @@ html.dark:has(.landing) {
   position: relative;
 }
 
+/* Below `lg` the bolt is a faded backdrop: lift its hero cell out of the grid,
+ * gap included. Swipes anywhere on the hero turn it, vertical ones still scroll. */
+@media (width < 64rem) {
+  .landing :has(> .hero-bolt) {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+  }
+
+  .landing section:has(.hero-bolt) {
+    touch-action: pan-y;
+  }
+}
+
 /* Vertical rails on the edges of the content container. */
 .landing::before {
   content: "";
