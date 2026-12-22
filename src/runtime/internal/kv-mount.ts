@@ -4,8 +4,9 @@ import { expandEnv } from "./env-expansion.ts";
 /**
  * Mount a driver after expanding env placeholders of its options.
  *
- * When a variable is not set, the mount is skipped with a warning: its keys use the parent mount
- * (in memory by default).
+ * If the driver cannot be created (for example, a variable is not set), only operations on its
+ * own mount throw. This includes prerendering: drivers given empty options can hang the build by
+ * retrying to connect to a default host.
  */
 export function mountKV(
   storage: Storage,
@@ -13,14 +14,26 @@ export function mountKV(
   driver: (options: any) => Driver,
   options: Record<string, unknown>
 ): void {
-  let expanded: Record<string, unknown>;
+  let instance: Driver;
   try {
-    expanded = expandEnv(options, `kv mount "${base}"`);
+    instance = driver(expandEnv(options, `kv mount "${base}"`));
   } catch (error) {
-    console.warn(
-      `[nitro] ${(error as Error).message} The mount is skipped: its keys use the parent mount (in memory by default).`
-    );
-    return;
+    instance = unavailableDriver(error);
   }
-  storage.mount(base, driver(expanded));
+  storage.mount(base, instance);
+}
+
+function unavailableDriver(error: unknown): Driver {
+  const fail = () => {
+    throw error;
+  };
+  return {
+    name: "unavailable",
+    hasItem: fail,
+    getItem: fail,
+    setItem: fail,
+    removeItem: fail,
+    getKeys: fail,
+    clear: fail,
+  };
 }
