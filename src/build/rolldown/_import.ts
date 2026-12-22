@@ -2,7 +2,7 @@ import { pathToFileURL } from "node:url";
 import { resolveModulePath } from "exsolve";
 import { resolveFromDepPath } from "../../utils/_dep-path.ts";
 import type { NitroDepsOptions } from "nitro/types";
-import { ensureDep, missingDepError } from "../../utils/dep.ts";
+import { checkDepVersion, ensureDep, missingDepError } from "../../utils/dep.ts";
 
 /**
  * Resolve `rolldown` from the user project (or `undefined` if it is not installed).
@@ -47,5 +47,6 @@ export async function importRolldown(
   if (!resolved) {
     throw missingDepError(depOpts);
   }
+  await checkDepVersion("rolldown", resolved, dir);
   return import(pathToFileURL(resolved).href);
 }

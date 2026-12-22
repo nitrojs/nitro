@@ -39,7 +39,6 @@ import { resolveServiceEntry, resolveServices } from "../../config/resolvers/ser
 import { nitroRequireExternals } from "./_require-externals.ts";
 import { nitroServerAliases } from "./_server-aliases.ts";
 import { resolveNitroFsDeny } from "./_fs-deny.ts";
-import { warnOutdatedRolldown } from "../rolldown/_version.ts";
 import { importVite, setRunningVite, viteImportOptions } from "./_import.ts";
 import { isVitest, nitroVitest } from "./vitest.ts";
 
@@ -92,16 +91,10 @@ function nitroInit(ctx: NitroPluginContext): VitePlugin {
     async configResolved(config) {
       setRunningVite(useNitro(ctx), config);
       // Inline plugins are reused on `server.restart()`
-      if (config.command === "serve" && !ctx._viteVersionChecked) {
+      const canCheckVite = config.command === "serve" || !!viteImportOptions(useNitro(ctx)).path;
+      if (canCheckVite && !ctx._viteVersionChecked) {
         ctx._viteVersionChecked = true;
         await checkViteVersion(ctx, this.meta.viteVersion);
-      }
-      // The dev server does not bundle the server code
-      if (config.command === "build") {
-        warnOutdatedRolldown(useNitro(ctx), {
-          version: this.meta.rolldownVersion,
-          update: "`vite@8.4.4`",
-        });
       }
       // Vite resolves its plugin list *before* running config hooks, so a plugin added by
       // another plugin's `config` hook is discovered by Nitro but silently ignored by Vite.

@@ -216,7 +216,7 @@ const _pendingDeps = new Map<string, Promise<string | undefined>>();
 async function _ensureDep(opts: ResolvedDepOptions): Promise<string | undefined> {
   const resolved = resolveDep(opts.id, opts);
   if (resolved) {
-    _checkVersion(opts, resolved);
+    await _checkVersion(opts, resolved);
     return resolved;
   }
 
@@ -289,20 +289,25 @@ function _depSpec(opts: ResolvedDepOptions): string {
 
 const _checkedVersions = new Set<string>();
 
-/** Warn if the installed version of a dependency is outside of its supported range (checked once per entry). */
-function _checkVersion(opts: ResolvedDepOptions, entry: string): void {
+/** Warn if the resolved version of a dependency of the manifest is outside of its recommended range. */
+export async function checkDepVersion(id: DepId, entry: string, dir: string): Promise<void> {
+  await _checkVersion(_resolveDepOptions({ id, dir }), entry);
+}
+
+/** Warn if the installed version of a dependency is outside of its range (checked once per entry). */
+async function _checkVersion(opts: ResolvedDepOptions, entry: string): Promise<void> {
   const key = `${entry}@${opts.version}`;
   if (!opts.version || _checkedVersions.has(key)) {
     return;
   }
   _checkedVersions.add(key);
   const pkg = _installedPackage(opts.id, entry);
-  if (!pkg?.version || _isSupportedVersion(pkg.version, opts.version)) {
+  if (!pkg?.version || (await _isSupportedVersion(pkg.version, opts.version))) {
     return;
   }
   // Not `opts.dir`: an explicit path (or the `vite` running `nitro/vite`) can be outside of it
   consola.warn(
-    `\`${opts.id}@${pkg.version}\` is used from \`${pkg.dir}\` but ${opts.reason} requires \`${opts.version}\`. Please update it if you run into issues.`
+    `\`${opts.id}@${pkg.version}\` is used from \`${pkg.dir}\` but \`${opts.version}\` is recommended for ${opts.reason}. Please update it if you run into issues.`
   );
 }
 
@@ -332,31 +337,15 @@ function _installedPackage(
   }
 }
 
-/**
- * Check a version against caret ranges (`^8`, `^7 || ^8`, `^2.0.0-rc.1`, `^0.4.1`).
- *
- * Only the compatibility scope of the caret is checked: the major, or the minor for `0.x`
- * ranges. Prerelease versions and ranges match their own scope (`2.0.0-alpha.1` satisfies
- * `^2.0.0-rc.1`). Ranges in any other format are not checked.
- */
-function _isSupportedVersion(version: string, range: string): boolean {
-  const installed = _parseVersion(version);
-  const ranges = range.split("||").map((r) => r.trim());
-  if (!installed || !ranges.every((r) => r.startsWith("^") && _parseVersion(r.slice(1)))) {
+/** Check a version against caret ranges (`^8`, `^7 || ^8`, `^2.0.0-rc.1`). Other formats are not checked. */
+async function _isSupportedVersion(version: string, range: string): Promise<boolean> {
+  if (!range.split("||").every((r) => r.trim().startsWith("^"))) {
     return true;
   }
-  return ranges.some((r) => {
-    const { major, minor } = _parseVersion(r.slice(1))!;
-    return (
-      major === installed.major && (major > 0 || minor === undefined || minor === installed.minor)
-    );
-  });
-}
-
-function _parseVersion(version: string): { major: number; minor?: number } | undefined {
-  const match = /^(\d+)(?:\.(\d+))?(?:\.\d+)?(?:-[\w.]+)?$/.exec(version);
-  if (!match) {
-    return;
-  }
-  return { major: Number(match[1]), minor: match[2] === undefined ? undefined : Number(match[2]) };
+  const { default: valid } = await import("semver/functions/valid.js");
+  const { default: validRange } = await import("semver/ranges/valid.js");
+  const { default: satisfies } = await import("semver/functions/satisfies.js");
+  return (
+    !valid(version) || !validRange(range) || satisfies(version, range, { includePrerelease: true })
+  );
 }
