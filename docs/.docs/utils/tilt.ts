@@ -1,7 +1,7 @@
 const MAX_ANGLE = (26 * Math.PI) / 180
 
 /** Distance of the camera, in logo widths. Smaller means stronger perspective. */
-const CAMERA = 2.4
+export const CAMERA = 2.4
 
 const STEP = 1 / 120
 const SPRING = 60
@@ -10,12 +10,12 @@ const DAMPING = 13
 
 /** Leans the plane of the logo towards the pointer and projects it to the screen. */
 export class Tilt {
-  private yaw = 0
-  private pitch = 0
+  private yaw: number
+  private pitch: number
   private yawSpeed = 0
   private pitchSpeed = 0
-  private targetYaw = 0
-  private targetPitch = 0
+  private targetYaw: number
+  private targetPitch: number
   private pending = 0
 
   private sinYaw = 0
@@ -23,14 +23,24 @@ export class Tilt {
   private sinPitch = 0
   private cosPitch = 1
 
+  /** `restYaw` and `restPitch`, in radians, are how it leans without a pointer. */
+  constructor(
+    private readonly restYaw = 0,
+    private readonly restPitch = 0
+  ) {
+    this.yaw = this.targetYaw = restYaw
+    this.pitch = this.targetPitch = restPitch
+    this.turnTo()
+  }
+
   get resting(): boolean {
     return this.yaw === this.targetYaw && this.pitch === this.targetPitch
   }
 
   /** Both from `-1` to `1`: how far right and down the pointer is. */
   aim(x: number, y: number) {
-    this.targetYaw = Math.max(-1, Math.min(1, x)) * MAX_ANGLE
-    this.targetPitch = Math.max(-1, Math.min(1, y)) * MAX_ANGLE
+    this.targetYaw = lean(this.restYaw, x)
+    this.targetPitch = lean(this.restPitch, y)
   }
 
   advance(seconds: number) {
@@ -53,6 +63,15 @@ export class Tilt {
       this.yawSpeed = 0
       this.pitchSpeed = 0
     }
+    this.turnTo()
+  }
+
+  /** Sine and cosine of the yaw, then of the pitch. */
+  get turn(): [number, number, number, number] {
+    return [this.sinYaw, this.cosYaw, this.sinPitch, this.cosPitch]
+  }
+
+  private turnTo() {
     this.sinYaw = Math.sin(this.yaw)
     this.cosYaw = Math.cos(this.yaw)
     this.sinPitch = Math.sin(this.pitch)
@@ -85,4 +104,10 @@ export class Tilt {
   get back(): [x: number, y: number] {
     return [-this.sinYaw, -this.cosYaw * this.sinPitch]
   }
+}
+
+/** From `rest` towards `MAX_ANGLE` on either side, so a tilted rest never adds to it. */
+function lean(rest: number, towards: number): number {
+  const share = Math.max(-1, Math.min(1, towards))
+  return rest + share * (MAX_ANGLE - Math.sign(share) * rest)
 }

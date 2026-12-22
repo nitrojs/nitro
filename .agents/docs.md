@@ -101,8 +101,12 @@ Nitro's own landing blocks live in `docs/.docs/components/` (`:app-hero-links{ce
 
 - `.docs/assets/cubes.css` is the global stylesheet (pixel headings, square corners, cube rule under page
   headers). It is imported from `layouts/examples.vue`, since undocs bundles layouts on every page.
-- `CubeField.vue` draws the logo as interactive cubes on a canvas; the physics (hover, explosion) are in `utils/cubes.ts`, the 3D tilt in `utils/tilt.ts`
-  (cubes near the bolt are held firm so the mark stays readable).
+- `CubeField.vue` draws the logo as interactive cubes on a canvas; the physics (hover, explosion) are in `utils/cubes.ts`
+  (cubes near the bolt are held firm so the mark stays readable), the 3D tilt in `utils/tilt.ts`.
+- The landing hero passes `gpu`: `utils/renderCubesGpu.ts` draws lit 3D cubes with [vgpu](https://vgpu.sh), loaded on demand.
+  Without WebGPU, or when the device is lost, `utils/renderCubes2d.ts` takes over; it also draws the header and footer-CTA cubes.
+- After editing `.docs/shaders/cubes.wgsl` run `pnpm build:shaders` in `docs/` and commit `cubes.gen.ts`.
+  Headless Chromium needs `--enable-unsafe-webgpu --use-webgpu-adapter=swiftshader --enable-features=Vulkan --use-vulkan=swiftshader --use-angle=swiftshader --ignore-gpu-blocklist`, or it silently shows the fallback.
 - The header and footer logo is `assets/logo-mini.svg`, swapped in for the inlined `icon.svg` by `cubes.css`.
   `utils/headerLogo.ts` assembles it from cubes on the first non-landing page; every layout has to call
   `useAssemblingLogo()` and set `data-assembles-logo`, hence the thin `layouts/{docs,blog}.vue` and `pages/blog/index.vue`.

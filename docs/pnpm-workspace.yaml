@@ -1,9 +1,11 @@
 packages: []
 allowBuilds:
   '@parcel/watcher': false
+  '@vgpu/adapter-node': false
   esbuild: false
   sharp: false
   vue-demi: false
+  webgpu: false
 minimumReleaseAgeExclude:
   - undocs-nightly*
   - crossws@0.4.12
