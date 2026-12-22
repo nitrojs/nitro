@@ -93,8 +93,12 @@ items:
 | `:pm-install` `:pm-run` `:pm-x` | package-manager command blocks |
 | `::mermaid` | diagram |
 
-Nitro's own landing blocks live in `docs/.docs/components/` (`::app-hero-links`, `::hero-features`,
-`::performance-showcase`, `::landing-features`, `::feature-card`, `::sponsors`, `:hero-background`).
+Nitro's own landing blocks live in `docs/.docs/components/` (`:app-hero-links`, `:hero-bolt`,
+`::stat-strip`, `::feature-section`, `::feature-grid`, `::call-to-action`, `::sponsors`).
+
+`:hero-bolt` is a [vgpu](https://vgpu.sh) (WebGPU) scene. Its shaders are the `.wgsl` files in
+`docs/.docs/shaders/`; UnDocs cannot load those directly, so run `pnpm build:shaders` in `docs/` after
+editing one and commit the regenerated `bolt.gen.ts` and `assets/bolt*.png` (the still image and the sprite used without WebGPU).
 
 ## Content conventions
 

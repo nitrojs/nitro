@@ -4,12 +4,11 @@ seo:
   description: Nitro builds production-ready servers that run anywhere. Write API routes, then deploy the same codebase to Node.js, Bun, Deno, or serverless, with zero configuration.
 ---
 
-::page-hero
-
-<!-- :hero-command{command="create-nitro-app"} -->
+::page-hero{orientation="horizontal"}
+:hero-bolt
 
 #title
-Build [Servers]{.text-brand}
+Build Servers
 
 #description
 Nitro builds production-ready servers that run anywhere.

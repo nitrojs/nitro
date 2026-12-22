@@ -20,18 +20,17 @@ defineProps<{
 </script>
 
 <template>
-  <section class="border-t border-border">
+  <section class="border-t border-(--grid-guide)">
     <Container>
-      <div class="py-16 lg:py-24">
+      <div class="pt-16 lg:pt-28">
         <Reveal class="max-w-2xl">
           <p
             v-if="eyebrow"
-            class="flex items-center gap-2 font-mono text-label-12 uppercase tracking-[0.2em] text-muted-foreground"
+            class="font-mono text-label-12 uppercase tracking-[0.12em] text-muted-foreground"
           >
-            <span class="size-1.5 rounded-full bg-brand" />
             {{ eyebrow }}
           </p>
-          <h2 v-if="title" class="mt-5 text-heading-24 sm:text-heading-32 text-foreground text-balance">
+          <h2 v-if="title" class="mt-5 text-heading-32 sm:text-[2.5rem] sm:leading-[1.1] sm:tracking-[-0.05em] text-foreground text-balance">
             {{ title }}
           </h2>
           <p v-if="description" class="mt-4 text-copy-16 text-muted-foreground text-pretty">
@@ -39,18 +38,19 @@ defineProps<{
           </p>
         </Reveal>
 
-        <Reveal :delay="0.08" class="mt-10">
-          <div class="overflow-hidden rounded-xl border border-border bg-card">
+        <Reveal :delay="0.08" class="mt-12">
+          <!-- Bleeds through the container padding so the cells sit on the page rails. -->
+          <div class="-mx-4 overflow-hidden border-t border-(--grid-guide) sm:-mx-6 lg:-mx-8">
             <div class="-mr-px -mb-px grid sm:grid-cols-2 lg:grid-cols-3">
               <component
                 :is="feature.to ? AppLink : 'div'"
                 v-for="feature in features"
                 :key="feature.title"
                 :to="feature.to || undefined"
-                class="group flex flex-col gap-2 border-r border-b border-border p-6 no-underline transition-colors hover:bg-muted"
+                class="group flex flex-col gap-2 border-r border-b border-(--grid-guide) p-6 no-underline transition-colors hover:bg-card lg:p-8"
               >
                 <div class="flex items-center gap-2.5">
-                  <Icon :name="feature.icon" class="size-4 shrink-0 text-brand" />
+                  <Icon :name="feature.icon" class="size-4 shrink-0 text-muted-foreground transition-colors group-hover:text-foreground" />
                   <h3 class="text-heading-14 text-foreground">{{ feature.title }}</h3>
                   <span
                     v-if="feature.badge"
