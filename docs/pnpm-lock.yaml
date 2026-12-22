@@ -4,9 +4,6 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
-overrides:
-  env-runner: 0.3.11
-
 importers:
 
   .:
@@ -21,8 +18,8 @@ importers:
         specifier: ^2.13.0
         version: 2.15.0(@vueuse/core@15.1.0(vue@3.5.48))(vue@3.5.48)
       undocs:
-        specifier: npm:undocs-nightly@0.10.1-20261207-205017-a6c9406
-        version: undocs-nightly@0.10.1-20261207-205017-a6c9406(@oxc-project/types@0.163.0)(csstype@3.2.4)(dotenv@17.4.2)(giget@3.3.2)(jiti@2.7.0)(lightningcss@1.33.0)(rolldown@1.5.1)
+        specifier: npm:undocs-nightly@0.10.1-20261222-180432-a584e2f
+        version: undocs-nightly@0.10.1-20261222-180432-a584e2f(@oxc-project/types@0.163.0)(csstype@3.2.4)(dotenv@17.4.2)(giget@3.3.2)(jiti@2.7.0)(lightningcss@1.33.0)(rolldown@1.5.1)
       vgpu:
         specifier: 0.7.0
         version: 0.7.0
@@ -701,8 +698,8 @@ packages:
     resolution: {integrity: sha512-TWrgLOFUQTH994YUyl1yT4uyavY5nNB5muff+RtWaqNVCAK408b5ZnnbNAUEWLTCpum9w6arT70i1XdQ4UeOPA==}
     engines: {node: '>=0.12'}
 
-  env-runner@0.3.11:
-    resolution: {integrity: sha512-jKG29hxqGrL9ktunIwmt9aHbP3n995DGUY1KyXS7iGYFoD/yDdpc2CjJt6remFI3x2H1JOmBBMo0KXxjEQ2G6g==}
+  env-runner@0.3.13:
+    resolution: {integrity: sha512-DtSsA2+WOs7RC7eVzZgoEW7bk9DF2QqaA751Cn65uI/TEava2pgZcHp/VcSVrEgl4uXPUTVdiKgNBkwkeLy9Eg==}
     hasBin: true
 
   estree-walker@2.0.2:
@@ -915,8 +912,8 @@ packages:
     cpu: [x64, arm64]
     os: [win32]
 
-  nitro@3.0.261029-rc:
-    resolution: {integrity: sha512-BQvzAV0HgcsJCkDqZAbGYlGNi9ALJznhsihugYAIi+8IcItz320FNaxbAJvn/pMNxGOYo2MGs10mTU9tcnB9jQ==}
+  nitro@3.0.261221-rc:
+    resolution: {integrity: sha512-iiZXZBLUR1uRmwlW4njWnqdif7bDIskybuVitfxfZMnS4Q0R6BFPOpxXysri9ot9MhLeu75vkrRO38T1GgO7RA==}
     engines: {node: '>=22.22.0'}
     hasBin: true
 
@@ -1048,8 +1045,8 @@ packages:
   ufo@1.6.4:
     resolution: {integrity: sha512-JFNbkD1Svwe0KvGi8GOeLcP4kAWQ609twvCdcHxq1oSL8svv39ZuSvajcD8B+5D0eL4+s1Is2D/O6KN3qcTeRA==}
 
-  undocs-nightly@0.10.1-20261207-205017-a6c9406:
-    resolution: {integrity: sha512-zJq4Rk9a5H2J/XddmAFlZYkmVLaTUwOb3PrVcNt8MjkswWKoSdQIo0EE4o5vdxGu5gU5eA3Cj2xOMxNZs2kPpw==}
+  undocs-nightly@0.10.1-20261222-180432-a584e2f:
+    resolution: {integrity: sha512-8XRz82s7WQwHjpcZit1OLyPz9VfiM7tUoPKiOLkSpvKiiubbYb358QIdshnEz2xJ8QVNZIUQPcATwMcR7cPelA==}
     hasBin: true
 
   unhead@3.5.5:
@@ -1744,7 +1741,7 @@ snapshots:
 
   entities@7.0.1: {}
 
-  env-runner@0.3.11:
+  env-runner@0.3.13:
     dependencies:
       crossws: 0.4.17(srvx@1.0.11)
       srvx: 1.0.11
@@ -1899,10 +1896,10 @@ snapshots:
   napi-windows-process-start-time@0.1.0:
     optional: true
 
-  nitro@3.0.261029-rc:
+  nitro@3.0.261221-rc:
     dependencies:
       crossws: 0.4.17(srvx@1.0.11)
-      env-runner: 0.3.11
+      env-runner: 0.3.13
       h3: 2.1.2(crossws@0.4.17(srvx@1.0.11))(ocache@0.3.3)
       ocache: 0.3.3
       rou3: 1.0.0
@@ -2033,7 +2030,7 @@ snapshots:
 
   ufo@1.6.4: {}
 
-  undocs-nightly@0.10.1-20261207-205017-a6c9406(@oxc-project/types@0.163.0)(csstype@3.2.4)(dotenv@17.4.2)(giget@3.3.2)(jiti@2.7.0)(lightningcss@1.33.0)(rolldown@1.5.1):
+  undocs-nightly@0.10.1-20261222-180432-a584e2f(@oxc-project/types@0.163.0)(csstype@3.2.4)(dotenv@17.4.2)(giget@3.3.2)(jiti@2.7.0)(lightningcss@1.33.0)(rolldown@1.5.1):
     dependencies:
       '@floating-ui/dom': 1.8.1
       '@fontsource-variable/geist': 5.3.1
@@ -2057,7 +2054,7 @@ snapshots:
       mermaid-compact: 0.0.1
       minisearch: 7.2.0
       motion-v: 2.15.0(@vueuse/core@15.1.0(vue@3.5.48))(vue@3.5.48)
-      nitro: 3.0.261029-rc
+      nitro: 3.0.261221-rc
       nypm: 0.6.12
       ofetch: 1.5.1
       rangi: 2.2.0

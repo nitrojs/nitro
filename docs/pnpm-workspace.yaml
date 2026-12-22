@@ -16,8 +16,3 @@ minimumReleaseAgeExclude:
   - nitro-nightly@3.0.1-20260820-224726-7536de7e
   - srvx@0.12.7
   - unstorage@2.0.0-alpha.9
-overrides:
-  # 0.3.12+ workers reject requests without the runner token, which the nitro
-  # version undocs resolves does not send: prerendering fails with a 403.
-  # Drop once undocs resolves a nitro release that supports it (see #5324).
-  env-runner: 0.3.11
