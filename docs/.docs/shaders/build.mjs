@@ -9,10 +9,10 @@ import { prepareShader } from "@vgpu/wgsl/prepare";
 import { effect, init, target } from "vgpu/node";
 
 const CELLS = 72;
-// Where the animation starts: mid-strike.
-const START = 0.4;
-// One turn (`LOOP` in the shader), one pixel per grid cell.
-const SPRITE = { loop: 8, frames: 120, columns: 12 };
+// Yaw and pitch at rest, in radians.
+const REST = [0.5, 0];
+// One full turn from yaw 0, one pixel per grid cell.
+const SPRITE = { frames: 120, columns: 12 };
 const POSTER_SIZE = CELLS * 10;
 
 const prepare = async (name) =>
@@ -27,7 +27,7 @@ await writeFile(
 import type { ShaderSource } from "@vgpu/wgsl";
 
 export const CELLS = ${CELLS};
-export const START = ${START};
+export const REST: readonly [number, number] = ${JSON.stringify(REST)};
 export const SPRITE = ${JSON.stringify(SPRITE)};
 export const sceneShader = ${JSON.stringify(sceneShader)} as unknown as ShaderSource;
 export const gridShader = ${JSON.stringify(gridShader)} as unknown as ShaderSource;
@@ -38,13 +38,13 @@ const gpu = await init();
 const scene = target(gpu, { size: [CELLS, CELLS] });
 const poster = target(gpu, { size: [POSTER_SIZE, POSTER_SIZE] });
 const sceneEffect = effect(gpu, sceneShader, {
-  set: { params: { time: START, cells: CELLS, pointer: [0, 0], hover: 0 } },
+  set: { params: { angle: REST, pointer: [0, 0], cells: CELLS, hover: 0 } },
 });
 sceneEffect.draw(scene);
 effect(gpu, gridShader, {
   set: {
     scene,
-    params: { ink: [1, 1, 1, 1], accent: [1, 1, 1, 1], cells: CELLS, edge: CELLS / POSTER_SIZE / 2 },
+    params: { ink: [1, 1, 1, 1], cells: CELLS, edge: CELLS / POSTER_SIZE / 2 },
   },
 }).draw(poster);
 const pixels = await poster.color.read({ mipLevel: 0, region: "all" });
@@ -53,7 +53,7 @@ const spriteWidth = SPRITE.columns * CELLS;
 const spriteHeight = (SPRITE.frames / SPRITE.columns) * CELLS;
 const sprite = new Uint8Array(spriteWidth * spriteHeight * 3);
 for (let i = 0; i < SPRITE.frames; i++) {
-  sceneEffect.set({ params: { time: (i / SPRITE.frames) * SPRITE.loop } });
+  sceneEffect.set({ params: { angle: [(i / SPRITE.frames) * Math.PI * 2, REST[1]] } });
   sceneEffect.draw(scene);
   const cells = await scene.color.read({ mipLevel: 0, region: "all" });
   const left = (i % SPRITE.columns) * CELLS;

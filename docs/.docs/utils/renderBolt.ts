@@ -1,13 +1,9 @@
-import { clock, effect, frame, frameLoop, init, surface, target } from 'vgpu'
-import type { BoltColors, BoltHandle } from './boltHandle'
-import { CELLS, START, gridShader, sceneShader } from '../shaders/bolt.gen'
-
-const FPS = 30
-/** Half the width of the scene, as in `bolt-scene.wgsl`. */
-const SCENE_EXTENT = 1.55
+import { effect, frame, init, surface, target } from 'vgpu'
+import { restPose, type BoltPose, type BoltRenderer } from './boltMotion'
+import { CELLS, gridShader, sceneShader } from '../shaders/bolt.gen'
 
 /** Resolves once the first frame is on the canvas. Rejects without WebGPU. */
-export async function renderBolt(canvas: HTMLCanvasElement, colors: BoltColors): Promise<BoltHandle> {
+export async function renderBolt(canvas: HTMLCanvasElement, ink: string): Promise<BoltRenderer> {
   const gpu = await init()
   try {
     const screen = surface(gpu, canvas, {
@@ -16,9 +12,9 @@ export async function renderBolt(canvas: HTMLCanvasElement, colors: BoltColors):
       clearColor: [0, 0, 0, 0],
     })
     const cells = target(gpu, { size: [CELLS, CELLS] })
-    const scene = effect(gpu, sceneShader, { set: { params: { time: START, cells: CELLS, pointer: [0, 0], hover: 0 } } })
+    const scene = effect(gpu, sceneShader, { set: { params: { ...restPose(), cells: CELLS } } })
     const grid = effect(gpu, gridShader, {
-      set: { scene: cells, params: { ...toParams(colors), cells: CELLS, edge: edge() } },
+      set: { scene: cells, params: { ink: toRgba(ink), cells: CELLS, edge: edge() } },
     })
     await Promise.all([scene.compile(cells), grid.compile(screen)])
 
@@ -28,59 +24,30 @@ export async function renderBolt(canvas: HTMLCanvasElement, colors: BoltColors):
     }
     screen.onResize(() => grid.set({ params: { edge: edge() } }))
 
-    const time = clock(gpu)
-    let elapsed = START
-    const pointer: [number, number] = [0, 0]
-    let aim = pointer
-    let hover = 0
-    let hovering = false
-    let loop: ReturnType<typeof frameLoop> | undefined
-
-    frame(gpu, (f) => {
-      f.pass(cells, scene)
-      f.pass(screen, grid)
-    })
+    let pose = restPose()
+    function render(next: BoltPose) {
+      pose = next
+      scene.set({ params: { angle: pose.angle, pointer: pose.pointer, hover: pose.hover } })
+      frame(gpu, (f) => {
+        f.pass(cells, scene)
+        f.pass(screen, grid)
+      })
+    }
+    render(pose)
 
     return {
       lost: gpu.lost,
-      setColors: (next) => grid.set({ params: toParams(next) }),
-      setPointer(position) {
-        hovering = !!position
-        if (position) {
-          aim = [position[0] * SCENE_EXTENT, position[1] * SCENE_EXTENT]
-        }
+      render,
+      setInk(next) {
+        grid.set({ params: { ink: toRgba(next) } })
+        render(pose)
       },
-      play() {
-        loop ??= frameLoop(gpu, (f) => {
-          // The clock keeps counting while paused; cap the step so it never jumps.
-          const step = Math.min(time.deltaTime, 0.1)
-          const ease = 1 - Math.exp(-step * 6)
-          elapsed += step
-          pointer[0] += (aim[0] - pointer[0]) * ease
-          pointer[1] += (aim[1] - pointer[1]) * ease
-          hover += ((hovering ? 1 : 0) - hover) * ease
-          scene.set({ params: { time: elapsed, pointer, hover } })
-          f.pass(cells, scene)
-          f.pass(screen, grid)
-        }, { fps: FPS })
-      },
-      pause() {
-        loop?.stop()
-        loop = undefined
-      },
-      dispose() {
-        loop?.stop()
-        gpu.dispose()
-      },
+      dispose: () => gpu.dispose(),
     }
   } catch (error) {
     gpu.dispose()
     throw error
   }
-}
-
-function toParams({ ink, accent }: BoltColors) {
-  return { ink: toRgba(ink), accent: toRgba(accent) }
 }
 
 /** Any CSS colour (the tokens are `hsl()` and `oklch()`) to sRGB floats. */

@@ -1,16 +1,14 @@
 // Pass 1: raymarches the extruded Nitro bolt into a tiny target, one texel per
-// grid cell. Output: r = brightness, g = share of the accent colour.
+// grid cell. Output: r = brightness, g = 1 on the bolt and 0 around it.
 
-// `pointer` is in scene units (y up); `hover` fades its effect in and out.
-struct Params { time: f32, cells: f32, pointer: vec2f, hover: f32 }
+// `angle` is yaw and pitch. `pointer` is in scene units (y up), and `hover`
+// fades the light around it in and out.
+struct Params { angle: vec2f, pointer: vec2f, cells: f32, hover: f32 }
 @group(0) @binding(0) var<uniform> params: Params;
 
 const STEPS = 48;
 const DEPTH = 0.2;
 const ROUND = 0.035;
-const TAU = 6.2831853;
-const LOOP = 8.0; // seconds per turn; everything repeats with it
-const PERIOD = 4.0; // seconds between strikes
 
 fn bolt2d(p: vec2f) -> f32 {
   var v = array<vec2f, 8>(
@@ -59,26 +57,12 @@ fn bell(x: f32) -> f32 {
   return exp(-x * x);
 }
 
-fn hash(p: vec2f) -> f32 {
-  return fract(sin(dot(p, vec2f(127.1, 311.7))) * 43758.5453);
-}
-
 @fragment fn fs_main(@location(0) uv: vec2f) -> @location(0) vec4f {
-  let cell = floor(uv * params.cells);
   let p = vec2f(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0) * 1.55;
-  let look = clamp(params.pointer, vec2f(-2.0), vec2f(2.0)) * params.hover;
-  // One full turn per loop, slower while a face is in view than edge-on.
-  let turn = TAU * params.time / LOOP + 0.35;
-  let angle = vec2f(
-    turn - 0.3 * sin(2.0 * turn) - 0.16 * look.x,
-    0.08 * sin(turn) + 0.12 * look.y,
-  );
-
-  // Every period a strike of light runs down the bolt.
-  let since = fract(params.time / PERIOD) * PERIOD;
+  let angle = params.angle;
   let glow = params.hover * bell(length(p - params.pointer) * 3.0);
 
-  let ro = vec3f(p * 0.86 - vec2f(0.0, 0.04 * sin(turn)), 4.0);
+  let ro = vec3f(p * 0.86, 4.0);
   let rd = normalize(vec3f(p * 0.14, -4.0));
   var t = 3.0;
   var hit = false;
@@ -94,17 +78,11 @@ fn hash(p: vec2f) -> f32 {
     let n = normal(pos, angle);
     let key = max(dot(n, normalize(vec3f(-0.5, 0.6, 0.75))), 0.0);
     let side = 1.0 - abs(n.z);
-    let front = pos.y - (1.4 - since * 4.0);
-    // Sharp leading edge, long tail.
-    let strike = select(exp(-front * 1.6), bell(front * 5.0), front < 0.0) * smoothstep(1.6, 0.6, since);
-    let shade = 0.2 + 0.36 * key + 0.08 * pos.y + 0.12 * side + 0.6 * strike * (0.35 + key) + 0.3 * glow;
-    return vec4f(clamp(shade, 0.12, 1.0), 0.0, 0.0, 1.0);
+    let shade = 0.16 + 0.62 * key + 0.16 * pos.y + 0.12 * side + 0.35 * glow;
+    return vec4f(clamp(shade, 0.12, 1.0), 1.0, 0.0, 1.0);
   }
 
-  // The surrounding grid: still, except for a few cells that twinkle.
+  // Around the bolt the grid is dark until the pointer lights it up.
   let fade = smoothstep(1.55, 0.9, length(p));
-  let grain = hash(cell);
-  let sparks = step(0.95, grain);
-  let twinkle = pow(0.5 + 0.5 * sin(TAU * (2.0 * params.time / LOOP + grain * 97.0)), 4.0);
-  return vec4f(fade * (0.09 + 0.45 * sparks * twinkle + 0.4 * glow), sparks, 0.0, 1.0);
+  return vec4f(fade * 0.45 * glow, 0.0, 0.0, 1.0);
 }

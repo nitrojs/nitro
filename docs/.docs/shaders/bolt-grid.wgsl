@@ -1,7 +1,7 @@
 // Pass 2: draws every texel of the scene as a square whose size and opacity
 // follow its brightness. Premultiplied output, so the page shows through.
 
-struct Params { ink: vec4f, accent: vec4f, cells: f32, edge: f32 }
+struct Params { ink: vec4f, cells: f32, edge: f32 }
 @group(0) @binding(0) var<uniform> params: Params;
 @group(0) @binding(1) var scene: texture_2d<f32>;
 
@@ -12,5 +12,5 @@ struct Params { ink: vec4f, accent: vec4f, cells: f32, edge: f32 }
   let d = abs(fract(grid) - 0.5);
   let mask = 1.0 - smoothstep(half_size - params.edge, half_size + params.edge, max(d.x, d.y));
   let alpha = mask * texel.r;
-  return vec4f(mix(params.ink.rgb, params.accent.rgb, texel.g) * alpha, alpha);
+  return vec4f(params.ink.rgb * alpha, alpha);
 }

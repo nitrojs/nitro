@@ -1,18 +1,17 @@
 <script setup lang="ts">
 import { nextTick, onMounted, onUnmounted, ref } from 'vue'
 import poster from '../assets/bolt.png'
-import type { BoltHandle } from '../utils/boltHandle'
+import { trackMotion, type BoltRenderer } from '../utils/boltMotion'
 
-// The poster is the shader's first frame, used as a mask so it follows the text
-// colour. It renders on the server and is all there is with reduced motion.
-// Otherwise a canvas takes over: the vgpu scene, or a pre-rendered sprite of it
-// where WebGPU is missing (it also needs HTTPS or localhost).
+// The poster is the bolt at rest, used as a mask so it follows the text colour.
+// It renders on the server and is all there is with reduced motion. Otherwise a
+// canvas that reacts to mouse and touch takes over: the vgpu scene, or a
+// pre-rendered sprite of it where WebGPU is missing (it needs HTTPS or localhost).
 const mask = `url("${poster}")`
 
 type Renderer = 'gpu' | 'sprite'
 
 const root = ref<HTMLElement>()
-const inkProbe = ref<HTMLElement>()
 const canvas = ref<HTMLCanvasElement>()
 const renderer = ref<Renderer>('gpu')
 const live = ref(false)
@@ -36,13 +35,13 @@ async function start(next: Renderer) {
   renderer.value = next
   await nextTick()
 
-  let bolt: BoltHandle
+  let bolt: BoltRenderer
   try {
     const render = await load(next)
     if (unmounted) {
       return
     }
-    bolt = await render(canvas.value!, readColors())
+    bolt = await render(canvas.value!, readInk())
   } catch {
     if (next === 'gpu' && !unmounted) {
       await start('sprite')
@@ -62,21 +61,12 @@ async function start(next: Renderer) {
     }
   })
 
-  const visibility = new IntersectionObserver(([entry]) => {
-    entry!.isIntersecting ? bolt.play() : bolt.pause()
-  })
-  visibility.observe(root.value!)
-  cleanups.push(() => visibility.disconnect())
+  cleanups.push(trackMotion(root.value!, bolt.render))
 
-  // Colour mode toggles a class on <html>; the accent picker writes to <head>.
-  const theme = new MutationObserver(() => bolt.setColors(readColors()))
+  // Colour mode toggles a class on <html>.
+  const theme = new MutationObserver(() => bolt.setInk(readInk()))
   theme.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'style'] })
-  theme.observe(document.head, { childList: true, subtree: true, characterData: true })
   cleanups.push(() => theme.disconnect())
-
-  if (bolt.setPointer) {
-    trackPointer(bolt.setPointer)
-  }
 }
 
 function stop() {
@@ -93,26 +83,8 @@ async function load(next: Renderer) {
     : (await import('../utils/renderBoltSprite')).renderBoltSprite
 }
 
-function trackPointer(setPointer: NonNullable<BoltHandle['setPointer']>) {
-  const onMove = (event: PointerEvent) => {
-    const { left, top, width, height } = root.value!.getBoundingClientRect()
-    setPointer([
-      ((event.clientX - left) / width) * 2 - 1,
-      1 - ((event.clientY - top) / height) * 2,
-    ])
-  }
-  const onLeave = () => setPointer()
-  window.addEventListener('pointermove', onMove, { passive: true })
-  document.documentElement.addEventListener('pointerleave', onLeave)
-  cleanups.push(() => {
-    window.removeEventListener('pointermove', onMove)
-    document.documentElement.removeEventListener('pointerleave', onLeave)
-  })
-}
-
-function readColors() {
-  const style = getComputedStyle(inkProbe.value!)
-  return { ink: style.color, accent: style.borderTopColor }
+function readInk() {
+  return getComputedStyle(root.value!).color
 }
 </script>
 
@@ -120,7 +92,8 @@ function readColors() {
   <div
     ref="root"
     aria-hidden="true"
-    class="pointer-events-none relative mx-auto aspect-square w-full max-w-[36rem] max-lg:-my-8 max-lg:max-w-sm lg:-my-20"
+    :class="live && 'cursor-grab active:cursor-grabbing'"
+    class="relative mx-auto touch-pan-y select-none text-foreground aspect-square w-full max-w-[36rem] max-lg:-my-8 max-lg:max-w-sm lg:-my-20"
   >
     <div
       class="poster absolute inset-0 bg-foreground transition-opacity duration-500"
@@ -132,7 +105,6 @@ function readColors() {
       class="absolute inset-0 size-full transition-opacity duration-500"
       :class="!live && 'opacity-0'"
     />
-    <span ref="inkProbe" class="hidden border-(--landing-accent) text-foreground" />
   </div>
 </template>
 
