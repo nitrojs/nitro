@@ -2,14 +2,10 @@
   "private": true,
   "scripts": {
     "dev": "undocs dev",
-    "build": "undocs build",
-    "build:shaders": "node .docs/shaders/build.mjs"
+    "build": "undocs build"
   },
   "devDependencies": {
-    "@vgpu/wgsl": "0.7.0",
     "automd": "^0.4.3",
-    "motion-v": "^2.13.0",
-    "undocs": "npm:undocs-nightly@0.10.1-20261222-180432-a584e2f",
-    "vgpu": "0.7.0"
+    "undocs": "npm:undocs-nightly@0.10.1-20261222-180432-a584e2f"
   }
 }

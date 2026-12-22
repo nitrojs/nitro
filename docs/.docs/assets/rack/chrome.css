@@ -1,0 +1,67 @@
+.ug-page > header {
+  --background: var(--rk-night);
+  --foreground: #fff;
+  --muted: #ffffff1a;
+  --muted-foreground: #d5dae4;
+  --accent: #ffffff26;
+  --border: #ffffff3d;
+  --input: #ffffff66;
+  --brand: #fff;
+  background: var(--rk-night);
+  color: #fff;
+}
+
+.ug-page:has(.rk-first) > header {
+  --rk-head: var(--rk-wall);
+  background: var(--rk-head);
+}
+
+.ug-page:has(.rk-first[data-tone="blue"]) > header {
+  --rk-head: var(--rk-blue);
+}
+
+.ug-page > header .rounded-full:has(> span) {
+  background: #ffffff24;
+}
+
+.ug-page > .ashes:has(~ main .rk-first) {
+  display: none;
+}
+
+.ug-page > div:has(> div > nav a.border-b-2) {
+  --muted-foreground: #d5dae4;
+  --foreground: #fff;
+  --border: transparent;
+  border-top: 2px solid var(--rk-edge);
+  border-bottom: 3px solid var(--rk-hole);
+  background: var(--rk-rack);
+}
+
+.ug-page > div > div > nav a.border-b-2 {
+  height: 32px;
+  border: 0;
+  border-radius: 2px;
+}
+
+.ug-page > div > div > nav a.border-b-2:not(.border-brand):hover {
+  background: var(--rk-unit);
+}
+
+.ug-page > div > div > nav a.border-brand {
+  background: var(--rk-tape);
+  color: var(--rk-tape-ink);
+  font-weight: 600;
+}
+
+.ug-page > footer {
+  --foreground: #fff;
+  --muted-foreground: #c6ccd8;
+  --background: var(--rk-night);
+  --border: #353d4d;
+  background: var(--rk-night);
+  color: #fff;
+}
+
+.ug-page:has(main .rk-end) > footer {
+  margin-top: 0;
+}

@@ -12,11 +12,6 @@ import PageAside from 'undocs/src/app/components/layout/PageAside.vue'
 import Separator from 'undocs/src/app/components/ui/Separator.vue'
 import type { NavItem } from 'undocs/src/server/content/types'
 import { groupExamples } from '../utils/examples'
-import { useAssemblingLogo } from '../utils/headerLogo'
-// Layouts are bundled eagerly, which makes this the theme's global stylesheet.
-import '../assets/cubes.css'
-
-useAssemblingLogo()
 
 const docsNav = useDocsNav()
 const route = useRoute()
@@ -86,7 +81,7 @@ function scrollport(el: Element): HTMLElement | undefined {
 </script>
 
 <template>
-  <Container data-assembles-logo>
+  <Container>
     <Page :ui="{ left: 'pr-2 border-r border-border' }">
       <template v-if="hasSidebar" #left>
         <PageAside>

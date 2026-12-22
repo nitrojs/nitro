@@ -1,134 +1,192 @@
 ---
 seo:
-  title: Build Full-Stack Servers
-  description: Nitro builds production-ready servers that run anywhere. Write API routes, then deploy the same codebase to Node.js, Bun, Deno, or serverless, with zero configuration.
+  title: One server, any host
+  description: Nitro adds API routes to your Vite app, or runs as a server of its own. One build turns the same code into what Node.js, Bun, Deno, Cloudflare, Vercel and other targets expect.
 ---
 
-::page-hero{orientation="horizontal"}
-
-:hero-cubes
-
+::rack-hero
 #title
-Standard [Server]{.text-brand}
+One server, any host.
 
 #description
-Nitro builds production-ready servers that run anywhere.
+Nitro adds API routes to your Vite app, or runs as a server of its own. One build turns the same code into what Node.js, Bun, Deno, Cloudflare, Vercel and 23 other targets expect.
 
-Write API routes, then deploy the same codebase to Node.js, Bun, Deno, or serverless, with zero configuration.
+#hello
+```ts [server/api/hello.get.ts]
+import { defineHandler } from "nitro";
 
-#links
-:app-hero-links
+export default defineHandler(() => {
+  return { message: "Hello from the API!" };
+});
+```
+
+#name
+```ts [server/api/hello/[name\].get.ts]
+import { defineHandler } from "nitro";
+
+export default defineHandler((event) => {
+  const { name } = event.context.params!;
+  return { message: `Hello ${name}!` };
+});
+```
+
+#order
+```ts [server/api/orders.post.ts]
+import { defineHandler } from "nitro";
+
+export default defineHandler(async (event) => {
+  const order = await event.req.json();
+  return { received: order };
+});
+```
+
+#time
+```ts [server/routes/time.get.ts]
+import { defineCachedHandler } from "nitro/cache";
+
+export default defineCachedHandler(
+  () => ({ time: new Date().toISOString() }),
+  { maxAge: 60 },
+);
+```
 ::
 
-::stat-strip
----
-# `animateFrom` is only where each counter starts spinning. It is a visual
-# effect with no meaning, never a real measurement.
-stats:
-  - value: "4.5 kB"
-    label: Gzipped output
-    animateFrom: 100
-  - value: "0"
-    label: Runtime deps
-    animateFrom: 35
-  - value: "25+"
-    label: Deploy targets
-    animateFrom: 0
-  - value: "< 50 ms"
-    label: Cold start
-    animateFrom: 350
----
-::
-
-::feature-section
----
-eyebrow: Routing
-link: /docs/routing
-link-label: Routing docs
-points:
-  - Routes are compiled no runtime router ships in the bundle
-  - Dynamic params, wildcards and per-method files
-  - Route groups organize files without changing URLs
----
+::rack-section
 #title
-Files in, Routes out
+Name the file, get the route
+
+#default
+  :::rack-routes
+  :::
+
+Routes are compiled at build time and each loads on its first request. [Routing docs](/docs/routing)
+::
+
+::rack-section{tone="night"}
+#title
+Slot in what you need
 
 #description
-Drop a file in `routes/` and it becomes a route. Append the HTTP method to the filename to scope it, nest folders for path params, and wrap a folder in parentheses to group routes without touching the URL.
+What you don’t use stays out of the build. The figures are real Node.js builds of a one-route server, measured for every combination. A minimal web standard build is 4.5 kB once minified and gzipped.
 
-#visual
-  :::route-map
-  ---
-  dir: routes/
-  routes:
-    - file: hello.get.ts
-      method: GET
-      route: /hello
-    - file: hello.post.ts
-      method: POST
-      route: /hello
-    - file: api/test.ts
-      route: /api/test
-    - file: api/[org]/[repo].ts
-      route: /api/:org/:repo
-    - file: (admin)/users.ts
-      route: /users
-  ---
+#default
+  :::rack-bays
+  #cache
+  ```ts [server/routes/stars.get.ts]
+  import { defineCachedHandler } from "nitro/cache";
+
+  export default defineCachedHandler(
+    async () => {
+      const res = await fetch("https://api.github.com/repos/nitrojs/nitro");
+      const { stargazers_count } = await res.json();
+      return { stars: stargazers_count };
+    },
+    { maxAge: 60 * 60 },
+  );
+  ```
+
+  #storage
+  ```ts [server/routes/visits.get.ts]
+  import { defineHandler } from "nitro";
+  import { useKV } from "nitro/kv";
+
+  export default defineHandler(async () => {
+    const kv = useKV();
+    const visits = (await kv.getItem<number>("visits")) ?? 0;
+    await kv.setItem("visits", visits + 1);
+    return { visits: visits + 1 };
+  });
+  ```
+
+  #database
+  ```ts [server/routes/users.get.ts]
+  import { defineHandler } from "nitro";
+  import { useDatabase } from "nitro/database";
+
+  export default defineHandler(async () => {
+    const db = useDatabase();
+    const { rows } = await db.sql`SELECT * FROM users`;
+    return rows;
+  });
+  ```
+
+  #websocket
+  ```ts [server/routes/chat.ws.ts]
+  import { defineWebSocketHandler } from "nitro";
+
+  export default defineWebSocketHandler({
+    message(peer, message) {
+      peer.send(message.text());
+    },
+  });
+  ```
+
+  #tasks
+  ```ts [server/tasks/cleanup.ts]
+  import { defineTask } from "nitro/task";
+
+  export default defineTask({
+    meta: { name: "cleanup" },
+    run() {
+      return { result: "ok" };
+    },
+  });
+  ```
   :::
 ::
 
-::feature-section
----
-eyebrow: Server entry
-reverse: true
-link: /docs/server-entry
-link-label: Server entry docs
----
+::rack-section{tone="grey" layout="side"}
 #title
-Bring your own framework
+Keep your framework
 
 #description
-Any framework that speaks the Web `fetch(request): Response` interface can be your server entry export it from `server.ts` and it runs for every request before routes are matched. Node-style `(req, res)` frameworks work too: name the file `server.node.ts` and Nitro adapts it.
+Export the app you already have from one file. Your routes are matched first and the framework answers the rest.
 
-#visual
+#default
   :::tabs
-    ::::tab{label="H3" icon="i-unjs-h3"}
+    ::::tab{label="H3"}
     ```ts [server.ts]
     import { H3 } from "h3";
 
     const app = new H3();
 
-    app.get("/", () => "⚡️ Hello from H3!");
+    app.get("/", () => "Hello from H3!");
 
     export default app;
     ```
+
+    Nitro’s own HTTP layer is built on H3, so nothing is converted. [All examples](/examples)
     ::::
 
-    ::::tab{label="Hono" icon="i-logos-hono"}
+    ::::tab{label="Hono"}
     ```ts [server.ts]
     import { Hono } from "hono";
 
     const app = new Hono();
 
-    app.get("/", (c) => c.text("🔥 Hello from Hono!"));
+    app.get("/", (c) => c.text("Hello from Hono!"));
 
     export default app;
     ```
+
+    Any framework with a web standard fetch method works as it is. [Hono example](/examples/hono)
     ::::
 
-    ::::tab{label="Elysia" icon="i-skill-icons-elysia-dark"}
+    ::::tab{label="Elysia"}
     ```ts [server.ts]
     import { Elysia } from "elysia";
 
     const app = new Elysia();
 
-    app.get("/", () => "🦊 Hello from Elysia!");
+    app.get("/", () => "Hello from Elysia!");
 
     export default app.compile();
     ```
+
+    Export the compiled app and Nitro calls its fetch method. [Elysia example](/examples/elysia)
     ::::
 
-    ::::tab{label="Express" icon="i-simple-icons-express"}
+    ::::tab{label="Express"}
     ```ts [server.node.ts]
     import Express from "express";
 
@@ -140,191 +198,133 @@ Any framework that speaks the Web `fetch(request): Response` interface can be yo
 
     export default app;
     ```
+
+    Name the file `server.node.ts` and Nitro adapts the req and res style for you. [Express example](/examples/express)
+    ::::
+
+    ::::tab{label="Fastify"}
+    ```ts [server.node.ts]
+    import Fastify from "fastify";
+
+    const app = Fastify();
+
+    app.get("/", () => "Hello, Fastify with Nitro!");
+
+    await app.ready();
+
+    export default app.routing;
+    ```
+
+    Name the file `server.node.ts` and export the routing function. [Fastify example](/examples/fastify)
     ::::
   :::
 ::
 
-::feature-section
----
-eyebrow: Deploy
-link: /deploy
-link-label: All deploy targets
-points:
-  - Providers are auto-detected in CI no adapter to install
-  - Switch targets with a single `preset` option
-  - Compatibility dates keep provider behavior stable over time
----
+::rack-section{tone="blue"}
 #title
-One codebase, every platform
+Move without rewriting
 
 #description
-The same server builds for Node.js, Deno, Bun, edge workers and serverless functions. Nitro emits the output format each host expects, so moving between them requires no code changes!
+Eight hosts are recognised when they build your project. For the others you set one word, the preset. Your routes don’t change. [See what each host gets](/hosts)
 
-#visual
-  :::deploy-grid
-  ---
-  more: 25+ targets
-  moreTo: /deploy
-  targets:
-    - name: Node.js
-      icon: i-simple-icons-nodedotjs
-      to: /deploy/runtimes/node
-    - name: Deno
-      icon: i-simple-icons-deno
-      to: /deploy/runtimes/deno
-    - name: Bun
-      icon: i-simple-icons-bun
-      to: /deploy/runtimes/bun
-    - name: Cloudflare
-      icon: i-simple-icons-cloudflare
-      to: /deploy/providers/cloudflare
-    - name: Vercel
-      icon: i-simple-icons-vercel
-      to: /deploy/providers/vercel
-    - name: Netlify
-      icon: i-simple-icons-netlify
-      to: /deploy/providers/netlify
-    - name: AWS Lambda
-      icon: i-simple-icons-awslambda
-      to: /deploy/providers/aws
-    - name: Azure
-      icon: i-simple-icons-microsoftazure
-      to: /deploy/providers/azure
-    - name: Firebase
-      icon: i-simple-icons-firebase
-      to: /deploy/providers/firebase
-    - name: DigitalOcean
-      icon: i-simple-icons-digitalocean
-      to: /deploy/providers/digitalocean
-    - name: Render
-      icon: i-simple-icons-render
-      to: /deploy/providers/render
-  ---
+#default
+  :::rack-field
   :::
 ::
 
-::feature-section
----
-eyebrow: Output
-reverse: true
-link: /docs/quick-start
-link-label: Build your first server
----
+::rack-section
 #title
-Small enough to read
+Six packages, not 338
 
 #description
-A production build of a minimal Nitro server is three files with nothing to install alongside them. Dependencies are bundled and tree-shaken, so what you deploy is the code you wrote plus the little that runs it.
+Each plate is one package that a fresh install brings along. Builders and drivers now arrive only when your project uses them.
 
-#visual
-  :::bar-chart
+#default
+  :::rack-weights
   ---
-  title: Production server code
-  unit: 0.1
-  unitLabel: 1 square = 100 B
-  data:
-    - label: Unminified
-      value: 20.3
-      display: 20.3 kB
-    - label: Minified
-      value: 11
-      display: "< 11 kB"
-    - label: Minified + gzipped
-      value: 4.5
-      display: 4.5 kB
-      highlight: true
+  installs:
+    - name: nitropack 2
+      packages: 338
+      size: 69 MB
+      files: "7,102"
+      columns: 26
+    - name: nitro 3 beta
+      packages: 20
+      size: 26 MB
+      files: "1,418"
+      columns: 10
+    - name: nitro 3 release candidate
+      packages: 6
+      size: 4.7 MB
+      files: "558"
+      columns: 6
   ---
   :::
+
+Measured with a fresh npm i on linux-x64. [Read the release post](/blog/v3-rc)
 ::
 
-::feature-section
----
-eyebrow: Cache
-link: /docs/cache
-link-label: Caching docs
-points:
-  - Stale-while-revalidate responses by default
-  - ETag, last-modified and 304 handling out of the box
-  - Concurrent requests for one key share a single invocation
----
+::rack-section{tone="grey"}
 #title
-Caching that follows your storage
+One command per job
 
-#description
-Wrap a handler or any async function and Nitro caches its result on the same storage layer your app already uses memory in development, then Redis, Cloudflare KV, a Vercel Blob store or the filesystem in production. Same code, different backend.
+#default
+  :::rack-commands
+  ---
+  commands:
+    - run: npx nitro create
+      does: Set up a project from a template
+    - run: npx nitro dev
+      does: Work with reload on every change
+    - run: npx nitro build
+      does: Bundle the server for its host
+    - run: npx nitro preview
+      does: Try the finished build on your machine
+    - run: npx nitro deploy
+      does: Build and send it to the host
+    - run: npx nitro serve
+      does: Run the sources in production, with no build (experimental)
+    - run: npx nitro fetch /api/hello
+      does: Send one request, print the answer, exit
+  ---
+  :::
 
-#visual
-  ```ts [routes/stars.ts]
-  import { defineCachedHandler } from "nitro/cache";
-
-  export default defineCachedHandler(
-    async () => {
-      const res = await fetch("https://api.github.com/repos/nitrojs/nitro");
-      const { stargazers_count } = await res.json();
-      return { stars: stargazers_count };
-    },
-    { maxAge: 60 * 60 }
-  );
-  ```
+Also in the box: [page rendering](/docs/renderer), [prerendering](/docs/prerendering), [static assets](/docs/assets), [route rules](/docs/routing), [plugins](/docs/plugins), [OpenAPI](/docs/openapi) (experimental), [Vitest](/docs/testing), [TypeScript](/docs/typescript) and [complete examples](/examples).
 ::
 
-::feature-grid
----
-eyebrow: Included
-title: Everything a server needs
-description: The pieces most apps reach for ship with Nitro, and every one of them behaves the same on every deployment target.
-features:
-  - title: KV Storage
-    description: One key-value API over the filesystem, Redis, Cloudflare KV and more.
-    icon: key
-    to: /docs/storage
-  - title: Database
-    description: SQL layer powered by db0, preconfigured with SQLite.
-    icon: db
-    badge: Experimental
-    to: /docs/database
-  - title: Tasks
-    description: One-off runtime operations, run from the CLI or on a cron schedule.
-    icon: check
-    badge: Experimental
-    to: /docs/tasks
-  - title: WebSockets
-    description: Cross-runtime WebSocket support built on crossws.
-    icon: ws
-    to: /docs/websocket
-  - title: Plugins
-    description: Hook into the server lifecycle from the plugins/ directory.
-    icon: plug
-    to: /docs/plugins
-  - title: OpenAPI
-    description: A spec generated from your handlers, served through Scalar or Swagger UI.
-    icon: file
-    badge: Experimental
-    to: /docs/openapi
-  - title: Assets
-    description: Public files served directly, server assets readable at runtime.
-    icon: image
-    to: /docs/assets
-  - title: Renderer
-    description: A catch-all handler for unmatched routes SSR, SPA shells or plain HTML.
-    icon: html
-    to: /docs/renderer
-  - title: Lifecycle
-    description: Every layer a request passes through, in order, and where to intercept it.
-    icon: pulse
-    to: /docs/lifecycle
----
-::
-
-::call-to-action{command="nitro@latest create"}
+::rack-section{layout="side"}
 #title
-Start with one command
+Before you install
 
-#description
-Scaffold a project, or add the Vite plugin to the app you already have.
+#default
+  :::rack-question{title="Is version 3 ready to use?" open="true"}
+  It is a release candidate with a stable API. Version 2 is still the stable release and still gets security fixes. The [migration guide](/docs/migration) covers the move.
+  :::
 
-#actions
-:app-hero-links{center}
+  :::rack-question{title="Do I need Vite?"}
+  No. Nitro works as a [Vite plugin](/docs/vite) or an experimental [Rsbuild plugin](/docs/rsbuild), and it also works alone with its own commands.
+  :::
+
+  :::rack-question{title="Does everything work on every host?"}
+  Routes, cache and storage use the same API everywhere. WebSockets and scheduled tasks depend on the host; the [hosts page](/hosts) says where the docs list them.
+  :::
+
+  :::rack-question{title="Who builds on it?"}
+  Nuxt, SolidStart and TanStack Start can all run on Nitro.
+  :::
+
+  :::rack-question{title="What does it cost?"}
+  Nothing. Nitro is open source under the MIT licence.
+  :::
 ::
 
 ::sponsors
+::
+
+::rack-end
+#title
+Start with one file
+
+#description
+The command asks for a template and sets up the project.
+::

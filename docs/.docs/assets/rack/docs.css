@@ -1,0 +1,318 @@
+.ug-page {
+  --rk-plate: var(--rk-wall);
+}
+
+.ug-page:has(nav a.border-brand[href="/deploy"]) {
+  --rk-plate: var(--rk-blue);
+}
+
+.ug-page:has(nav a.border-brand[href="/config"]) {
+  --rk-plate: var(--rk-violet);
+}
+
+.ug-page:has(nav a.border-brand[href="/examples"]) {
+  --rk-plate: var(--rk-teal);
+}
+
+main aside {
+  --foreground: #fff;
+  --muted-foreground: #d5dae4;
+  --brand: var(--rk-tape);
+  position: relative;
+  padding: 0 20px;
+  border: 0;
+  background: var(--rk-rack);
+}
+
+main aside::before,
+main aside::after {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  width: 10px;
+  background: radial-gradient(circle at 5px 9px, var(--rk-hole) 3px, transparent 3.6px) 0 0 / 10px 18px;
+}
+
+main aside::before {
+  left: 5px;
+}
+
+main aside::after {
+  right: 5px;
+}
+
+main aside > div {
+  margin: 0;
+  padding: 12px 0;
+  scrollbar-width: none;
+}
+
+main aside ul {
+  gap: 3px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+main aside ul ul {
+  margin: 3px 0 12px;
+}
+
+main aside li > a,
+main aside li > div {
+  padding-inline: 10px;
+  border-radius: 3px;
+}
+
+main aside li > a[class] {
+  border-top: 1px solid var(--rk-edge);
+  border-bottom: 2px solid var(--rk-screen);
+  background: var(--rk-unit);
+}
+
+main aside li > a[class]:hover {
+  background: var(--rk-edge);
+}
+
+main aside li > a[class][data-active-docs-link] {
+  border-color: transparent;
+  background: var(--rk-tape);
+  color: var(--rk-tape-ink);
+  font-weight: 600;
+}
+
+main div.border-b:has(> div > h1) {
+  --foreground: #fff;
+  --muted-foreground: #fff;
+  --muted: #00000038;
+  --border: #ffffff4d;
+  --brand: #fff;
+  position: relative;
+  margin-top: 16px;
+  padding: clamp(20px, 2.4vw, 32px) clamp(28px, 3vw, 44px);
+  border: 0;
+  border-top: 3px solid color-mix(in oklab, var(--rk-plate) 70%, #fff);
+  border-bottom: 4px solid color-mix(in oklab, var(--rk-plate) 60%, #000);
+  border-radius: 4px;
+  background: var(--rk-plate);
+  color: #fff;
+}
+
+main div.border-b:has(> div > h1)::before,
+main div.border-b:has(> div > h1)::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  width: 12px;
+  height: 12px;
+  margin-top: -6px;
+  border-radius: 50%;
+  background: linear-gradient(45deg, #ffffffb3 44%, #0006 44% 56%, #ffffffb3 56%);
+}
+
+main div.border-b:has(> div > h1)::before {
+  left: 9px;
+}
+
+main div.border-b:has(> div > h1)::after {
+  right: 9px;
+}
+
+main div.border-b:has(> div > h1) > .mb-4 {
+  margin-bottom: 10px;
+}
+
+main div.border-b:has(> div > h1) > .mb-4:not(:has(li, a)) {
+  display: none;
+}
+
+main div.border-b > div > h1 {
+  font-size: clamp(34px, 3.9vw, 56px);
+  font-weight: 700;
+  line-height: 1.04;
+  letter-spacing: -0.03em;
+  text-wrap: balance;
+}
+
+main div.border-b > div > h1 ~ div a,
+main div.border-b > div > h1 ~ div button {
+  background: #0000003d;
+}
+
+main .md h2 {
+  padding-top: 1.5rem;
+  border-top: 2px solid var(--rk-rule);
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+}
+
+main .md h3 {
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+main .md a code {
+  color: inherit;
+}
+
+main .md .md-anchor {
+  color: var(--brand);
+}
+
+main .md :is(.tabs, .prose-code-group) {
+  border: 0;
+  border-radius: 4px;
+  background: var(--rk-rack);
+}
+
+main .md :is(.tabs, .prose-code-group) > div:first-child {
+  --muted-foreground: #d5dae4;
+  --foreground: #fff;
+  border: 0;
+  background: none;
+}
+
+main .md :is(.tabs, .prose-code-group) > div:first-child button {
+  border-radius: 2px;
+}
+
+main .md .prose-code-group .code-group-tabs button[data-active],
+main .md .tabs > div:first-child button.bg-background {
+  background: var(--rk-tape);
+  color: var(--rk-tape-ink);
+}
+
+main .md .tabs-body {
+  padding: 0 8px 8px;
+}
+
+main .md .tabs-body:not(:has(.prose-pre)) {
+  padding: 8px 16px;
+  border: 1px solid var(--rk-rack);
+  background: var(--background);
+}
+
+main .md .tabs-body .prose-pre {
+  margin: 0 0 8px;
+}
+
+main .md th {
+  border: 0;
+  background: var(--rk-rack);
+  color: #fff;
+}
+
+main .md .alert,
+main .md a[class*="not-prose"],
+main .md div[class*="not-prose"] {
+  border-radius: 4px;
+}
+
+main nav > .toc-progress.toc-progress {
+  left: -2px;
+  width: 5px;
+  border-radius: 3px;
+  background: var(--rk-cable);
+}
+
+main div:has(> a > span + span.font-medium) > a {
+  border: 0;
+  border-top: 2px solid var(--rk-edge);
+  border-bottom: 3px solid var(--rk-hole);
+  border-radius: 3px;
+  background: var(--rk-unit);
+}
+
+main div:has(> a > span + span.font-medium) > a:hover {
+  background: var(--rk-edge);
+}
+
+main div:has(> a > span + span.font-medium) > a > span {
+  color: var(--rk-on-rack);
+}
+
+main div:has(> a > span + span.font-medium) > a > span + span {
+  padding: 4px 8px;
+  border-radius: 2px;
+  background: var(--rk-tape);
+  color: var(--rk-tape-ink);
+  font-weight: 600;
+  align-self: flex-start;
+}
+
+main div:has(> a > span + span.font-medium) > a.items-end > span + span {
+  align-self: flex-end;
+}
+
+@media (width < 40rem) {
+  main div.border-b:has(> div > h1) {
+    padding-inline: 20px;
+  }
+
+  main div.border-b:has(> div > h1)::before,
+  main div.border-b:has(> div > h1)::after {
+    display: none;
+  }
+}
+
+main .md .code-tree {
+  --border: #353d4d;
+  --muted-foreground: #d5dae4;
+  --muted: var(--rk-edge);
+  --foreground: #fff;
+  --card: var(--rk-rack);
+  border-color: var(--rk-rack);
+  border-radius: 4px;
+  background: var(--rk-rack);
+  color: #fff;
+}
+
+main .md .code-tree .bg-brand\/10.text-brand {
+  background: var(--rk-tape);
+  color: var(--rk-tape-ink);
+  font-weight: 600;
+}
+
+main .md .steps.steps > *::before {
+  border-color: var(--rk-tape);
+  border-radius: 2px;
+  background: var(--rk-tape);
+  color: var(--rk-tape-ink);
+}
+
+main .bg-card:has(> .text-brand) {
+  border-top: 2px solid var(--rk-edge);
+  border-bottom: 3px solid var(--rk-hole);
+  border-radius: 3px;
+}
+
+.ug-page > aside {
+  --background: var(--rk-rack);
+  --foreground: #fff;
+  --muted-foreground: #d5dae4;
+  --border: var(--rk-edge);
+  --muted: var(--rk-edge);
+  color: #fff;
+}
+
+.ug-page > aside ul ul {
+  gap: 3px;
+  margin: 3px 0 10px;
+  padding: 0;
+  border: 0;
+}
+
+.ug-page > aside li > a[class] {
+  border-top: 1px solid var(--rk-edge);
+  border-bottom: 2px solid var(--rk-screen);
+  border-radius: 3px;
+  background: var(--rk-unit);
+}
+
+.ug-page > aside li > a[class][data-active-docs-link] {
+  border-color: transparent;
+  background: var(--rk-tape);
+  color: var(--rk-tape-ink);
+  font-weight: 600;
+}

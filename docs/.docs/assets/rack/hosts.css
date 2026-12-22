@@ -1,0 +1,345 @@
+.rk-field {
+  display: grid;
+  grid-template-columns: repeat(14, minmax(0, 1fr));
+  gap: 14px 5px;
+  padding: 16px 26px;
+}
+
+.rk-field::before {
+  left: 6px;
+}
+
+.rk-field::after {
+  right: 6px;
+}
+
+.rk-field .rk-tape {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  min-height: 38px;
+  padding: 4px 1px;
+  font: 600 12px/1.15 var(--font-sans);
+  letter-spacing: -0.025em;
+  overflow-wrap: normal;
+}
+
+.rk-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 26px;
+  margin-top: 12px;
+  padding-inline: 6px;
+  font-size: 15px;
+}
+
+.rk-legend span::before {
+  content: "";
+  display: inline-block;
+  width: 20px;
+  height: 13px;
+  margin-right: 8px;
+  border-radius: 2px;
+  background: var(--rk-tape);
+  vertical-align: -1px;
+}
+
+.rk-legend [data-tone="runtime"]::before {
+  background: #fff;
+}
+
+.rk-legend [data-tone="preset"]::before {
+  background: #bfe4fb;
+}
+
+.rk-stage .rk-rack:has(> .rk-field) {
+  gap: 0;
+}
+
+.rk-stage .rk-field {
+  flex: 1;
+  align-content: space-evenly;
+}
+
+.rk-picker {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.02fr);
+  gap: 20px 56px;
+  align-items: end;
+  padding-block: clamp(4px, 2vh, 24px) clamp(16px, 3vh, 30px);
+}
+
+.rk-picker h1 {
+  margin-bottom: 18px;
+  font-size: clamp(52px, min(7.4vw, 13.4vh), 108px);
+}
+
+.rk-output {
+  min-height: 298px;
+  border: 16px solid var(--rk-rack);
+}
+
+.rk-host {
+  display: flex;
+  gap: 16px;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.rk-host b {
+  font-size: 26px;
+  letter-spacing: -0.02em;
+}
+
+.rk-host span {
+  color: var(--rk-led);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.rk-run {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 46px;
+  margin-bottom: 12px;
+  padding: 0 12px;
+  border-radius: 4px;
+  background: #222836;
+}
+
+.rk-run code {
+  font-size: 14px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.rk-output li {
+  font: 500 14px/1.6 var(--font-mono);
+  overflow-wrap: anywhere;
+}
+
+.rk-output li:last-child {
+  color: #a7b0c2;
+}
+
+.rk-sizes li {
+  display: grid;
+  grid-template-columns: 86px minmax(0, 1fr);
+  gap: 18px;
+  align-items: center;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--rk-rule);
+}
+
+.rk-sizes b {
+  font-size: 20px;
+  letter-spacing: -0.02em;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.rk-sizes span {
+  padding: 9px 14px;
+  border-left: 10px solid color-mix(in oklab, var(--rk-blue) 60%, #fff);
+  border-radius: 3px;
+  background: var(--rk-rack);
+  color: #fff;
+  font-size: 15px;
+  line-height: 1.35;
+}
+
+.rk-landing table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 17px;
+}
+
+.rk-landing :is(th, td) {
+  padding: 15px 16px 15px 0;
+  border-bottom: 1px solid var(--rk-rule);
+  line-height: 1.4;
+  text-align: left;
+  vertical-align: top;
+}
+
+.rk-landing thead th {
+  border-bottom: 2px solid var(--foreground);
+}
+
+.rk-landing td:first-child {
+  font-weight: 600;
+}
+
+.rk-body > .prose-pre.prose-pre {
+  margin: 0;
+  padding: 44px 34px;
+  border: 14px solid var(--rk-rack);
+  background: var(--rk-unit);
+}
+
+.rk-body > .prose-pre > div:first-of-type:has(> .truncate) {
+  padding: 0 0 14px;
+  border: 0;
+  background: none;
+}
+
+.rk-body > .prose-pre.prose-pre .code-hl {
+  padding: 0;
+  font-size: clamp(15px, 1.5vw, 21px);
+}
+
+@media (width >= 48rem) and (height > 780px) {
+  .rk-stage .rk-field .rk-socket {
+    width: 58px;
+    height: 45px;
+  }
+}
+
+@media (width < 90rem) {
+  .rk-field .rk-tape {
+    font-size: 11px;
+    letter-spacing: -0.035em;
+  }
+}
+
+@media (width < 69rem) {
+  .rk-field {
+    grid-template-columns: repeat(10, minmax(0, 1fr));
+  }
+}
+
+@media (width >= 48rem) and (height <= 770px) {
+  .rk-picker {
+    padding-block: 0 12px;
+  }
+
+  .rk-picker h1 {
+    margin-bottom: 12px;
+    font-size: clamp(48px, min(6.4vw, 12.4vh), 84px);
+  }
+
+  .rk-picker .rk-lead {
+    font-size: 18px;
+  }
+
+  .rk-output {
+    min-height: 0;
+    padding: 8px 14px;
+    border-width: 10px;
+  }
+
+  .rk-host {
+    margin-bottom: 4px;
+  }
+
+  .rk-host b {
+    font-size: 22px;
+  }
+
+  .rk-run {
+    margin-bottom: 6px;
+  }
+
+  .rk-output li {
+    line-height: 1.45;
+  }
+
+  .rk-output .rk-note {
+    margin-top: 5px;
+    font-size: 14px;
+  }
+
+  .rk-stage .rk-field {
+    gap: 8px 5px;
+    padding-block: 8px;
+  }
+
+  .rk-stage .rk-field .rk-port {
+    gap: 4px;
+  }
+
+  .rk-stage .rk-field .rk-tape {
+    min-height: 34px;
+  }
+
+  .rk-stage .rk-field .rk-socket {
+    width: 34px;
+    height: 27px;
+  }
+
+  .rk-stage .rk-legend {
+    margin-top: 6px;
+    font-size: 14px;
+  }
+}
+
+@media (width < 48rem) {
+  .rk-picker {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .rk-picker h1 {
+    margin-bottom: 8px;
+    font-size: clamp(52px, 16.4vw, 72px);
+  }
+
+  .rk-output {
+    min-height: 404px;
+    border-width: 10px;
+  }
+
+  .rk-output li {
+    font-size: 12px;
+  }
+
+  .rk-field {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .rk-field .rk-tape {
+    font-size: 11px;
+    letter-spacing: -0.035em;
+  }
+
+  .rk-stage .rk-field {
+    grid-template-rows: repeat(3, auto);
+    grid-template-columns: none;
+    grid-auto-columns: 84px;
+    grid-auto-flow: column;
+    gap: 10px 6px;
+    justify-content: start;
+    padding: 12px;
+    overflow-x: auto;
+  }
+
+  .rk-stage .rk-field .rk-tape {
+    font-size: 12px;
+    letter-spacing: -0.025em;
+  }
+
+  .rk-sizes li {
+    grid-template-columns: 70px minmax(0, 1fr);
+    gap: 12px;
+  }
+
+  .rk-sizes b {
+    font-size: 17px;
+  }
+
+  .rk-landing table {
+    display: block;
+    overflow-x: auto;
+    font-size: 15px;
+  }
+
+  .rk-landing :is(th, td) {
+    min-width: 128px;
+  }
+
+  .rk-body > .prose-pre.prose-pre {
+    padding: 20px 14px;
+  }
+}

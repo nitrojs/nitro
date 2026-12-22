@@ -1,0 +1,243 @@
+:root {
+  --rk-rack: #1c202a;
+  --rk-unit: #272d3a;
+  --rk-edge: #465067;
+  --rk-hole: #07090d;
+  --rk-screen: #0c0f15;
+  --rk-tape: #ffd84d;
+  --rk-tape-ink: #14171f;
+  --rk-led: #3ddc84;
+  --rk-cable: #31b2f3;
+  --rk-on-rack: #c6ccd8;
+
+  --rk-wall: oklch(from var(--brand) 0.52 min(c, 0.2) h);
+  --rk-blue: #0b5c99;
+  --rk-teal: #0b6b5f;
+  --rk-orange: #b9431b;
+  --rk-violet: #5b3fb5;
+
+  --rk-band: #f3f4f6;
+  --rk-soft: #4b5262;
+  --rk-rule: #c9ced7;
+  --rk-night: #14171f;
+}
+
+html.dark {
+  --background: #0f1218;
+  --card: #181c25;
+  --muted: #1c212c;
+  --accent: #272d3a;
+
+  --rk-rack: #20252f;
+  --rk-unit: #2c3341;
+  --rk-screen: #090b10;
+  --rk-band: #161a22;
+  --rk-soft: #b4bccb;
+  --rk-rule: #353d4d;
+  --rk-night: #07090d;
+  --rk-wall: oklch(from var(--brand) 0.5 min(c, 0.2) h);
+}
+
+.rk-wrap {
+  width: 100%;
+  max-width: var(--ui-container);
+  margin-inline: auto;
+  padding-inline: 1rem;
+}
+
+@media (width >= 40rem) {
+  .rk-wrap {
+    padding-inline: 1.5rem;
+  }
+}
+
+@media (width >= 64rem) {
+  .rk-wrap {
+    padding-inline: 2rem;
+  }
+}
+
+.rk-tape {
+  display: inline-block;
+  padding: 4px 7px;
+  border-radius: 2px;
+  background: var(--rk-tape);
+  color: var(--rk-tape-ink);
+  font: 600 13px/1.25 var(--font-mono);
+  overflow-wrap: anywhere;
+}
+
+.rk-rack {
+  position: relative;
+  padding: 14px clamp(22px, 2.6vw, 38px);
+  border-radius: 4px;
+  background: var(--rk-rack);
+  color: #fff;
+}
+
+.rk-rack::before,
+.rk-rack::after {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  width: 10px;
+  background: radial-gradient(circle at 5px 9px, var(--rk-hole) 3px, transparent 3.6px) 0 0 / 10px 18px;
+}
+
+.rk-rack::before {
+  left: clamp(6px, 0.8vw, 14px);
+}
+
+.rk-rack::after {
+  right: clamp(6px, 0.8vw, 14px);
+}
+
+.rk-unit {
+  position: relative;
+  padding: 14px 34px;
+  border-top: 2px solid var(--rk-edge);
+  border-bottom: 3px solid var(--rk-screen);
+  border-radius: 3px;
+  background: var(--rk-unit);
+  color: #fff;
+}
+
+.rk-unit::before,
+.rk-unit::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  width: 12px;
+  height: 12px;
+  margin-top: -6px;
+  border-radius: 50%;
+  background: linear-gradient(45deg, #8d97ab 44%, #394152 44% 56%, #8d97ab 56%);
+}
+
+.rk-unit::before {
+  left: 10px;
+}
+
+.rk-unit::after {
+  right: 10px;
+}
+
+.rk-port {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 7px;
+  border-radius: 4px;
+  text-align: center;
+  cursor: pointer;
+}
+
+.rk-port .rk-tape {
+  white-space: pre-line;
+}
+
+.rk-port[data-tone="runtime"] .rk-tape {
+  background: #fff;
+}
+
+.rk-port[data-tone="preset"] .rk-tape {
+  background: #bfe4fb;
+}
+
+.rk-port[data-on] .rk-tape {
+  box-shadow: 0 0 0 2px var(--rk-led);
+}
+
+.rk-socket {
+  display: block;
+  flex: none;
+  width: 46px;
+  height: 36px;
+}
+
+.rk-socket .case {
+  fill: #4b566d;
+}
+
+.rk-port:hover .case {
+  fill: #64708a;
+}
+
+.rk-socket .led {
+  fill: #7a859c;
+}
+
+.rk-socket[data-on] .led {
+  fill: var(--rk-led);
+}
+
+.rk-screen,
+.prose-pre.prose-pre {
+  border-radius: 4px;
+  background: var(--rk-screen);
+  color: #e8ebf2;
+  color-scheme: dark;
+}
+
+.rk-screen {
+  position: relative;
+  padding: 14px 18px;
+  overflow: auto;
+}
+
+.rk-screen .prose-pre.prose-pre {
+  margin: 0;
+  overflow: visible;
+  border: 0;
+  background: none;
+}
+
+.rk-screen .prose-pre > div:first-of-type:has(> .truncate) {
+  padding: 0 0 10px;
+  border: 0;
+  background: none;
+}
+
+.rk-screen .prose-pre.prose-pre :is(.code-hl, pre) {
+  padding: 0;
+}
+
+.prose-pre.prose-pre {
+  --foreground: #e8ebf2;
+  --muted-foreground: #a7b0c2;
+  --background: var(--rk-unit);
+  --border: #353d4d;
+}
+
+.prose-pre > div:first-of-type:has(> .truncate) {
+  background: var(--rk-rack);
+}
+
+.prose-pre > div > .truncate {
+  padding: 3px 7px;
+  border-radius: 2px;
+  background: var(--rk-tape);
+  color: var(--rk-tape-ink);
+  font: 600 13px/1.25 var(--font-mono);
+}
+
+:is(.prose-pre, .rk-screen) :is(.shj-kwd, .shj-oper) {
+  color: #ff8dbb;
+}
+
+:is(.prose-pre, .rk-screen) :is(.shj-str, .shj-insert) {
+  color: #8fe3a8;
+}
+
+:is(.prose-pre, .rk-screen) :is(.shj-func, .shj-class, .shj-type, .shj-section) {
+  color: #7cc9ff;
+}
+
+:is(.prose-pre, .rk-screen) :is(.shj-num, .shj-bool) {
+  color: #ffd84d;
+}
+
+:is(.prose-pre, .rk-screen) :is(.shj-cmnt, .shj-bracket) {
+  color: #a7b0c2;
+}
