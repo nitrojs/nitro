@@ -51,6 +51,7 @@ describe("createEntryPortListener", () => {
     expect(logger.info).not.toHaveBeenCalled();
     onEntryPort(4001);
     onEntryPort(4001);
+    onEntryPort(4000);
     expect(logger.info).toHaveBeenCalledOnce();
     expect(listen).toHaveBeenCalledOnce();
   });
@@ -178,6 +179,23 @@ describe("server entry port", { timeout: 60_000 }, () => {
     // `TEST_ENTRY_PORT` is not set: the port is `NaN`
     expect(await run([command], {})).toBe("3000");
     expect(output).toContain("Ignoring the invalid");
+  });
+
+  it.each(["3.5", '" "'])("nitro serve: ignores the port %s", async (port) => {
+    await writeFile(join(rootDir, "server.ts"), `export default { port: ${port} };`);
+    expect(await run(["serve"], {})).toBe("3000");
+  });
+
+  it("nitro fetch: does not use the listener options of the entry", async () => {
+    await writeFile(
+      join(rootDir, "server.ts"),
+      `export default {
+        tls: { cert: "./missing.pem", key: "./missing.pem" },
+        fetch: () => new Response("from entry"),
+      };`
+    );
+    await run(["fetch", "/"], {});
+    expect(output).toContain("from entry");
   });
 
   it("nitro preview: NITRO_PORT without a server in the build", async () => {

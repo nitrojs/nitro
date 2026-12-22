@@ -71,7 +71,7 @@ export async function startUnbundledServer(opts: UnbundledServerOptions): Promis
         port: opts.listen.port ?? (process.env.NITRO_PORT || undefined),
         hostname: opts.listen.hostname || process.env.NITRO_HOST || undefined,
         // Then the options of the server entry, then `PORT` and `HOST`
-        entryOptions: true,
+        entryOptions: opts.listen.entryOptions ?? true,
       },
       hooks: {
         onClose: (_runner, cause) => {

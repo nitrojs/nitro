@@ -21,7 +21,8 @@ export function createEntryPortListener(
   listen: (port: number | undefined) => void
 ): (port: number | string | undefined) => void {
   let listening = false;
-  let current: number | undefined;
+  let bound: number | undefined;
+  let last: number | undefined;
   let notice: NodeJS.Timeout | undefined;
   nitro.hooks.hookOnce("dev:reload", () => {
     if (!listening) {
@@ -38,13 +39,15 @@ export function createEntryPortListener(
     if (!listening) {
       listening = true;
       clearTimeout(notice);
-      current = port;
+      bound = last = port;
       listen(port);
-    } else if (port !== undefined && port !== current) {
-      current = port;
-      nitro.logger.info(
-        `The server entry now sets port \`${port}\`. Restart the dev server to listen on it.`
-      );
+    } else if (port !== undefined && port !== last) {
+      last = port;
+      if (port !== bound) {
+        nitro.logger.info(
+          `The server entry now sets port \`${port}\`. Restart the dev server to listen on it.`
+        );
+      }
     }
   };
 }

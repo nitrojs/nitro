@@ -33,7 +33,7 @@ export default {
 } satisfies AppEntry;
 
 function resolvePort(port: number | string | undefined): number | string | undefined {
-  if (port === undefined || (port !== "" && +port >= 0 && +port <= 65_535)) {
+  if (port === undefined || (/^\d+$/.test(`${port}`) && +port <= 65_535)) {
     return port;
   }
   console.warn(`[nitro] Ignoring the invalid \`port\` of the server entry: \`${port}\`.`);
