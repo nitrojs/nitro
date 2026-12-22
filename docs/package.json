@@ -6,10 +6,10 @@
     "build:shaders": "node .docs/shaders/build.mjs"
   },
   "devDependencies": {
-    "@vgpu/wgsl": "0.6.0",
+    "@vgpu/wgsl": "0.7.0",
     "automd": "^0.4.3",
     "motion-v": "^2.13.0",
     "undocs": "npm:undocs-nightly@0.10.1-20261207-205017-a6c9406",
-    "vgpu": "0.6.0"
+    "vgpu": "0.7.0"
   }
 }
