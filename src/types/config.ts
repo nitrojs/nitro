@@ -410,12 +410,6 @@ export interface NitroOptions extends PresetOptions {
      */
     entriesAwareLibChunks?: false;
     /**
-     * Allow env expansion in runtime config
-     *
-     * @see https://github.com/nitrojs/nitro/pull/2043
-     */
-    envExpansion?: boolean;
-    /**
      * Enable WebSocket upgrade support
      *
      * @deprecated Use `features.websocket` instead.
@@ -1567,7 +1561,6 @@ export type DatabaseConnectionConfigs = Record<DatabaseConnectionName, DatabaseC
 export interface NitroRuntimeConfig {
   nitro?: {
     envPrefix?: string;
-    envExpansion?: boolean;
     routeRules?: {
       [path: string]: RouteRuleConfig;
     };
