@@ -1,6 +1,6 @@
 import type { Nitro } from "nitro/types";
-import { spawn, type ChildProcess } from "node:child_process";
-import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { execFileSync, spawn, type ChildProcess } from "node:child_process";
+import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { stripAnsi } from "consola/utils";
@@ -12,6 +12,15 @@ import { createEntryPortListener } from "../../src/cli/_port.ts";
 
 const pkgDir = fileURLToPath(new URL("../../", import.meta.url));
 const cli = join(pkgDir, "src/cli/index.ts");
+
+const hasOpenSSL = (() => {
+  try {
+    execFileSync("openssl", ["version"], { stdio: "ignore" });
+    return true;
+  } catch {
+    return false;
+  }
+})();
 
 describe("createEntryPortListener", () => {
   function setup() {
@@ -110,7 +119,7 @@ describe("server entry port", { timeout: 60_000 }, () => {
         if (/EADDRINUSE.*:3000/.test(output)) {
           resolve("3000");
         }
-        const port = /(?:Local|Listening on):\s+http:\/\/[^/\s]+:(\d+)\//.exec(output)?.[1];
+        const port = /(?:Local|Listening on):\s+https?:\/\/[^/\s]+:(\d+)\//.exec(output)?.[1];
         if (port) {
           resolve(port);
         }
@@ -181,6 +190,41 @@ describe("server entry port", { timeout: 60_000 }, () => {
     expect(output).toContain("Ignoring the invalid");
   });
 
+  it.skipIf(!hasOpenSSL)(
+    "nitro serve: NITRO_SSL_CERT and NITRO_SSL_KEY win over the entry",
+    async () => {
+      const [cert, key] = [join(rootDir, "cert.pem"), join(rootDir, "key.pem")];
+      execFileSync(
+        "openssl",
+        [
+          "req",
+          "-x509",
+          "-newkey",
+          "rsa:2048",
+          "-nodes",
+          "-subj",
+          "/CN=localhost",
+          "-days",
+          "1",
+          "-keyout",
+          key,
+          "-out",
+          cert,
+        ],
+        { stdio: "ignore", env: { ...process.env, MSYS_NO_PATHCONV: "1" } }
+      );
+      await writeFile(
+        join(rootDir, "server.ts"),
+        `export default { port: 0, tls: { cert: "./missing.pem", key: "./missing.pem" } };`
+      );
+      await run(["serve"], {
+        NITRO_SSL_CERT: await readFile(cert, "utf8"),
+        NITRO_SSL_KEY: await readFile(key, "utf8"),
+      });
+      expect(output).toContain("https://");
+    }
+  );
+
   it.each(["3.5", '" "'])("nitro serve: ignores the port %s", async (port) => {
     await writeFile(join(rootDir, "server.ts"), `export default { port: ${port} };`);
     expect(await run(["serve"], {})).toBe("3000");
@@ -194,7 +238,7 @@ describe("server entry port", { timeout: 60_000 }, () => {
         fetch: () => new Response("from entry"),
       };`
     );
-    await run(["fetch", "/"], {});
+    await run(["fetch", "/"], { NITRO_SSL_CERT: "invalid", NITRO_SSL_KEY: "invalid" });
     expect(output).toContain("from entry");
   });
 
