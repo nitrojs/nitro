@@ -1,0 +1,104 @@
+@font-face {
+  font-family: "Geist Pixels";
+  src: url("./fonts/GeistPixel-Square.woff2") format("woff2");
+  font-weight: 500;
+  font-display: swap;
+}
+
+/* One pixel of Geist Pixel is 1/26.316 em, so these are the sizes at which it
+ * lands on whole screen pixels. */
+:root {
+  --font-pixel: "Geist Pixels", var(--font-mono);
+  --text-pixel-1: 26.316px;
+  --text-pixel-1h: 39.474px;
+  --text-pixel-2: 52.632px;
+  --text-pixel-3: 78.947px;
+  --text-pixel-4: 105.263px;
+
+  --cube-row: repeating-linear-gradient(90deg, #000 0 6px, transparent 6px 8px);
+}
+
+html:root {
+  --radius: 0px;
+}
+
+main h1,
+.pixel-heading,
+.pixel-number {
+  font-family: var(--font-pixel);
+  font-weight: 500;
+  letter-spacing: 0;
+}
+
+main h1 {
+  font-size: var(--text-pixel-1h);
+  line-height: 1.1;
+}
+
+.pixel-heading {
+  font-size: var(--text-pixel-1);
+  line-height: 1.15;
+}
+
+.pixel-number {
+  font-size: var(--text-pixel-1h);
+  line-height: 1;
+}
+
+@media (min-width: 40rem) {
+  .pixel-heading {
+    font-size: var(--text-pixel-1h);
+  }
+}
+
+/* Page headers end in a row of cubes instead of a hairline. Not animated: the
+ * header is recreated on every navigation, so it would replay each time. */
+.border-b:has(> div > h1) {
+  position: relative;
+  border-color: transparent;
+}
+
+.border-b:has(> div > h1)::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 -3px;
+  height: 6px;
+  background: linear-gradient(90deg, #5cbefa, #be82fa 20%, #ff4d8d 40%, var(--border) 65%);
+  -webkit-mask: var(--cube-row);
+  mask: var(--cube-row);
+}
+
+/* The header and footer inline `icon.svg`; show its cube version instead. */
+:is(header a[href="/"], footer a) > span[role="img"] {
+  position: relative;
+  background: url("./logo-mini.svg?inline") center / contain no-repeat;
+}
+
+:is(header a[href="/"], footer a) > span[role="img"] > svg {
+  display: none;
+}
+
+/* Loose cubes take over from the picture while it assembles (utils/headerLogo.ts). */
+header a[href="/"] > [role="img"]:has(> .header-cubes canvas) {
+  background: none;
+}
+
+.header-cubes {
+  position: absolute;
+  inset: 0;
+}
+
+/* The first page load assembles the logo, so it does not show whole before that.
+ * The animation ends by itself, in case the script never gets there. */
+@media (scripting: enabled) and (prefers-reduced-motion: no-preference) {
+  html:not([data-logo-assembled]):has([data-assembles-logo]) header a[href="/"] > span[role="img"] {
+    animation: await-cubes 3s;
+  }
+}
+
+@keyframes await-cubes {
+  from,
+  to {
+    background-size: 0 0;
+  }
+}
