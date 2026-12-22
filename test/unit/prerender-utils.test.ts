@@ -31,6 +31,24 @@ describe("prerender utils", () => {
     expect(formatPrerenderRoute(route)).toContain("Linked from /base/parent");
   });
 
+  it("limits the listed parents of a failed route unless verbose", () => {
+    const error = Object.assign(new Error("[404] Not Found"), { status: 404 });
+    const linkedFrom = Array.from({ length: 8 }, (_, i) => `/page-${i + 1}`);
+    const route = { route: "/missing", error, linkedFrom } as PrerenderRoute;
+
+    const short = formatPrerenderRoute(route);
+    expect(short).toContain("Linked from /page-5");
+    expect(short).not.toContain("Linked from /page-6");
+    expect(short).toContain("...and 3 more (set DEBUG=1 to list all)");
+
+    const full = formatPrerenderRoute(route, { verbose: true });
+    expect(full).toContain("Linked from /page-8");
+    expect(full).not.toContain("more (set DEBUG=1");
+
+    const fewer = { ...route, linkedFrom: linkedFrom.slice(0, 5) };
+    expect(formatPrerenderRoute(fewer)).not.toContain("more (set DEBUG=1");
+  });
+
   it("stores parents by the decoded route", async () => {
     await extractLinks(`<a href="/caf%C3%A9">café</a>`, "/", new Response(), true);
     expect(getLinkParents("/café")).toEqual(["/"]);

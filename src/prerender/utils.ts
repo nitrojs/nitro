@@ -8,6 +8,8 @@ const allowedExtensions = new Set(["", ".json"]);
 
 const linkParents = new Map<string, Set<string>>();
 
+const MAX_LINK_PARENTS = 5;
+
 const HTML_ENTITIES = {
   "&lt;": "<",
   "&gt;": ">",
@@ -110,7 +112,7 @@ export function clearLinkParents() {
   linkParents.clear();
 }
 
-export function formatPrerenderRoute(route: PrerenderRoute) {
+export function formatPrerenderRoute(route: PrerenderRoute, opts: { verbose?: boolean } = {}) {
   let str = `  ├─ ${route.route} (${route.generateTimeMS}ms)`;
 
   if (route.error) {
@@ -120,7 +122,12 @@ export function formatPrerenderRoute(route: PrerenderRoute) {
     str += `\n  │ ${errorLead} ${errorColor(route.error.message || "unknown error")}`;
 
     if (parents?.length) {
-      str += `\n${parents.map((link) => `  │ └── Linked from ${link}`).join("\n")}`;
+      const shown = opts.verbose ? parents : parents.slice(0, MAX_LINK_PARENTS);
+      str += `\n${shown.map((link) => `  │ └── Linked from ${link}`).join("\n")}`;
+      const hidden = parents.length - shown.length;
+      if (hidden > 0) {
+        str += `\n  │ └── ...and ${hidden} more (set DEBUG=1 to list all)`;
+      }
     }
   }
 
