@@ -74,39 +74,37 @@ describe("env utils", () => {
       vi.stubEnv("MAIL_SCHEME", "http");
       vi.stubEnv("MAIL_HOST", "localhost");
       vi.stubEnv("NITRO_TARGET", "{{MAIL_HOST}}");
-      expect(
-        applyEnv(
-          {
-            mail: "{{MAIL_SCHEME}}://{{MAIL_HOST}}:{{MAIL_PORT:-3366}}",
-            nested: { host: "{{ MAIL_HOST }}" },
-            target: "",
-          },
-          { prefix: "NITRO_" }
-        )
-      ).toEqual({
+      virtualRuntimeConfig.runtimeConfig = {
+        mail: "{{MAIL_SCHEME}}://{{MAIL_HOST}}:{{MAIL_PORT:-3366}}",
+        nested: { host: "{{ MAIL_HOST }}" },
+        hosts: ["{{MAIL_HOST}}", { host: "{{MAIL_HOST}}", port: 25 }],
+        target: "",
+      };
+      expect(useRuntimeConfig()).toEqual({
         mail: "http://localhost:3366",
         nested: { host: "localhost" },
+        hosts: ["localhost", { host: "localhost", port: 25 }],
         target: "localhost",
       });
     });
 
-    it("throws for unset variables without a default", () => {
-      expect(() => applyEnv({ nested: { mail: "{{MAIL_HOST}}" } }, { prefix: "NITRO_" })).toThrow(
-        'Environment variable `MAIL_HOST` used in runtime config "nested_mail" is not set.'
+    it("throws for unset variables without a default and recovers once set", () => {
+      vi.stubEnv("MAIL_USER", "{{literal}}");
+      virtualRuntimeConfig.runtimeConfig = { user: "{{MAIL_USER}}", hosts: ["{{MAIL_HOST}}"] };
+      expect(() => useRuntimeConfig()).toThrow(
+        "Environment variable `MAIL_HOST` used in runtime config is not set."
       );
+      vi.stubEnv("MAIL_HOST", "localhost");
+      expect(useRuntimeConfig()).toEqual({ user: "{{literal}}", hosts: ["localhost"] });
     });
 
-    it("does not expand route rules", () => {
-      const config = {
-        nitro: { routeRules: { "/{{MAIL_HOST}}": { redirect: "/{{MAIL_HOST}}" } } },
+    it("does not expand the internal `nitro` namespace", () => {
+      const nitro = {
+        routeRules: { "/{{MAIL_HOST}}": { redirect: "/{{MAIL_HOST}}" } },
+        openAPI: { meta: { description: "Use {{token}}" } },
       };
-      expect(applyEnv(config, { prefix: "NITRO_" })).toEqual(config);
-    });
-
-    it("applies to useRuntimeConfig()", () => {
-      virtualRuntimeConfig.runtimeConfig = { mail: "{{MAIL_HOST}}" };
-      vi.stubEnv("MAIL_HOST", "http://localhost");
-      expect(useRuntimeConfig()).toEqual({ mail: "http://localhost" });
+      virtualRuntimeConfig.runtimeConfig = { nitro: structuredClone(nitro) };
+      expect(useRuntimeConfig().nitro).toEqual(nitro);
     });
   });
 });

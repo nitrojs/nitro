@@ -25,13 +25,18 @@ import { expandEnv } from '#nitro/runtime/env-expansion'
 ${driverImports.map((i) => genImport(i, genSafeVariableName(i))).join("\n")}
 
 export function initKV() {
+  // Expand all options first, so that an unset variable throws before any driver is created
+  const options = [
+    ${mounts
+      .map(
+        (m) => `expandEnv(${genDriverOptions(nitro, m)}, ${JSON.stringify(`kv mount "${m.path}"`)})`
+      )
+      .join(",\n    ")}
+  ]
   const storage = createStorage({})
   storage.mount('/assets', assets)
   ${mounts
-    .map(
-      (m) =>
-        `storage.mount('${m.path}', ${genSafeVariableName(m.driver)}(expandEnv(${genDriverOptions(nitro, m)}, ${JSON.stringify(`kv mount "${m.path}"`)})))`
-    )
+    .map((m, i) => `storage.mount('${m.path}', ${genSafeVariableName(m.driver)}(options[${i}]))`)
     .join("\n")}
   return ${tracingEnabled ? "withTracing(storage)" : "storage"}
 }

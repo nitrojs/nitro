@@ -13,7 +13,9 @@ function getRuntimeConfig() {
     prefix: "NITRO_",
     altPrefix: runtimeConfig.nitro?.envPrefix ?? env?.NITRO_ENV_PREFIX ?? "_",
   });
-  return runtimeConfig;
+  // The `nitro` namespace is internal config (route rules, OpenAPI meta) and is not expanded
+  const { nitro: _, ...userConfig } = runtimeConfig;
+  return Object.assign(runtimeConfig, expandEnv(userConfig, "runtime config"));
 }
 
 // ---- utils ----
@@ -53,9 +55,6 @@ export function applyEnv(
       }
     } else {
       obj[key] = envValue ?? obj[key];
-    }
-    if (typeof obj[key] === "string") {
-      obj[key] = expandEnv(obj[key], `runtime config "${subKey}"`);
     }
   }
   return obj;

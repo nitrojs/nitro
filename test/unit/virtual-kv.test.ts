@@ -64,7 +64,7 @@ describe("virtual/kv template", () => {
       createNitroStub(undefined, { "/data": { driver: "fs", base: "./data" } })
     ).template();
     expect(template).toContain(
-      `storage.mount('/data', unstorage_47drivers_47fs(expandEnv({ ...{"base":"./data"}, lib: () => import("chokidar") }, "kv mount \\"/data\\"")))`
+      `expandEnv({ ...{"base":"./data"}, lib: () => import("chokidar") }, "kv mount \\"/data\\"")`
     );
   });
 
@@ -84,9 +84,7 @@ describe("virtual/kv template", () => {
     const template = await kv(
       createNitroStub(undefined, { "/cache": { driver: "redis", base: "cache" } })
     ).template();
-    expect(template).toContain(
-      `storage.mount('/cache', unstorage_47drivers_47redis(expandEnv({"base":"cache"}, "kv mount \\"/cache\\"")))`
-    );
+    expect(template).toContain(`expandEnv({"base":"cache"}, "kv mount \\"/cache\\"")`);
     expect(template).not.toContain("ioredis");
   });
 
@@ -98,9 +96,7 @@ describe("virtual/kv template", () => {
     const nitro = createNitroStub(undefined, { "/data": { driver: "fs", base: "./data" } });
     nitro.options.rootDir = rootDir;
     const template = await kv(nitro).template();
-    expect(template).toContain(
-      `storage.mount('/data', unstorage_47drivers_47fs(expandEnv({"base":"./data"}, "kv mount \\"/data\\"")))`
-    );
+    expect(template).toContain(`expandEnv({"base":"./data"}, "kv mount \\"/data\\"")`);
     expect(template).not.toContain("chokidar");
   });
 
@@ -114,12 +110,24 @@ describe("virtual/kv template", () => {
       ).template();
       expect(template).toContain(`import { expandEnv } from '#nitro/runtime/env-expansion'`);
       expect(template).toContain(
-        `storage.mount('/cache', unstorage_47drivers_47redis(expandEnv({"url":"{{ NITRO_TEST_REDIS_URL }}"}, "kv mount \\"/cache\\"")))`
+        `expandEnv({"url":"{{ NITRO_TEST_REDIS_URL }}"}, "kv mount \\"/cache\\"")`
       );
       expect(template).not.toContain("build-time-secret");
     } finally {
       delete process.env.NITRO_TEST_REDIS_URL;
     }
+  });
+
+  it("expands the options of all mounts before creating any driver", async () => {
+    const template = await kv(
+      createNitroStub(undefined, {
+        "/data": { driver: "fs", base: "./data" },
+        "/cache": { driver: "redis", url: "{{REDIS_URL}}" },
+      })
+    ).template();
+    expect(template).toContain("storage.mount('/data', unstorage_47drivers_47fs(options[0]))");
+    expect(template).toContain("storage.mount('/cache', unstorage_47drivers_47redis(options[1]))");
+    expect(template.lastIndexOf("expandEnv(")).toBeLessThan(template.indexOf("storage.mount("));
   });
 
   it("does not override a user provided `lib` option", async () => {
