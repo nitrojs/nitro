@@ -334,15 +334,25 @@ describe("ensureDep (version check)", () => {
   });
 
   it.each([
-    // Prerelease ranges (`unstorage`, `unenv`) compare majors
+    // Prerelease ranges (`unstorage`, `unenv`)
+    ["2.0.0-alpha.9", "^2.0.0-alpha.10", true],
+    ["2.0.0-alpha.11", "^2.0.0-beta.0", true],
     ["1.17.5", "^2.0.0-alpha.10", true],
     ["1.10.0", "^2.0.0-rc.24", true],
     ["2.0.0-alpha.10", "^2.0.0-alpha.10", false],
     ["2.1.0", "^2.0.0-alpha.10", false],
-    // `0.x` ranges (`db0`) compare minors
+    // `0.x` ranges (`db0`)
     ["0.3.0", "^0.4.1", true],
+    ["0.4.0", "^0.4.1", true],
     ["0.4.5", "^0.4.1", false],
     ["1.0.0", "^0.4.1", true],
+    // Older minor or patch (`rolldown`)
+    ["1.4.0", "^1.5.1", true],
+    ["1.5.0", "^1.5.1", true],
+    ["1.5.1", "^1.5.1", false],
+    ["1.10.0", "^1.5.1", false],
+    ["4.0.0", "^4 || ^5.1.0", false],
+    ["5.0.0", "^4 || ^5.1.0", true],
     // Simple ranges
     ["8.0.0-beta.1", "^8", false],
     ["7.2.0", "^7 || ^8", false],
@@ -515,11 +525,22 @@ describe("explicit dependency paths (`deps.paths`)", () => {
     expect(consola.warn).toHaveBeenCalledWith(expect.stringContaining("`rolldown@0.1.0`"));
   });
 
+  it("checks the version of `rolldown` installed in the project", async () => {
+    const { importRolldown } = await import("../../src/build/rolldown/_import.ts");
+    const dir = createProject();
+    installStub("rolldown", dir, "1.4.0");
+    await importRolldown(dir);
+    await importRolldown(dir);
+    expect(consola.warn).toHaveBeenCalledExactlyOnceWith(
+      expect.stringContaining("`rolldown@1.4.0`")
+    );
+  });
+
   it("checks the version of an explicit path", async () => {
     const pkgDir = createFrameworkDep("1.0.0");
     const paths = { [missingDep.id]: pkgDir };
     await ensureDep({ ...missingDep, dir: createProject(), deps: { paths }, version: "^2.0.0" });
-    expect(consola.warn).toHaveBeenCalledWith(expect.stringContaining("requires `^2.0.0`"));
+    expect(consola.warn).toHaveBeenCalledWith(expect.stringContaining("`^2.0.0` is recommended"));
   });
 
   it("throws for an explicit path that is not the package", async () => {
