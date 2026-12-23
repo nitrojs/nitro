@@ -154,8 +154,7 @@ export function matchesIgnorePattern(path: string, pattern: IgnorePattern) {
   }
 
   if (pattern instanceof RegExp) {
-    pattern.lastIndex = 0;
-    return pattern.test(path);
+    return path.search(pattern) !== -1;
   }
 
   return false;
