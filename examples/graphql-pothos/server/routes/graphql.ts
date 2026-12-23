@@ -1,14 +1,10 @@
 import { createYoga } from "graphql-yoga";
-import { defineEventHandler, defineLazyEventHandler, type H3Event } from "nitro/h3";
+import { defineHandler, type H3Event } from "nitro";
 import { schema } from "../graphql/schema.ts";
 
-export default defineLazyEventHandler(() => {
-  const yoga = createYoga<{ event: H3Event }>({
-    schema,
-    fetchAPI: { Response },
-  });
-
-  return defineEventHandler((event) => {
-    return yoga.handleRequest(event.req as Request, { event });
-  });
+const yoga = createYoga<{ event: H3Event }>({
+  schema,
+  fetchAPI: { Response },
 });
+
+export default defineHandler((event) => yoga.handleRequest(event.req as Request, { event }));

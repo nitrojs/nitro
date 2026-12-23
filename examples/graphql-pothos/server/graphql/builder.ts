@@ -1,16 +1,15 @@
 import SchemaBuilder from "@pothos/core";
-import type { H3Event } from "nitro/h3";
+import type { H3Event } from "nitro";
 
 export const builder = new SchemaBuilder<{
   Context: { event: H3Event };
 }>({});
-builder.queryType({});
-// builder.mutationType({})
-// builder.subscriptionType({})
 
-// Do not include in production
+builder.queryType({});
+
+// Make the builder depend on the schema in development, so that editing a schema file
+// also reloads the builder (otherwise types are registered twice)
+// https://github.com/hayes/pothos/issues/49#issuecomment-836056530
 if (import.meta.dev) {
-  // Tell vite to reload the builder when schema changes
-  // https://github.com/hayes/pothos/issues/49#issuecomment-836056530
   import("./schema.ts");
 }

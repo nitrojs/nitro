@@ -12,11 +12,11 @@ Comment.implement({
     author: t.field({
       type: User,
       nullable: true,
-      resolve: (comment) => [...Users.values()].find((user) => user.id === comment.authorId),
+      resolve: (comment) => Users.get(comment.authorId),
     }),
     post: t.field({
       type: Post,
-      resolve: (comment) => [...Posts.values()].find((post) => post.id === comment.postId),
+      resolve: (comment) => Posts.get(comment.postId),
     }),
   }),
 });

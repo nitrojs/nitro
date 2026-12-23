@@ -15,7 +15,7 @@ Post.implement({
     author: t.field({
       type: User,
       nullable: true,
-      resolve: (post) => [...Users.values()].find((user) => user.id === post.authorId),
+      resolve: (post) => Users.get(post.authorId),
     }),
     comments: t.field({
       type: [Comment],

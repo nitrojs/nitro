@@ -4,40 +4,45 @@ Build a GraphQL API using Pothos for schema definition and GraphQL Yoga for requ
 
 ```ts [server/routes/graphql.ts]
 import { createYoga } from "graphql-yoga";
-import { defineEventHandler, defineLazyEventHandler, type H3Event } from "nitro/h3";
+import { defineHandler, type H3Event } from "nitro";
 import { schema } from "../graphql/schema.ts";
 
-export default defineLazyEventHandler(() => {
-  const yoga = createYoga<{ event: H3Event }>({
-    schema,
-    fetchAPI: { Response },
-  });
-
-  return defineEventHandler((event) => {
-    return yoga.handleRequest(event.req as Request, { event });
-  });
+const yoga = createYoga<{ event: H3Event }>({
+  schema,
+  fetchAPI: { Response },
 });
+
+export default defineHandler((event) => yoga.handleRequest(event.req as Request, { event }));
 ```
 
-The route uses `defineLazyEventHandler` to create the Yoga instance once and reuse it across requests. The GraphQL endpoint is available at `/graphql`.
+The Yoga instance is created once and reused across requests. The GraphQL endpoint is available at `/graphql`, and opening it in a browser shows the GraphiQL playground.
 
 ## Schema Builder
 
 ```ts [server/graphql/builder.ts]
 import SchemaBuilder from "@pothos/core";
-import type { H3Event } from "nitro/h3";
+import type { H3Event } from "nitro";
 
 export const builder = new SchemaBuilder<{
   Context: { event: H3Event };
 }>({});
+
 builder.queryType({});
+
+// Make the builder depend on the schema in development, so that editing a schema file
+// also reloads the builder (otherwise types are registered twice)
+// https://github.com/hayes/pothos/issues/49#issuecomment-836056530
+if (import.meta.dev) {
+  import("./schema.ts");
+}
 ```
 
-Create a typed schema builder with the H3 event in context. Schema files are auto-loaded via `import.meta.glob`:
+Create a typed schema builder with the H3 event in context, so resolvers can access the current request. Schema files are auto-loaded via `import.meta.glob`:
 
 ```ts [server/graphql/schema.ts]
 import { builder } from "./builder.ts";
 
+// Run all side effects to add the fields
 import.meta.glob("./schema/**/*.ts", { eager: true });
 
 export const schema = builder.toSchema();
@@ -63,7 +68,7 @@ Post.implement({
     author: t.field({
       type: User,
       nullable: true,
-      resolve: (post) => [...Users.values()].find((user) => user.id === post.authorId),
+      resolve: (post) => Users.get(post.authorId),
     }),
     comments: t.field({
       type: [Comment],
