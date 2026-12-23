@@ -1,3 +1,4 @@
+import type { NitroBuildInfo } from "nitro/types";
 import type { ServerHandler, ServerRequest } from "srvx";
 import type { LoadOptions } from "srvx/loader";
 import { spawn } from "node:child_process";
@@ -30,6 +31,8 @@ export interface PreviewOptions {
   /** Explicit build output directory, resolved relative to `rootDir` (defaults to the last build output). */
   outputDir?: string;
   loader?: LoadOptions;
+  /** Print the summary of the build (enabled by default). */
+  printBuildInfo?: boolean;
 }
 
 export async function startPreview(opts: PreviewOptions): Promise<PreviewInstance> {
@@ -44,21 +47,9 @@ export async function startPreview(opts: PreviewOptions): Promise<PreviewInstanc
     );
   }
 
-  const info = [
-    ["Build Directory:", prettyPath(outputDir)],
-    ["Date:", buildInfo.date && new Date(buildInfo.date).toLocaleString()],
-    ["Nitro Version:", buildInfo.versions.nitro],
-    ["Nitro Preset:", buildInfo.preset],
-    buildInfo.framework?.name !== "nitro" && [
-      "Framework:",
-      buildInfo.framework?.name +
-        (buildInfo.framework?.version ? ` (v${buildInfo.framework.version})` : ""),
-    ],
-  ].filter((i) => i && i[1]) as [string, string][];
-  consola.box({
-    title: " [Build Info] ",
-    message: info.map((i) => `- ${i[0]} ${i[1]}`).join("\n"),
-  });
+  if (opts.printBuildInfo !== false) {
+    printBuildInfo(outputDir, buildInfo);
+  }
 
   if (buildInfo.date) {
     await warnOutdatedBuild(opts.rootDir, buildInfo.date);
@@ -263,4 +254,22 @@ function setUnsetEnv(entries: [string, string][]) {
       process.env[key] = val;
     }
   }
+}
+
+function printBuildInfo(outputDir: string, buildInfo: NitroBuildInfo) {
+  const info = [
+    ["Build Directory:", prettyPath(outputDir)],
+    ["Date:", buildInfo.date && new Date(buildInfo.date).toLocaleString()],
+    ["Nitro Version:", buildInfo.versions.nitro],
+    ["Nitro Preset:", buildInfo.preset],
+    buildInfo.framework?.name !== "nitro" && [
+      "Framework:",
+      buildInfo.framework?.name +
+        (buildInfo.framework?.version ? ` (v${buildInfo.framework.version})` : ""),
+    ],
+  ].filter((i) => i && i[1]) as [string, string][];
+  consola.box({
+    title: " [Build Info] ",
+    message: info.map((i) => `- ${i[0]} ${i[1]}`).join("\n"),
+  });
 }
