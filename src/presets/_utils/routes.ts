@@ -4,7 +4,7 @@ import { parseURL } from "ufo";
 
 const CATCH_ALL_RE = /\*\*(?::\w+)?/g;
 const METHOD_KEY_RE = /^([A-Za-z]+)\s+(\/.*)$/;
-const HTTP_METHODS = new Set([
+export const HTTP_METHODS = new Set([
   "GET",
   "HEAD",
   "POST",

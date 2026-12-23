@@ -46,7 +46,7 @@ export function generateBuildConfig(nitro: Nitro, o11Routes?: ObservabilityRoute
         : nitro._prerenderedRoutes
     ),
     routes: [
-      // Header-only rules, and the headers of CDN redirects and rewrites for the paths they skip
+      // Header rules, including those of CDN redirects and rewrites
       // (least specific first, so more specific headers override on `continue`)
       ...getHeaderRoutes(ctx),
       // CORS headers of public asset dirs, which the server function does not serve
