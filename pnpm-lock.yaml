@@ -118,8 +118,8 @@ importers:
         specifier: ^0.4.3
         version: 0.4.3(magicast@0.5.5)
       c12:
-        specifier: 4.0.0-rc.4
-        version: 4.0.0-rc.4(dotenv@18.0.10)(giget@3.3.2)(jiti@2.7.0)(magicast@0.5.5)
+        specifier: 4.0.0-rc.5
+        version: 4.0.0-rc.5(dotenv@18.0.10)(giget@3.3.2)(jiti@2.7.0)(magicast@0.5.5)
       changelogen:
         specifier: ^0.6.2
         version: 0.6.2(magicast@0.5.5)
@@ -4460,6 +4460,23 @@ packages:
 
   c12@4.0.0-rc.4:
     resolution: {integrity: sha512-SdcZfDXUc7ownRiqbEf5yjaVlbWN9GuWS6SSPlKJ1cFOQYMrb1ouU8YWxZoPfXZbF/tw+f4HjjJS0tlXQJfkEg==}
+    peerDependencies:
+      dotenv: '*'
+      giget: '>=3.3.1'
+      jiti: '*'
+      magicast: '*'
+    peerDependenciesMeta:
+      dotenv:
+        optional: true
+      giget:
+        optional: true
+      jiti:
+        optional: true
+      magicast:
+        optional: true
+
+  c12@4.0.0-rc.5:
+    resolution: {integrity: sha512-1xvQrJD/gzpThDOWpZGXP1yw+eevOQ52o6g/Owi1/VICF44yZMj5/hN9lPrU7z0ucjTzYGpnpD+gGBJIwkf4Tg==}
     peerDependencies:
       dotenv: '*'
       giget: '>=3.3.1'
@@ -11283,6 +11300,20 @@ snapshots:
       magicast: 0.5.5
 
   c12@4.0.0-rc.4(dotenv@18.0.10)(giget@3.3.2)(jiti@2.7.0)(magicast@0.5.5):
+    dependencies:
+      confbox: 0.3.2
+      defu: 6.1.7
+      exsolve: 1.3.1
+      pathe: 2.0.3
+      pkg-types: 2.4.0
+      rc9: 3.1.0
+    optionalDependencies:
+      dotenv: 18.0.10
+      giget: 3.3.2
+      jiti: 2.7.0
+      magicast: 0.5.5
+
+  c12@4.0.0-rc.5(dotenv@18.0.10)(giget@3.3.2)(jiti@2.7.0)(magicast@0.5.5):
     dependencies:
       confbox: 0.3.2
       defu: 6.1.7

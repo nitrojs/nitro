@@ -113,7 +113,7 @@
     "@vercel/queue": "^0.12.1",
     "@vitest/coverage-v8": "^5.1.2",
     "automd": "^0.4.3",
-    "c12": "4.0.0-rc.4",
+    "c12": "4.0.0-rc.5",
     "changelogen": "^0.6.2",
     "chokidar": "^6.0.1",
     "citty": "^0.2.2",
