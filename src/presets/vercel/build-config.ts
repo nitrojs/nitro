@@ -16,6 +16,7 @@ import {
   getPublicAssetCorsRoutes,
   getPublicAssetRoutes,
   getRedirectAndProxyRoutes,
+  hasStaticNotFound,
 } from "./routes.ts";
 import { getVercelBuildOutputSchedules, getVercelSchedulesMode } from "./schedules.ts";
 
@@ -29,13 +30,20 @@ export function generateBuildConfig(nitro: Nitro, o11Routes?: ObservabilityRoute
     routeRules: nitro.options.routeRules,
   });
 
+  const staticNotFound = hasStaticNotFound(nitro);
+
   const config = defu(nitro.options.vercel?.config, {
     version: 3,
     framework: {
       name: nitro.options.framework.name,
       version: nitro.options.framework.version,
     },
-    overrides: getPrerenderOverrides(nitro._prerenderedRoutes),
+    overrides: getPrerenderOverrides(
+      // The static 404 route needs `404.html` at its own path, even when prerendered from `/404`
+      staticNotFound
+        ? nitro._prerenderedRoutes?.filter((route) => route.fileName !== "/404.html")
+        : nitro._prerenderedRoutes
+    ),
     routes: [
       // Header-only rules, and the headers of CDN redirects and rewrites for the paths they skip
       // (least specific first, so more specific headers override on `continue`)
@@ -73,7 +81,7 @@ export function generateBuildConfig(nitro: Nitro, o11Routes?: ObservabilityRoute
     ...getFunctionRuleRoutes(nitro, ctx),
     // Observability routes
     ...getObservabilityFunctionRoutes(o11Routes, ctx),
-    ...getFallbackRoutes(nitro)
+    ...getFallbackRoutes(nitro, ctx, { staticNotFound })
   );
 
   return config;
