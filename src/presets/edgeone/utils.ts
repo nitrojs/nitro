@@ -15,6 +15,7 @@ import { writeFile } from "../../utils/fs.ts";
 import { getPublicAssetCorsHeaders } from "../_utils/cors.ts";
 import { getOptOutPaths, getOptOuts } from "../_utils/redirects.ts";
 import {
+  REGEX_GROUP_RE,
   findShadowedRoute,
   hasHeaders,
   parseRouteKey,
@@ -22,7 +23,6 @@ import {
   sortRoutes,
 } from "../_utils/routes.ts";
 
-const NAMED_GROUP_RE = /\(\?<(?![=!])[^>]+>/g;
 const LOOKAROUND_RE = /(?<!\\)\(\?<?[=!]/;
 
 type SourceRoute = {
@@ -221,5 +221,5 @@ function isRE2(src: RegExp): boolean {
  * since Go 1.22. Group numbers, and so `$n` references, are unchanged.
  */
 function toRE2(src: RegExp): string {
-  return src.source.replace(NAMED_GROUP_RE, "(");
+  return src.source.replace(REGEX_GROUP_RE, (token, name) => (name ? "(" : token));
 }

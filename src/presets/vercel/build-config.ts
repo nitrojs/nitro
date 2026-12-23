@@ -2,6 +2,7 @@ import { defu } from "defu";
 import mime from "mime";
 import type { Nitro, PrerenderRoute } from "nitro/types";
 import { withoutLeadingSlash } from "ufo";
+import { REGEX_GROUP_RE } from "../_utils/routes.ts";
 import type { VercelBuildConfigV3 } from "./types.ts";
 import { type ObservabilityRoute, SURROUNDING_SLASH_RE } from "./functions.ts";
 import {
@@ -87,8 +88,6 @@ export function generateBuildConfig(nitro: Nitro, o11Routes?: ObservabilityRoute
   return withPlainDuplicateGroups(config);
 }
 
-const NAMED_GROUP_RE = /\(\?<(?![=!])([^>]+)>/g;
-
 /**
  * Make the groups that share a name in a route regex plain. rou3 repeats a name in
  * each alternative of a pattern such as `/a/{b}?/**`, but Vercel fails every request
@@ -100,9 +99,9 @@ function withPlainDuplicateGroups(config: VercelBuildConfigV3): VercelBuildConfi
     if (!("src" in route) || !route.src) {
       continue;
     }
-    const names = Array.from(route.src.matchAll(NAMED_GROUP_RE), (match) => match[1]);
-    route.src = route.src.replace(NAMED_GROUP_RE, (group, name) =>
-      names.indexOf(name) === names.lastIndexOf(name) ? group : "("
+    const names = Array.from(route.src.matchAll(REGEX_GROUP_RE), (match) => match[1]);
+    route.src = route.src.replace(REGEX_GROUP_RE, (token, name) =>
+      name && names.indexOf(name) !== names.lastIndexOf(name) ? "(" : token
     );
   }
   return config;

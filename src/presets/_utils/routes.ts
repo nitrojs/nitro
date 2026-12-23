@@ -23,7 +23,7 @@ const SPLAT_SEGMENT_RE = /^[^*:?+(){}]*\*[^*:?+(){}]*$/;
 const TRAILING_CATCH_ALL_RE = /\/\*\*$/;
 const NAMED_TRAILING_CATCH_ALL_RE = /\/\*\*(?::[^/]+)?$/;
 // Capturing groups with their name, and the escapes and character classes to skip
-const REGEX_GROUP_RE = /\\.|\[(?:\\.|[^\]\\])*\]|\((?:\?<(?![=!])([^>]+)>|(?!\?))/g;
+export const REGEX_GROUP_RE = /\\.|\[(?:\\.|[^\]\\])*\]|\((?:\?<(?![=!])([^>]+)>|(?!\?))/g;
 
 type PlatformRouteFile = "_redirects" | "_headers";
 

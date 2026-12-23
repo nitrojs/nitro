@@ -144,6 +144,14 @@ describe("vercel config with `**` in a target", () => {
     }
   });
 
+  it("only rewrites real groups in the routes of the user config", async () => {
+    const sources = [String.raw`^/[(?<x>]+/[(?<x>]+$`, String.raw`^/\(?<x>/\(?<x>$`];
+    const routes = await buildRoutes({
+      vercel: { config: { version: 3, routes: sources.map((src) => ({ src, dest: "/x" })) } },
+    });
+    expect(routes.slice(0, 2).map((route) => route.src)).toEqual(sources);
+  });
+
   it("fills in a named catch-all", () => {
     expect(resolve("/base/named/x/y")).toBe("/new/x/y/end");
   });
