@@ -302,22 +302,77 @@ describe("netlify _redirects and _headers", () => {
     );
   });
 
-  it("does not force redirects that a more specific rule opts out of", async () => {
+  it("keeps paths that a more specific rule opts out of a redirect", async () => {
+    const { dir, nitro } = await createNitro({
+      baseURL: "/base/",
+      routeRules: {
+        "/old/**": { redirect: { to: "/new/**", status: 302 } },
+        "/old/keep/**": { redirect: false },
+        "/old/keep/sub": { redirect: { to: "/sub", status: 302 } },
+        "/old/user/:id": { redirect: false },
+        "/unrelated": { redirect: false },
+      },
+    });
+    await writeRedirects(nitro);
+    const lines = (await readFile(join(dir, "public/_redirects"), "utf8")).trim().split("\n");
+    expect(lines.at(-1)).toBe("/base/old/*\t/new/:splat\t302!");
+    expect(lines.indexOf("/base/old/keep/sub\t/sub\t302!")).toBeLessThan(
+      lines.indexOf("/base/old/keep/*\t/base/old/keep/:splat\t200")
+    );
+    expect(lines).toContain("/base/old/keep/*\t/base/old/keep/:splat\t200");
+    expect(lines).toContain("/base/old/user/:id\t/base/old/user/:id\t200");
+    expect(lines).toHaveLength(4);
+    expect(nitro.logger.warn).not.toHaveBeenCalled();
+  });
+
+  it("does not force redirects with an opt-out that `_redirects` cannot express", async () => {
     const { dir, nitro } = await createNitro({
       routeRules: {
         "/old/**": { redirect: { to: "/new/**", status: 302 } },
-        "/old/keep": { redirect: false },
-        "/old/keep/sub": { redirect: { to: "/sub", status: 302 } },
+        "GET /old/keep": { redirect: false },
         "/other/**": { redirect: { to: "/o/**", status: 302 } },
       },
     });
     await writeRedirects(nitro);
     expect(await readFile(join(dir, "public/_redirects"), "utf8")).toBe(
-      "/other/*\t/o/:splat\t302!\n/old/keep/sub\t/sub\t302!\n/old/*\t/new/:splat\t302\n"
+      "/other/*\t/o/:splat\t302!\n/old/*\t/new/:splat\t302\n"
     );
     expect(nitro.logger.warn).toHaveBeenCalledTimes(1);
     expect(nitro.logger.warn).toHaveBeenCalledWith(
-      expect.stringMatching(/`\/old\/\*\*`.*`\/old\/keep`/)
+      expect.stringMatching(/`\/old\/\*\*`.*`GET \/old\/keep`/)
+    );
+  });
+
+  // Netlify ignores a splat rule at its own target, unless the target has a query
+  it("does not redirect requests that are already at the target in a loop", async () => {
+    const { dir, nitro } = await createNitro({
+      routeRules: {
+        "/docs/**": { redirect: { to: "/docs/v2/**", status: 302 } },
+        "/query/**": { redirect: { to: "/query/x?y=1", status: 302 } },
+        "/user/:id": { redirect: { to: "/user/me", status: 302 } },
+      },
+    });
+    await writeRedirects(nitro);
+    const redirects = await readFile(join(dir, "public/_redirects"), "utf8");
+    expect(redirects).toContain("/user/me\t/user/me\t200\n/user/:id\t/user/me\t302!\n");
+    expect(redirects).toContain("/query/x\t/query/x\t200\n/query/*\t/query/x?y=1\t302!\n");
+    expect(redirects).toContain("/docs/*\t/docs/v2/:splat\t302!\n");
+    expect(redirects).not.toContain("/docs/v2/*");
+  });
+
+  it("answers paths kept out of a redirect with the 404 page in static builds", async () => {
+    const { dir, nitro } = await createNitro({
+      static: true,
+      baseURL: "/base/",
+      routeRules: {
+        "/old/**": { redirect: { to: "/new/**", status: 302 } },
+        "/old/keep/**": { redirect: false },
+      },
+    });
+    await writeFile(join(dir, "public/404.html"), "");
+    await writeRedirects(nitro);
+    expect(await readFile(join(dir, "public/_redirects"), "utf8")).toBe(
+      "/base/old/keep/*\t/base/404.html\t404\n/base/old/*\t/new/:splat\t302!\n/base/* /base/404.html 404"
     );
   });
 

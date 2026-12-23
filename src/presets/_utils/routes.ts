@@ -96,6 +96,14 @@ export function isSplatExpressible(route: string, opts: { file: PlatformRouteFil
 }
 
 /**
+ * Whether a route rule can be written to `_redirects`: without a method, in a
+ * path syntax that the file can express (see {@link skipUnsupportedRoute}).
+ */
+export function isWritableRedirect(route: string): boolean {
+  return !unsupportedReason(route, "_redirects");
+}
+
+/**
  * The first of the `skipped` route rule keys whose requests `route` also
  * matches, unless `route` is more specific. Where the first match wins, it
  * would answer requests that the runtime gives to the skipped rule.
