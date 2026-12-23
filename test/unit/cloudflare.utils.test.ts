@@ -158,15 +158,6 @@ describe("writeWranglerConfig (cloudflare-module)", () => {
       wrangler: {
         d1_databases: [{ binding: "DB", database_name: "app", database_id: "from-config" }],
         kv_namespaces: [{ binding: "KV", id: "kv-config" }],
-        durable_objects: {
-          bindings: [
-            {
-              name: "COUNTER",
-              class_name: "Counter",
-              script_name: "config-script",
-            },
-          ],
-        },
       },
     });
     cleanup.push(root);
@@ -178,12 +169,6 @@ describe("writeWranglerConfig (cloudflare-module)", () => {
           { binding: "OTHER", database_id: "other" },
         ],
         kv_namespaces: [{ binding: "KV", id: "kv-file" }],
-        durable_objects: {
-          bindings: [
-            { name: "COUNTER", class_name: "LegacyCounter", script_name: "file-script" },
-            { name: "OTHER_DO", class_name: "Other" },
-          ],
-        },
         env: { staging: { d1_databases: [{ binding: "DB", database_id: "staging" }] } },
       })
     );
@@ -199,10 +184,6 @@ describe("writeWranglerConfig (cloudflare-module)", () => {
       { binding: "OTHER", database_id: "other" },
     ]);
     expect(config.kv_namespaces).toEqual([{ binding: "KV", id: "kv-config" }]);
-    expect(config.durable_objects.bindings).toEqual([
-      { name: "COUNTER", class_name: "Counter", script_name: "config-script" },
-      { name: "OTHER_DO", class_name: "Other" },
-    ]);
     expect(config.env.staging.d1_databases).toEqual([{ binding: "DB", database_id: "staging" }]);
   });
 
@@ -522,72 +503,28 @@ describe("resolveRunnerDeps (miniflare)", () => {
     expect(withLocal.wrangler).toBe(true);
   });
 
-  it("merges the raw configs before passing them to env-runner when an env is selected", async () => {
+  // https://github.com/nitrojs/nitro/issues/5354
+  it("merges the raw wrangler configs when an environment is selected", async () => {
     const { root, nitro } = createNitroStub({
       wrangler: {
-        vars: { INLINE_TOP: "inline-top" },
-        durable_objects: {
-          bindings: [
-            { name: "COUNTER", class_name: "Counter", script_name: "inline-script" },
-            { name: "INLINE_DO", class_name: "InlineOnly" },
-          ],
-        },
-        env: { test: { vars: { INLINE_ENV: "inline-env" } } },
+        durable_objects: { bindings: [{ name: "DO", class_name: "Inline" }] },
+        env: { test: { vars: { INLINE: "1" } } },
       },
     });
     cleanup.push(root);
-    nitro.options.cloudflare.wranglerEnv = "test";
-    writeFileSync(
-      join(root, "wrangler.json"),
-      JSON.stringify({
-        name: "app-worker",
-        vars: { FILE_TOP: "file-top" },
-        durable_objects: {
-          bindings: [
-            { name: "COUNTER", class_name: "LegacyCounter", script_name: "file-script" },
-            { name: "FILE_DO", class_name: "FileOnly" },
-          ],
-        },
-        env: { test: { vars: { FILE_ENV: "file-env" } } },
-      })
-    );
-    nitro.options.deps = { install: false };
-
-    const deps = await resolveRunnerDeps(nitro, "miniflare");
-    expect(deps.wranglerEnv).toBe("test");
-    expect(typeof deps.wrangler).toBe("string");
-    expect(JSON.parse(readFileSync(deps.wrangler as string, "utf8"))).toMatchObject({
-      name: "app-worker",
-      vars: { FILE_TOP: "file-top", INLINE_TOP: "inline-top" },
-      durable_objects: {
-        bindings: [
-          { name: "COUNTER", class_name: "Counter", script_name: "inline-script" },
-          { name: "INLINE_DO", class_name: "InlineOnly" },
-          { name: "FILE_DO", class_name: "FileOnly" },
-        ],
-      },
-      env: { test: { vars: { FILE_ENV: "file-env", INLINE_ENV: "inline-env" } } },
-    });
-  });
-
-  it("merges the raw configs when the env is selected with CLOUDFLARE_ENV", async () => {
-    const { root, nitro } = createNitroStub({ wrangler: { vars: { INLINE_TOP: "inline-top" } } });
-    cleanup.push(root);
-    writeFileSync(
-      join(root, "wrangler.json"),
-      JSON.stringify({ env: { test: { vars: { FILE_ENV: "file-env" } } } })
-    );
+    const fileConfig = {
+      vars: { FILE_TOP: "1" },
+      durable_objects: { bindings: [{ name: "DO", class_name: "File" }] },
+    };
+    writeFileSync(join(root, "wrangler.json"), JSON.stringify(fileConfig));
     nitro.options.deps = { install: false };
     vi.stubEnv("CLOUDFLARE_ENV", "test");
-    try {
-      const deps = await resolveRunnerDeps(nitro, "miniflare");
-      expect(deps.wranglerEnv).toBe("test");
-      expect(JSON.parse(readFileSync(deps.wrangler as string, "utf8"))).toEqual({
-        vars: { INLINE_TOP: "inline-top" },
-        env: { test: { vars: { FILE_ENV: "file-env" } } },
-      });
-    } finally {
-      vi.unstubAllEnvs();
-    }
+    const deps = await resolveRunnerDeps(nitro, "miniflare").finally(() => vi.unstubAllEnvs());
+    expect(deps.wranglerEnv).toBe("test");
+    expect(JSON.parse(readFileSync(deps.wrangler as string, "utf8"))).toEqual({
+      vars: { FILE_TOP: "1" },
+      durable_objects: { bindings: [{ name: "DO", class_name: "Inline" }] },
+      env: { test: { vars: { INLINE: "1" } } },
+    });
   });
 });

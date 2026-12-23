@@ -3,11 +3,12 @@ import type { WranglerConfig, CloudflarePagesRoutes } from "./types.ts";
 import { existsSync } from "node:fs";
 import { readFile, rename } from "node:fs/promises";
 import { writeFile } from "../_utils/fs.ts";
+import { parseTOML, parseJSONC } from "confbox";
 import { readGitConfig, readPackageJSON } from "pkg-types";
-import { defu } from "defu";
+import { createDefu, defu } from "defu";
 import { glob } from "tinyglobby";
 import { compareRoutes } from "rou3";
-import { dirname, join, relative, resolve } from "pathe";
+import { dirname, extname, join, relative, resolve } from "pathe";
 import {
   joinURL,
   withLeadingSlash,
@@ -28,12 +29,7 @@ import {
   sortRoutes,
 } from "../_utils/routes.ts";
 import { extendEnv } from "../../build/env.ts";
-import {
-  findWranglerConfig,
-  hasParentWranglerConfig,
-  mergeWranglerConfig,
-  readWranglerConfig,
-} from "../../utils/wrangler.ts";
+import { findWranglerConfig, hasParentWranglerConfig } from "../../utils/wrangler.ts";
 
 // https://github.com/nitrojs/nitro/issues/4527
 const NODEJS_COMPAT_SUPPORTED_FROM_DATE = "2024-09-23";
@@ -407,10 +403,36 @@ export async function enableNodeCompat(nitro: Nitro) {
   }
 }
 
+// Wrangler accepts comments and trailing commas in both JSON formats
+const parseWranglerJSON = (text: string) => parseJSONC(text, { allowTrailingComma: true });
+
+const extensionParsers = {
+  ".json": parseWranglerJSON,
+  ".jsonc": parseWranglerJSON,
+  ".toml": parseTOML,
+} as const;
+
 export const CLOUDFLARE_MODULE_COMMANDS = {
   preview: "npx wrangler --cwd ./ dev",
   deploy: "npx wrangler --cwd ./ deploy",
 } as const;
+
+export async function readWranglerConfig(
+  nitro: Nitro
+): Promise<{ configPath?: string; config?: WranglerConfig }> {
+  const configPath = await findWranglerConfig(nitro.options.rootDir);
+  if (!configPath) {
+    return {};
+  }
+  const userConfigText = await readFile(configPath, "utf8");
+  const parser = extensionParsers[extname(configPath) as keyof typeof extensionParsers];
+  if (!parser) {
+    /* unreachable */
+    throw new Error(`Unsupported config file format: ${configPath}`);
+  }
+  const config = parser(userConfigText) as WranglerConfig;
+  return { configPath, config };
+}
 
 // https://developers.cloudflare.com/workers/wrangler/configuration/#generated-wrangler-configuration
 export async function writeWranglerConfig(nitro: Nitro, cfTarget: "pages" | "module") {
@@ -598,6 +620,30 @@ export async function setupWranglerCommands(nitro: Nitro) {
     nitro.options.commands.preview = `npx wrangler dev --config ${previewPath} --persist-to .wrangler/state`;
   }
 }
+
+// Wrangler rejects two bindings with the same name, so binding lists are merged by
+// `binding` (or `name`, for Durable Objects) instead of concatenated: the first source's entry
+// wins and the others fill its missing fields.
+export const mergeWranglerConfig = createDefu((target, key, value) => {
+  const current = target[key];
+  if (!Array.isArray(value) || !Array.isArray(current)) {
+    return false;
+  }
+  const entries = [...value, ...current];
+  const idKey = ["binding", "name"].find((id) =>
+    entries.every((entry) => typeof entry?.[id] === "string")
+  );
+  if (!idKey) {
+    return false;
+  }
+  const merged = new Map<string, Record<string, unknown>>();
+  for (const entry of entries) {
+    const existing = merged.get(entry[idKey]);
+    merged.set(entry[idKey], existing ? defu(existing, entry) : entry);
+  }
+  target[key] = [...merged.values()] as typeof current;
+  return true;
+});
 
 async function generateWorkerName(nitro: Nitro) {
   const gitConfig = await readGitConfig(nitro.options.rootDir).catch(() => undefined);
