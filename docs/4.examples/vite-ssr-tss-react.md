@@ -35,7 +35,7 @@ icon: i-simple-icons-tanstack
     "@types/node": "latest",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
-    "@vitejs/plugin-react": "^6.3.1",
+    "@vitejs/plugin-react": "^6.4.0",
     "tailwindcss": "^4.3.5",
     "typescript": "^7.1.2",
     "vite": "latest"
