@@ -1,0 +1,18 @@
+{
+  "type": "module",
+  "scripts": {
+    "build": "vite build",
+    "dev": "vite dev",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@faker-js/faker": "^10.6.0",
+    "@pothos/core": "^4.18.1",
+    "graphql": "^17.1.0",
+    "graphql-yoga": "^6.2.0"
+  },
+  "devDependencies": {
+    "nitro": "latest",
+    "vite": "latest"
+  }
+}
