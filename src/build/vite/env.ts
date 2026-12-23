@@ -8,7 +8,7 @@ import { join, resolve } from "node:path";
 import { runtimeDependencies, runtimeDir } from "#nitro/meta";
 import { resolveModulePath } from "exsolve";
 import { isAbsolute } from "pathe";
-import { resolveRunnerDeps } from "../../dev/runner-deps.ts";
+import { resolveRunnerDeps, workerdExternalConditions } from "../../dev/runner-deps.ts";
 import { builtins } from "../plugins/builtins.ts";
 import { OPTIONAL_RUNTIME_DEPS_RE } from "../plugins/runtime-deps.ts";
 import { tsconfigPathsNoExternal } from "../plugins/tsconfig-paths.ts";
@@ -260,6 +260,9 @@ function _envConditions(ctx: NitroPluginContext): string[] {
 // `development`/`production` condition: resolving the app's own imports of them with it
 // would load a second copy of a dependency (#4994).
 function _externalConditions(ctx: NitroPluginContext): string[] {
+  if (_isWorkerdRunner(ctx)) {
+    return workerdExternalConditions(ctx.nitro!);
+  }
   return _envConditions(ctx).filter(
     (c) => !/browser|wasm|module/.test(c) && c !== "development" && c !== "production"
   );

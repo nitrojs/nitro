@@ -286,8 +286,8 @@ importers:
         specifier: ^2.0.0-beta.0
         version: 2.0.0-beta.0
       unwasm:
-        specifier: ^0.6.4
-        version: 0.6.4
+        specifier: ^0.6.5
+        version: 0.6.5
       vite:
         specifier: ^8.4.5
         version: 8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)
@@ -7342,8 +7342,8 @@ packages:
     resolution: {integrity: sha512-nwNCjxJTjNuLCgFr42fEak5OcLuB3ecca+9ksPFNvtfYSLpjf+iJqSIaSnIile6ZPbKYxI5k2AfXqeopGudK/g==}
     hasBin: true
 
-  unwasm@0.6.4:
-    resolution: {integrity: sha512-xv0CE5xnZbvSXbiktaJ0qvsMI+Q+PN43GpAQbhvX9G9qT6d18XUS/yWQO0/IeXvv0RpejULmUr7EzwhW/82XDQ==}
+  unwasm@0.6.5:
+    resolution: {integrity: sha512-qrCrd8fUNWxbp0IMxzoHFgIKprzABaCEqZgAR52nPcczo4YYBUdChTwKfOJ+aNZLlxcZovYVBmsHj1pZfE+Jkw==}
 
   update-browserslist-db@1.4.0:
     resolution: {integrity: sha512-WPJuOnjI9FWDct4fB+ej4Mz8opLaw5CDcZ2t44tFZ0vIQVYWzBhWR3mkixuUj/A7+vY4V9+ApOZ2YYLwdgq46w==}
@@ -14524,7 +14524,7 @@ snapshots:
       knitwork: 1.3.0
       scule: 1.3.0
 
-  unwasm@0.6.4:
+  unwasm@0.6.5:
     dependencies:
       exsolve: 1.3.1
       magic-string: 1.5.2

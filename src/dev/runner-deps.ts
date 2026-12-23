@@ -1,4 +1,4 @@
-import type { RunnerName } from "env-runner";
+import type { EnvRunnerPluginOption, RunnerName } from "env-runner";
 import type { MiniflareEnvRunnerOptions } from "env-runner/runners/miniflare";
 import type { Nitro } from "nitro/types";
 
@@ -7,6 +7,7 @@ import { resolveModulePath } from "exsolve";
 import { resolve } from "pathe";
 import { findWranglerConfig } from "../utils/wrangler.ts";
 import { ensureDep } from "../utils/dep.ts";
+import { workerdWasmPlugin } from "./workerd-wasm.ts";
 
 type MiniflareRunnerDeps = Pick<
   MiniflareEnvRunnerOptions,
@@ -18,6 +19,8 @@ type MiniflareRunnerDeps = Pick<
   | "compatibilityDate"
   | "miniflareOptions"
   | "crossws"
+  | "exportConditions"
+  | "plugins"
 >;
 
 /**
@@ -31,7 +34,7 @@ type MiniflareRunnerDeps = Pick<
 export async function resolveRunnerDeps(
   nitro: Nitro,
   runner: RunnerName
-): Promise<Record<string, unknown>> {
+): Promise<{ plugins?: EnvRunnerPluginOption[]; [option: string]: unknown }> {
   switch (runner) {
     case "miniflare": {
       return resolveMiniflareDeps(nitro);
@@ -70,10 +73,20 @@ async function resolveMiniflareDeps(nitro: Nitro): Promise<MiniflareRunnerDeps> 
       defaultPersistRoot: resolve(rootDir, ".wrangler/state/v3"),
       ...nitro.options.cloudflare?.miniflareOptions,
     },
+    exportConditions: workerdExternalConditions(nitro),
+    plugins: nitro.options.wasm === false ? undefined : [workerdWasmPlugin(nitro)],
     // WebSocket upgrades go to the same Durable Object as with the `cloudflare-module` entry
     // when its binding is declared (`presets/cloudflare/runtime/_durable.ts`)
     crossws: { bindingName: "$DurableObject", instanceName: "server" },
   };
+}
+
+/** Conditions workerd resolves the imports of externalized dependencies with. */
+export function workerdExternalConditions(nitro: Nitro): string[] {
+  const conditions = (nitro.options.exportConditions || []).filter(
+    (c) => c === "unwasm" || !/browser|wasm|module|^(?:node|development|production)$/.test(c)
+  );
+  return [...new Set(["workerd", "worker", ...conditions])];
 }
 
 function _resolve(id: string, dir: string): URL | undefined {
