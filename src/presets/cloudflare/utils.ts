@@ -38,6 +38,13 @@ const NODEJS_COMPAT_DEFAULT_ON_DATE = "2026-08-04";
 // `:splat` or `:name` in a `_headers` value, replaced with what the path of the rule matched
 const HEADER_PLACEHOLDER_RE = /:[A-Za-z]\w*/;
 
+// Browsers ignore these when they have several values, which is never safer than any one of them
+const SINGLE_VALUE_HEADERS = new Set([
+  "cross-origin-embedder-policy",
+  "cross-origin-opener-policy",
+  "cross-origin-resource-policy",
+]);
+
 export async function writeCFRoutes(nitro: Nitro) {
   const _cfPagesConfig = nitro.options.cloudflare?.pages || {};
   const routes: CloudflarePagesRoutes = {
@@ -132,7 +139,7 @@ type HeaderBlock = {
  * With `byteOrder`, rules run in byte order of their path instead of file order, like on deployed Workers
  * (not in Miniflare), so `/` before `/*`, and `/p/0` before `/p/:id`. A detach must not remove the value
  * of a more specific rule, or of the user's own `headersFile` (it can be a security policy), so values
- * are joined where such a rule runs first.
+ * are joined where such a rule runs first, except for `SINGLE_VALUE_HEADERS`.
  * https://developers.cloudflare.com/workers/static-assets/headers/#detach-a-header
  */
 function getRouteRulesHeaders(
@@ -181,10 +188,15 @@ function getRouteRulesHeaders(
       ) {
         continue;
       }
-      written.set(name, { detach: rules.length > 0 && !earlierUserHeaders.has(name) });
-      if (rules.length > 0 && earlierUserHeaders.has(name)) {
+      const isJoinable = !SINGLE_VALUE_HEADERS.has(name);
+      const outcome = isJoinable ? "Their values are joined" : "The value that runs last is used";
+      const isAfterUserRule = earlierUserHeaders.has(name);
+      written.set(name, {
+        detach: isAfterUserRule ? !isJoinable : rules.length > 0,
+      });
+      if (isAfterUserRule && (rules.length > 0 || !isJoinable)) {
         nitro.logger.warn(
-          `The \`${name}\` header of route rule \`${route}\` is joined with other values for static assets, as your \`_headers\` file sets it for a path that Cloudflare Workers applies first.`
+          `Your \`_headers\` file sets the \`${name}\` header for a path that Cloudflare Workers applies before route rule \`${route}\`, so it cannot replace the one of the route rule for static assets. ${outcome} instead.`
         );
       }
       const later = opts.byteOrder
@@ -192,12 +204,14 @@ function getRouteRulesHeaders(
             (rule) => rule.written.has(name) && path <= rule.path && !isSplatBase(rule.path, path)
           )
         : [];
-      for (const rule of later) {
-        rule.written.get(name)!.detach = false;
+      if (isJoinable) {
+        for (const rule of later) {
+          rule.written.get(name)!.detach = false;
+        }
       }
       if (later.length > 0) {
         nitro.logger.warn(
-          `The \`${name}\` header of route rule \`${route}\` cannot replace the one of \`${later[0]!.route}\` for static assets, as Cloudflare Workers applies \`_headers\` rules in alphabetical order. Their values are joined instead. The Nitro runtime is not affected.`
+          `The \`${name}\` header of route rule \`${route}\` cannot replace the one of \`${later[0]!.route}\` for static assets, as Cloudflare Workers applies \`_headers\` rules in alphabetical order. ${outcome} instead. The Nitro runtime is not affected.`
         );
       }
     }

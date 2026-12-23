@@ -682,6 +682,39 @@ describe("cloudflare workers _headers and _redirects", () => {
     }
   );
 
+  it.each([
+    ["user `_headers`", {}, "/p/0\n  Cross-Origin-Resource-Policy: cross-origin"],
+    ["route rule", { "/p/0": "cross-origin" }, undefined],
+  ])("never joins single value headers (%s)", async (_name, rules, headersFile) => {
+    const header = "Cross-Origin-Resource-Policy";
+    const { dir, nitro } = await createNitro({
+      routeRules: headerRules({ "/**": "cross-origin", "/p/:id": "same-origin", ...rules }, header),
+    });
+    if (headersFile) {
+      await writeFile(join(dir, "public/_headers"), headersFile);
+    }
+    await writeCFHeaders(nitro, "assets");
+    const file = await readFile(join(dir, "public/_headers"), "utf8");
+    const opts = { byteOrder: true, header };
+    expect(resolveHeader(file, "/p/1", opts)).toBe("same-origin");
+    expect(resolveHeader(file, "/p/0", opts)).toBe("same-origin");
+    expect(resolveHeader(file, "/other", opts)).toBe("cross-origin");
+    expect(nitro.logger.warn).toHaveBeenCalledTimes(1);
+    expect(nitro.logger.warn).toHaveBeenCalledWith(expect.stringMatching(/runs last is used/));
+  });
+
+  it("does not join a single value header with an earlier user rule alone", async () => {
+    const header = "Cross-Origin-Resource-Policy";
+    const { dir, nitro } = await createNitro({
+      routeRules: headerRules({ "/p/:id": "same-origin" }, header),
+    });
+    await writeFile(join(dir, "public/_headers"), `/p/0\n  ${header}: cross-origin`);
+    await writeCFHeaders(nitro, "assets");
+    const file = await readFile(join(dir, "public/_headers"), "utf8");
+    expect(resolveHeader(file, "/p/0", { byteOrder: true, header })).toBe("same-origin");
+    expect(nitro.logger.warn).toHaveBeenCalledTimes(1);
+  });
+
   it("warns when a user `_headers` rule that Workers runs first sets the same header", async () => {
     const { dir, nitro } = await createNitro({
       routeRules: headerRules({ "/**": "a", "/p/:id": "b" }),
@@ -903,14 +936,19 @@ describe("sortRoutes", () => {
   });
 });
 
-function headerRules(values: Record<string, string>) {
+function headerRules(values: Record<string, string>, header = "x-test") {
   return Object.fromEntries(
-    Object.entries(values).map(([route, value]) => [route, { headers: { "x-test": value } }])
+    Object.entries(values).map(([route, value]) => [route, { headers: { [header]: value } }])
   );
 }
 
-/** The `x-test` value that Cloudflare gives to a file: in file order, or in byte order once deployed. */
-function resolveHeader(file: string, path: string, opts: { byteOrder?: boolean } = {}) {
+/** The value of a header (`x-test`) that Cloudflare gives to a file: in file order, or in byte order once deployed. */
+function resolveHeader(
+  file: string,
+  path: string,
+  opts: { byteOrder?: boolean; header?: string } = {}
+) {
+  const header = (opts.header || "x-test").toLowerCase();
   const rules: { path: string; lines: string[] }[] = [];
   for (const line of file.split("\n")) {
     if (line.startsWith(" ")) {
@@ -928,11 +966,13 @@ function resolveHeader(file: string, path: string, opts: { byteOrder?: boolean }
     if (!new RegExp(`^${pattern}$`).test(path)) {
       continue;
     }
-    if (rule.lines.includes("! x-test")) {
+    if (rule.lines.includes(`! ${header}`)) {
       values = [];
     }
     values.push(
-      ...rule.lines.filter((line) => line.startsWith("x-test: ")).map((line) => line.slice(8))
+      ...rule.lines
+        .filter((line) => line.startsWith(`${header}: `))
+        .map((line) => line.slice(header.length + 2))
     );
   }
   return values.join(", ");
