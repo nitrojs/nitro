@@ -108,6 +108,66 @@ describe("vercel config with a baseURL", () => {
   });
 });
 
+describe("vercel config with `**` in a target", () => {
+  let routes: Route[];
+
+  beforeAll(async () => {
+    routes = await buildRoutes({
+      baseURL: "/base/",
+      routeRules: {
+        "/opt/:x/{b}?/**": { redirect: { to: "/new/**", status: 302 } },
+        "/named/**:rest": { redirect: { to: "/new/**/end", status: 302 } },
+        "/mid/**/b": { redirect: { to: "/new/**", status: 302 } },
+        "/exact": { redirect: { to: "https://example.com/**", status: 302 } },
+        "/single/*": { redirect: { to: "/new/**", status: 302 } },
+        "/literal/:id": { redirect: { to: "/new/**/end", status: 302 } },
+        "/proxy/:x/{b}?/**": { proxy: { to: "https://example.com/**" } },
+        "/proxy-mid/**/b": { proxy: { to: "https://example.com/**" } },
+      },
+    });
+  });
+
+  const resolve = (path: string) => {
+    const route = firstMatch(routes, path)!;
+    return path.replace(new RegExp(route.src!), route.headers?.Location ?? route.dest!);
+  };
+
+  it("fills in the catch-all of a key with an optional group", () => {
+    expect(resolve("/base/opt/1/b/x/y")).toBe("/new/x/y");
+    expect(resolve("/base/proxy/1/b/x/y")).toBe("https://example.com/x/y");
+  });
+
+  it("writes no duplicate group name, which fails the whole deployment", () => {
+    for (const { src } of routes) {
+      const names = Array.from(src?.matchAll(/\(\?<(\w+)>/g) || [], (match) => match[1]);
+      expect(new Set(names).size, src).toBe(names.length);
+    }
+  });
+
+  it("only rewrites real groups in the routes of the user config", async () => {
+    const sources = [String.raw`^/[(?<x>]+/[(?<x>]+$`, String.raw`^/\(?<x>/\(?<x>$`];
+    const routes = await buildRoutes({
+      vercel: { config: { version: 3, routes: sources.map((src) => ({ src, dest: "/x" })) } },
+    });
+    expect(routes.slice(0, 2).map((route) => route.src)).toEqual(sources);
+  });
+
+  it("fills in a named catch-all", () => {
+    expect(resolve("/base/named/x/y")).toBe("/new/x/y/end");
+  });
+
+  it("fills in the full path when the key does not end with `/**`", () => {
+    expect(resolve("/base/mid/x/b")).toBe("/new/base/mid/x/b");
+    expect(resolve("/base/exact")).toBe("https://example.com/base/exact");
+    expect(resolve("/base/single/x/y")).toBe("/new/base/single/x/y");
+    expect(resolve("/base/proxy-mid/x/b")).toBe("https://example.com/base/proxy-mid/x/b");
+  });
+
+  it("keeps `**` as written in the middle of a target when the key does not end with `/**`", () => {
+    expect(resolve("/base/literal/1")).toBe("/new/**/end");
+  });
+});
+
 // Vercel re-encodes a capture substituted into a query string (`a&b=c` adds a
 // param, `a+b` becomes `a b`), unlike h3, so these rules stay in the function.
 describe("vercel config with `**` in the query of a target", () => {

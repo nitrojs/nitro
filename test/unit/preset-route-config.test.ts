@@ -986,6 +986,71 @@ describe("edgeone config.json", () => {
       expect.objectContaining({ headers: { "x-get": "1" }, methods: ["GET", "HEAD"] }),
     ]);
   });
+
+  it("leaves a redirect with `redirect: false` paths to the server function", async () => {
+    const routes = await buildRoutes({
+      routeRules: {
+        "/old/**": { redirect: { to: "/new/**", status: 302 }, headers: { "x-old": "1" } },
+        "/old/keep/**": { redirect: false },
+        "/old/keep/not": { redirect: { to: "/not", status: 302 } },
+        "/other/**": { redirect: { to: "/new/**", status: 302 } },
+      },
+    });
+    expect(firstMatch(routes, "/old/keep/a")?.headers).toBeUndefined();
+    expect(firstMatch(routes, "/old/a")?.headers).toBeUndefined();
+    expect(headersFor(routes, "/old/a")).toEqual({ "x-old": "1" });
+    expect(firstMatch(routes, "/old/keep/not")?.headers?.Location).toBe("/not");
+    expect(firstMatch(routes, "/other/a")?.headers?.Location).toBe("/new/$1");
+  });
+
+  it("leaves a redirect that matches its own target to the server function", async () => {
+    const routes = await buildRoutes({
+      baseURL: "/base/",
+      routeRules: {
+        "/docs/**": { redirect: { to: "/base/docs/v2/**", status: 302 } },
+        "/blog/**": { redirect: { to: "/blog/v2/**", status: 302 } },
+        "/**": { redirect: { to: "https://example.com/**", status: 302 } },
+      },
+    });
+    expect(firstMatch(routes, "/base/docs/v2/a")?.headers).toBeUndefined();
+    expect(firstMatch(routes, "/base/docs/a")?.headers).toBeUndefined();
+    expect(firstMatch(routes, "/base/blog/a")?.headers?.Location).toBe("/blog/v2/$1");
+    // would take precedence over the skipped `/docs/**`
+    expect(firstMatch(routes, "/base/a")?.headers).toBeUndefined();
+  });
+
+  it("writes no pattern that RE2 cannot express", async () => {
+    const { dir, nitro } = await createNitro({
+      routeRules: {
+        "/a/**/{b}?": { redirect: { to: "/new", status: 302 } },
+        "/**": { redirect: { to: "/all", status: 302 } },
+        "/h/**/{b}?": { headers: { "x-h": "1" } },
+      },
+      handlers: [{ route: "/api/**/{b}?", handler: "handler.ts" }],
+    });
+    await writeEdgeOneConfig(nitro);
+    const { routes } = JSON.parse(await readFile(join(dir, "server/config.json"), "utf8"));
+    expect(routes.filter((r: Route) => r.src && /\(\?<|\(\?[=!]/.test(r.src))).toEqual([]);
+    expect(firstMatch(routes, "/a/x")?.headers).toBeUndefined();
+    expect(firstMatch(routes, "/api/x")).toBeDefined();
+    expect(nitro.logger.warn).toHaveBeenCalledTimes(1);
+    expect(nitro.logger.warn).toHaveBeenCalledWith(expect.stringContaining("/h/**/{b}?"));
+  });
+
+  it("fills in `**` in redirect targets like the runtime does", async () => {
+    const routes = await buildRoutes({
+      routeRules: {
+        "/opt/:x/{b}?/**": { redirect: { to: "/new/**", status: 302 } },
+        "/mid/**/b": { redirect: { to: "/new/**", status: 302 } },
+      },
+    });
+    const resolve = (path: string) => {
+      const route = firstMatch(routes, path)!;
+      return path.replace(new RegExp(route.src!), route.headers!.Location);
+    };
+    expect(resolve("/opt/1/b/x/y")).toBe("/new/x/y");
+    expect(resolve("/mid/x/b")).toBe("/new/mid/x/b");
+  });
 });
 
 describe("sortRoutes", () => {

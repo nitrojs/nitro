@@ -21,6 +21,9 @@ const NAMED_PARAM_RE = /^:[A-Za-z]\w*$/;
 const SPECIAL_CHARS_RE = /[*:?+(){}]/;
 const SPLAT_SEGMENT_RE = /^[^*:?+(){}]*\*[^*:?+(){}]*$/;
 const TRAILING_CATCH_ALL_RE = /\/\*\*$/;
+const NAMED_TRAILING_CATCH_ALL_RE = /\/\*\*(?::[^/]+)?$/;
+// Capturing groups with their name, and the escapes and character classes to skip
+export const REGEX_GROUP_RE = /\\.|\[(?:\\.|[^\]\\])*\]|\((?:\?<(?![=!])([^>]+)>|(?!\?))/g;
 
 type PlatformRouteFile = "_redirects" | "_headers";
 
@@ -173,12 +176,38 @@ export function hasHeaders(routeRules: Pick<NormalizedRouteRules, "headers">): b
 }
 
 /**
- * `$n` reference to the trailing `/**` capture of a rou3 `routeToRegExp` regex,
- * which h3 interpolates for `**` in a `redirect` or `proxy` target.
+ * Write the `**` of a `redirect` or `proxy` target as `$n` references to the
+ * groups of `src`, the rou3 `routeToRegExp` regex of `route`, as h3 fills it in:
+ * with the trailing `/**` capture of the route, or for a route without one, with
+ * the full path and only at the end of the target.
  */
-export function catchAllRef(src: RegExp): string {
-  const groups = new RegExp(`${src.source}|`).exec("")!.length - 1;
-  return `$${groups || 1}`;
+export function resolveCatchAllTarget(
+  to: string,
+  opts: { route: string; src: RegExp }
+): { src: RegExp; to: string } {
+  const { route, src } = opts;
+  if (NAMED_TRAILING_CATCH_ALL_RE.test(route)) {
+    return { src, to: to.replaceAll("**", catchAllRefs(src)) };
+  }
+  if (TRAILING_CATCH_ALL_RE.test(to)) {
+    return {
+      src: new RegExp(`^(${src.source.slice(1, -1)})$`),
+      to: `${to.slice(0, -3)}$1`,
+    };
+  }
+  return { src, to };
+}
+
+/**
+ * `$n` references to the last named group of a regex. A route with an optional
+ * group can repeat it in several alternatives, of which only one has a value.
+ */
+function catchAllRefs(src: RegExp): string {
+  const groups = [...src.source.matchAll(REGEX_GROUP_RE)]
+    .filter(([token]) => token.startsWith("("))
+    .map((match) => match[1]);
+  const name = groups.filter(Boolean).at(-1);
+  return groups.map((group, index) => (group === name ? `$${index + 1}` : "")).join("");
 }
 
 function unsupportedReason(route: string, file: PlatformRouteFile): string | undefined {

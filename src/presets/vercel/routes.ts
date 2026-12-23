@@ -12,7 +12,8 @@ import { routeToRegExp } from "rou3";
 import { joinURL, withLeadingSlash } from "ufo";
 import { escapeRegExp } from "../../utils/regex.ts";
 import { getPublicAssetCorsHeaders } from "../_utils/cors.ts";
-import { catchAllRef, hasHeaders, parseRouteKey, sortRoutes } from "../_utils/routes.ts";
+import { type OptOut, excludePaths, getOptOutPaths, getOptOuts } from "../_utils/redirects.ts";
+import { hasHeaders, parseRouteKey, resolveCatchAllTarget, sortRoutes } from "../_utils/routes.ts";
 import {
   FALLBACK_ROUTE,
   ISR_SUFFIX,
@@ -20,7 +21,6 @@ import {
   getFunctionRules,
   normalizeRouteDest,
 } from "./functions.ts";
-import { type OptOut, excludePaths, getOptOutPaths, getOptOuts } from "./redirects.ts";
 import { ISR_URL_PARAM } from "./runtime/isr.ts";
 
 // h3 ProxyOptions that Vercel CDN rewrites cannot handle at the edge.
@@ -175,13 +175,15 @@ export function getRedirectAndProxyRoutes(ctx: RouteContext) {
     const src = routeSrc(pattern);
     const proxyOptOutPaths = cdnProxyPaths.get(path);
     if (proxyOptOutPaths) {
+      const { to } = routeRules.proxy as ProxyRuleOptions;
+      const target = resolveCatchAllTarget(to, { route: pattern, src });
       const route: Record<string, any> = {
         src: excludePaths(
-          src,
+          target.src,
           proxyOptOutPaths.map((optOut) => optOut.src)
         ),
         ...(methods && { methods }),
-        dest: (routeRules.proxy as ProxyRuleOptions).to.replaceAll("**", catchAllRef(src)),
+        dest: target.to,
       };
       if (hasHeaders(routeRules)) {
         route.headers = routeRules.headers;
@@ -191,15 +193,16 @@ export function getRedirectAndProxyRoutes(ctx: RouteContext) {
     const optOutPaths = cdnRedirectPaths.get(path);
     if (optOutPaths) {
       const redirect = routeRules.redirect as RedirectRuleOptions;
+      const target = resolveCatchAllTarget(redirect.to, { route: pattern, src });
       let route = {
         src: excludePaths(
-          src,
+          target.src,
           optOutPaths.map((optOut) => optOut.src)
         ),
         ...(methods && { methods }),
         status: redirect.status,
         headers: {
-          Location: redirect.to.replaceAll("**", catchAllRef(src)),
+          Location: target.to,
         },
       };
       if (hasHeaders(routeRules)) {

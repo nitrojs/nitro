@@ -7,15 +7,23 @@
  *
  * Spec: https://pages.edgeone.ai/document/building-output-configuration
  */
-import type { Nitro, RedirectRuleOptions } from "nitro/types";
+import type { Nitro, NormalizedRouteRules, RedirectRuleOptions } from "nitro/types";
 import { join } from "pathe";
 import { compareRoutes, routeToRegExp } from "rou3";
 import { joinURL } from "ufo";
 import { writeFile } from "../../utils/fs.ts";
 import { getPublicAssetCorsHeaders } from "../_utils/cors.ts";
-import { catchAllRef, hasHeaders, parseRouteKey, sortRoutes } from "../_utils/routes.ts";
+import { getOptOutPaths, getOptOuts } from "../_utils/redirects.ts";
+import {
+  REGEX_GROUP_RE,
+  findShadowedRoute,
+  hasHeaders,
+  parseRouteKey,
+  resolveCatchAllTarget,
+  sortRoutes,
+} from "../_utils/routes.ts";
 
-const NAMED_GROUP_RE = /\(\?<(?![=!])[^>]+>/g;
+const LOOKAROUND_RE = /(?<!\\)\(\?<?[=!]/;
 
 type SourceRoute = {
   src: string;
@@ -49,38 +57,54 @@ export async function writeEdgeOneConfig(nitro: Nitro) {
 
   // Phase 1 — rules evaluated before the filesystem handler (headers, redirects).
   const rules = sortRoutes(Object.keys(nitro.options.routeRules || {})).map(
-    (key) => [parseRouteKey(key), nitro.options.routeRules[key]] as const
+    (key) => [key, nitro.options.routeRules[key]] as [string, NormalizedRouteRules]
   );
+  const routeSrc = (route: string) => routeToRegExp(joinURL(baseURL, route));
+  const edgeRedirects = getEdgeRedirects(rules, { baseURL, routeSrc });
 
   config.routes.push(
-    // Header-only rules (least specific first, so more specific headers override on `continue`)
+    // Header-only rules, and the headers of redirects left to the server function
+    // (least specific first, so more specific headers override on `continue`)
     ...rules
-      .filter(([_, routeRules]) => hasHeaders(routeRules) && !routeRules.redirect)
+      .filter(([key, routeRules]) => hasHeaders(routeRules) && !edgeRedirects.has(key))
+      .filter(([key]) => {
+        const supported = isRE2(routeSrc(parseRouteKey(key).path));
+        if (!supported) {
+          nitro.logger.warn(
+            `Skipping the headers of route rule \`${key}\` in the EdgeOne \`config.json\`, as RE2 cannot express the pattern. The Nitro runtime still applies them, but not to static assets.`
+          );
+        }
+        return supported;
+      })
       .reverse()
-      .map(([{ path, methods }, routeRules]) => ({
-        src: routeToRE2(joinURL(baseURL, path)).source,
-        ...(methods && { methods }),
-        headers: routeRules.headers as Record<string, string>,
-        continue: true,
-      })),
+      .map(([key, routeRules]) => {
+        const { path, methods } = parseRouteKey(key);
+        return {
+          src: toRE2(routeSrc(path)),
+          ...(methods && { methods }),
+          headers: routeRules.headers as Record<string, string>,
+          continue: true,
+        };
+      }),
     // CORS headers of public asset dirs, which the server function does not serve
     ...getPublicAssetCorsHeaders(nitro).map(({ base, headers }) => ({
-      src: routeToRE2(joinURL(baseURL, base, "**")).source,
+      src: toRE2(routeSrc(joinURL(base, "**"))),
       headers,
       continue: true,
     })),
     // Redirect rules (most specific first, as the first match stops routing)
     ...rules
-      .filter(([_, routeRules]) => routeRules.redirect)
-      .map(([{ path, methods }, routeRules]) => {
+      .filter(([key]) => edgeRedirects.has(key))
+      .map(([key, routeRules]) => {
+        const { path, methods } = parseRouteKey(key);
         const redirect = routeRules.redirect as RedirectRuleOptions;
-        const src = routeToRE2(joinURL(baseURL, path));
+        const target = resolveCatchAllTarget(redirect.to, { route: path, src: routeSrc(path) });
         return {
-          src: src.source,
+          src: toRE2(target.src),
           ...(methods && { methods }),
           status: redirect.status || 302,
           headers: {
-            Location: redirect.to.replaceAll("**", catchAllRef(src)),
+            Location: target.to,
             ...(routeRules.headers as Record<string, string>),
           },
         };
@@ -104,9 +128,12 @@ export async function writeEdgeOneConfig(nitro: Nitro) {
     }));
 
   for (const route of apiRoutes) {
-    const sourceRoute: SourceRoute = {
-      src: routeToRE2(joinURL(baseURL, route.path)).source,
-    };
+    const src = routeSrc(route.path);
+    // The final catch-all forwards the requests of a pattern that RE2 cannot express
+    if (!isRE2(src)) {
+      continue;
+    }
+    const sourceRoute: SourceRoute = { src: toRE2(src) };
     if (route.method !== "*") {
       sourceRoute.methods = [route.method.toUpperCase()];
     }
@@ -124,19 +151,18 @@ export async function writeEdgeOneConfig(nitro: Nitro) {
   ];
 
   for (const route of ssrRoutes) {
-    if (apiRoutes.some((r) => compareRoutes(r.path, route) === "equal")) {
+    const src = routeSrc(route);
+    if (!isRE2(src) || apiRoutes.some((r) => compareRoutes(r.path, route) === "equal")) {
       continue;
     }
-    config.routes.push({
-      src: routeToRE2(joinURL(baseURL, route)).source,
-    });
+    config.routes.push({ src: toRE2(src) });
   }
 
   // Final catch-all forwards anything unmatched above to the SSR function.
   // Includes requests without the baseURL prefix so the runtime can redirect
   // or normalize them instead of returning a platform-level 404.
   config.routes.push({
-    src: routeToRE2(joinURL(baseURL, "/**")).source,
+    src: toRE2(routeSrc("/**")),
   });
   if (baseURL !== "/") {
     config.routes.push({
@@ -153,10 +179,47 @@ export async function writeEdgeOneConfig(nitro: Nitro) {
 }
 
 /**
- * rou3 `routeToRegExp` with named groups made plain. EdgeOne matches
- * `routes[].src` with Go's RE2 engine, which only reads `(?<name>…)` since Go
- * 1.22. Group numbers, and so `$n` references, are unchanged.
+ * Keys of the redirect rules that `config.json` can apply like the runtime does.
+ *
+ * The others are left to the server function: redirects with paths opted out by
+ * `redirect: false` or by their own target, which RE2 cannot keep out without a
+ * lookahead, patterns that RE2 cannot express, and broader redirects that would
+ * take precedence over one of these.
  */
-function routeToRE2(route: string): RegExp {
-  return new RegExp(routeToRegExp(route).source.replace(NAMED_GROUP_RE, "("));
+function getEdgeRedirects(
+  rules: [string, NormalizedRouteRules][],
+  opts: { baseURL: string; routeSrc: (route: string) => RegExp }
+): Set<string> {
+  const optOuts = getOptOuts(rules, { rule: "redirect", ...opts });
+  const redirects = new Set<string>();
+  const skipped: string[] = [];
+  for (const [key, routeRules] of rules) {
+    if (!routeRules.redirect) {
+      continue;
+    }
+    if (
+      getOptOutPaths(key, optOuts)?.length === 0 &&
+      isRE2(opts.routeSrc(parseRouteKey(key).path)) &&
+      !findShadowedRoute(key, skipped)
+    ) {
+      redirects.add(key);
+    } else {
+      skipped.push(key);
+    }
+  }
+  return redirects;
+}
+
+/** Whether RE2, which has no lookaheads or lookbehinds, can read a regex. */
+function isRE2(src: RegExp): boolean {
+  return !LOOKAROUND_RE.test(src.source);
+}
+
+/**
+ * Source of a rou3 `routeToRegExp` regex with named groups made plain. EdgeOne
+ * matches `routes[].src` with Go's RE2 engine, which only reads `(?<name>…)`
+ * since Go 1.22. Group numbers, and so `$n` references, are unchanged.
+ */
+function toRE2(src: RegExp): string {
+  return src.source.replace(REGEX_GROUP_RE, (token, name) => (name ? "(" : token));
 }
