@@ -154,6 +154,15 @@ export function matchesIgnorePattern(path: string, pattern: IgnorePattern) {
   }
 
   if (pattern instanceof RegExp) {
+    if (pattern.global || pattern.sticky) {
+      const lastIndex = pattern.lastIndex;
+      pattern.lastIndex = 0;
+      try {
+        return pattern.test(path);
+      } finally {
+        pattern.lastIndex = lastIndex;
+      }
+    }
     return pattern.test(path);
   }
 

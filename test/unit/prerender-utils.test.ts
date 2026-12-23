@@ -114,6 +114,19 @@ describe("prerender utils", () => {
       expect(matches(/post$/, paths)).toEqual(["/blog/post", "/blog-post"]);
     });
 
+    it("matches consecutive paths with global and sticky RegExp flags", () => {
+      const draftPaths = ["/draft/one", "/draft/two", "/public"];
+      const globalRe = /\/draft\//g;
+      globalRe.lastIndex = 4;
+      expect(matches(globalRe, draftPaths)).toEqual(["/draft/one", "/draft/two"]);
+      expect(globalRe.lastIndex).toBe(4);
+
+      const stickyRe = /\/draft\//y;
+      stickyRe.lastIndex = 3;
+      expect(matches(stickyRe, draftPaths)).toEqual(["/draft/one", "/draft/two"]);
+      expect(stickyRe.lastIndex).toBe(3);
+    });
+
     it("matches a function returning `true`", () => {
       expect(matches((path) => path.includes("a/b"), paths)).toEqual(["/blog/a/b"]);
       expect(matches(() => undefined, paths)).toEqual([]);
