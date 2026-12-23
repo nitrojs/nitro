@@ -38,6 +38,11 @@ export interface CloudflareOptions {
   wranglerEnv?: string;
 
   /**
+   * Additional options passed directly to Miniflare during local dev.
+   */
+  miniflareOptions?: Record<string, unknown>;
+
+  /**
    * Automatically generate `.wrangler/deploy/config.json`.
    *
    * Enabled by default.
