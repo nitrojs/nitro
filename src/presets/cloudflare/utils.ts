@@ -22,7 +22,7 @@ import {
   findSelfRedirectTarget,
   findShadowedRoute,
   hasHeaders,
-  isSplatExpressible,
+  isWritableRedirect,
   parseRouteKey,
   routeToSplat,
   skipUnsupportedRoute,
@@ -345,13 +345,13 @@ export async function writeCFPagesRedirects(nitro: Nitro) {
   // Most specific first, as the first matching rule wins
   const routes = sortRoutes(Object.keys(nitro.options.routeRules));
   const redirects = routes.filter((key) => nitro.options.routeRules[key].redirect);
-  const writtenRedirects = redirects.filter((key) => isWritableRoute(key));
+  const writtenRedirects = redirects.filter((key) => isWritableRedirect(key));
   for (const key of routes) {
     const redirect = nitro.options.routeRules[key].redirect;
     if (redirect === false) {
       // A single-segment `*` is left out, as a `_redirects` splat matches any depth.
       if (
-        isWritableRoute(key) &&
+        isWritableRedirect(key) &&
         !parseRouteKey(key).path.split("/").includes("*") &&
         writtenRedirects.some((route) => findShadowedRoute(route, [key]))
       ) {
@@ -686,11 +686,4 @@ function findAssetsConflict(
       return source;
     }
   }
-}
-
-// Whether a route rule can be written to `_redirects`: without a method, in a
-// path syntax that the file can express (see `skipUnsupportedRoute()`)
-function isWritableRoute(route: string): boolean {
-  const { path, methods } = parseRouteKey(route);
-  return !methods && isSplatExpressible(path, { file: "_redirects" });
 }
