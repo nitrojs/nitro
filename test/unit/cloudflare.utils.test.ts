@@ -502,4 +502,29 @@ describe("resolveRunnerDeps (miniflare)", () => {
     expect(withLocal.wranglerConfigPath).toBe(localConfig);
     expect(withLocal.wrangler).toBe(true);
   });
+
+  // https://github.com/nitrojs/nitro/issues/5354
+  it("merges the raw wrangler configs when an environment is selected", async () => {
+    const { root, nitro } = createNitroStub({
+      wrangler: {
+        durable_objects: { bindings: [{ name: "DO", class_name: "Inline" }] },
+        env: { test: { vars: { INLINE: "1" } } },
+      },
+    });
+    cleanup.push(root);
+    const fileConfig = {
+      vars: { FILE_TOP: "1" },
+      durable_objects: { bindings: [{ name: "DO", class_name: "File" }] },
+    };
+    writeFileSync(join(root, "wrangler.json"), JSON.stringify(fileConfig));
+    nitro.options.deps = { install: false };
+    vi.stubEnv("CLOUDFLARE_ENV", "test");
+    const deps = await resolveRunnerDeps(nitro, "miniflare").finally(() => vi.unstubAllEnvs());
+    expect(deps.wranglerEnv).toBe("test");
+    expect(JSON.parse(readFileSync(deps.wrangler as string, "utf8"))).toEqual({
+      vars: { FILE_TOP: "1" },
+      durable_objects: { bindings: [{ name: "DO", class_name: "Inline" }] },
+      env: { test: { vars: { INLINE: "1" } } },
+    });
+  });
 });
