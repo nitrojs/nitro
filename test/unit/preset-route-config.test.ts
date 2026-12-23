@@ -623,6 +623,45 @@ describe("cloudflare workers _headers and _redirects", () => {
     expect(await readFile(join(dir, "public/_headers"), "utf8")).toBe("/hdr/*\n  x-hdr: 1");
     expect(await readFile(join(dir, "public/_redirects"), "utf8")).toBe("/user /other 302");
   });
+
+  // Deployed Workers run the rules in byte order of their path, unlike Miniflare
+  it("warns about header overrides that Workers runs before the rule they override", async () => {
+    const { nitro } = await createNitro({
+      routeRules: {
+        "/**": { headers: { "x-root": "0", "x-same": "0" } },
+        "/": { headers: { "x-root": "1", "x-same": "0" } },
+        "/p/:id": { headers: { "x-p": "0" } },
+        "/p/0.txt": { headers: { "x-p": "1" } },
+      },
+    });
+    await writeCFHeaders(nitro, "assets");
+    expect(nitro.logger.warn).toHaveBeenCalledTimes(2);
+    expect(nitro.logger.warn).toHaveBeenCalledWith(
+      expect.stringMatching(/`x-root`.*`\/`.*`\/\*\*`/)
+    );
+    expect(nitro.logger.warn).toHaveBeenCalledWith(
+      expect.stringMatching(/`x-p`.*`\/p\/0\.txt`.*`\/p\/:id`/)
+    );
+  });
+
+  it.each([
+    ["the override runs later", "assets", { "/a/**": "0", "/a/b": "1", "/a/b/**": "2" }],
+    ["a splat does not match its base", "assets", { "/foo/**": "0", "/foo": "1" }],
+    [
+      "the overlapping header is not written",
+      "assets",
+      { "/**": "0", "/:z/**": "0", "/:a/b/**": "1" },
+    ],
+    ["on Pages", "output", { "/**": "0", "/": "1" }],
+  ] as const)("does not warn about header overrides when %s", async (_name, outdir, values) => {
+    const { nitro } = await createNitro({
+      routeRules: Object.fromEntries(
+        Object.entries(values).map(([route, value]) => [route, { headers: { "x-test": value } }])
+      ),
+    });
+    await writeCFHeaders(nitro, outdir);
+    expect(nitro.logger.warn).not.toHaveBeenCalled();
+  });
 });
 
 describe("isSplatExpressible", () => {

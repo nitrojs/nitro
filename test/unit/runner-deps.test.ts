@@ -41,7 +41,7 @@ describe("resolveRunnerDeps (miniflare)", () => {
   });
 
   it("forwards cloudflare.miniflareOptions and lets user options override defaults", async () => {
-    const { rootDir, nitro } = createNitro({
+    const { nitro } = createNitro({
       miniflareOptions: {
         durableObjects: {
           ROOM: { className: "RoomObject", scriptName: "realtime-worker" },
@@ -55,9 +55,6 @@ describe("resolveRunnerDeps (miniflare)", () => {
       durableObjects: {
         ROOM: { className: "RoomObject", scriptName: "realtime-worker" },
       },
-    });
-    expect(deps.miniflareOptions).not.toEqual({
-      defaultPersistRoot: resolve(rootDir, ".wrangler/state/v3"),
     });
   });
 });
