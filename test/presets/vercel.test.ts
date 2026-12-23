@@ -259,9 +259,6 @@ describe("nitro:preset:vercel:web", async () => {
               },
               {
                 "dest": "https://cdn.jsdelivr.net/$1",
-                "headers": {
-                  "x-cdn": "cdn",
-                },
                 "src": "^(?!(?:\\/rules\\/cdn-optout\\/keep(?:\\/(?:(?:[\\s\\S]*[^/])?\\/*?))??\\/?)$)\\/rules\\/cdn-optout(?:\\/(?<_0>(?:[\\s\\S]*[^/])?\\/*?))??\\/?$",
               },
               {
@@ -288,7 +285,6 @@ describe("nitro:preset:vercel:web", async () => {
               {
                 "headers": {
                   "Location": "/base",
-                  "x-test": "test",
                 },
                 "src": "^(?!(?:\\/rules\\/nested\\/keep\\/?)$)\\/rules\\/nested(?:\\/(?<_0>(?:[\\s\\S]*[^/])?\\/*?))??\\/?$",
                 "status": 307,
@@ -823,7 +819,6 @@ describe("nitro:preset:vercel:web", async () => {
 
         expect(firstMatch("/rules/cdn-optout/a")).toMatchObject({
           dest: "https://cdn.jsdelivr.net/$1",
-          headers: { "x-cdn": "cdn" },
         });
         expect(firstMatch("/rules/cdn-optout/keep/a")).toMatchObject({ dest: "/rules/[...slug]" });
 

@@ -1,6 +1,7 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "pathe";
+import { createRouteRulesMatcher } from "h3/rules";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Nitro, NitroOptions, PrerenderRoute } from "nitro/types";
 
@@ -53,6 +54,22 @@ const firstMatch = (routes: Route[], path: string, method?: string) =>
       (!method || !r.methods || r.methods.includes(method)) &&
       new RegExp(r.src).test(path)
   );
+
+// Headers of the response, as Vercel applies the routes in order
+const cdnHeaders = (routes: Route[], path: string, method = "GET") => {
+  const headers: Record<string, string> = {};
+  for (const r of routes) {
+    if (!r.src || !new RegExp(r.src).test(path) || (r.methods && !r.methods.includes(method))) {
+      continue;
+    }
+    Object.assign(headers, r.headers);
+    if (!r.continue) {
+      break;
+    }
+  }
+  delete headers.Location;
+  return headers;
+};
 
 describe("vercel config with a baseURL", () => {
   let routes: Route[];
@@ -335,7 +352,7 @@ describe("vercel config with `proxy: false`", () => {
   it("still proxies the rest of the broader rule", () => {
     expect(rewrite("/api/a/b")).toBe("https://up.example.com/a/b");
     expect(rewrite("/api/meta")).toBe("https://up.example.com/meta");
-    expect(firstMatch(routes, "/api/a")?.headers).toEqual({ "x-api": "1" });
+    expect(cdnHeaders(routes, "/api/a")).toEqual({ "x-api": "1" });
   });
 
   it("keeps more specific rules under an opted out path at the CDN", () => {
@@ -406,11 +423,11 @@ describe("vercel config with `proxy: false`", () => {
         "/api/**": { proxy: { to: "https://up.example.com/**" }, headers: { "x-api": "1" } },
       },
     } as Partial<NitroOptions>);
-    expect(routes[0]).toEqual({
-      src: "^\\/api(?:\\/(?<_0>(?:[\\s\\S]*[^/])?\\/*?))??\\/?$",
-      dest: "https://up.example.com/$1",
-      headers: { "x-api": "1" },
-    });
+    const src = "^\\/api(?:\\/(?<_0>(?:[\\s\\S]*[^/])?\\/*?))??\\/?$";
+    expect(routes.slice(0, 2)).toEqual([
+      { src, headers: { "x-api": "1" }, continue: true },
+      { src, dest: "https://up.example.com/$1" },
+    ]);
   });
 });
 
@@ -430,7 +447,6 @@ describe("vercel config with headers on a rule with opt-outs", () => {
         "/r/app/**": { redirect: false },
         "GET /g/**": { proxy: { to: "https://up.example.com/**" }, headers: csp },
         "/g/app/**": { proxy: false },
-        "/plain/**": { proxy: { to: "https://up.example.com/**" }, headers: csp },
       },
     } as Partial<NitroOptions>);
     // Headers that a static file gets, from the routes before `handle: filesystem`
@@ -452,7 +468,6 @@ describe("vercel config with headers on a rule with opt-outs", () => {
     expect(headers("/g/app/account")).toEqual(csp);
     expect(headers("/g/app/account", "POST")).toEqual({});
     expect(headers("/p/app/embed")).toEqual({ "content-security-policy": "frame-ancestors *" });
-    expect(routes.filter((r) => r.src?.includes("plain"))).toHaveLength(1);
   });
 });
 
@@ -527,6 +542,162 @@ describe("vercel config with overlapping opt-outs", () => {
     expect("/api/v2/private/y".replace(new RegExp(route!.src!), route!.dest!)).toBe(
       "https://up.example.com/private/y"
     );
+  });
+});
+
+// A route rule header set by a route cannot be taken back by the server function, so a
+// public `cache-control` would let the CDN share the responses of a reset path
+describe("vercel config with `headers: false`", () => {
+  const cached = { "cache-control": "public, s-maxage=3600" };
+
+  const build = (routeRules: Record<string, any>, options: Partial<NitroOptions> = {}) =>
+    buildRoutes({ routeRules, ...options } as Partial<NitroOptions>);
+
+  it.each([false, true])("keeps inherited headers from reset paths (static: %s)", async (value) => {
+    const routes = await build(
+      { "/**": { headers: cached }, "/account/**": { headers: false } },
+      { static: value }
+    );
+    for (const path of ["/account", "/account/", "/account/a", "/account/a/b"]) {
+      expect(cdnHeaders(routes, path), path).toEqual({});
+    }
+    for (const path of ["/", "/about", "/accounts", "/a/account"]) {
+      expect(cdnHeaders(routes, path), path).toEqual(cached);
+    }
+    for (const route of routes.filter((r) => "headers" in r)) {
+      expect(Object.keys(route.headers || {}).length).toBeGreaterThan(0);
+    }
+  });
+
+  it("does not reset headers with empty `headers`", async () => {
+    const routes = await build({ "/**": { headers: cached }, "/empty/**": { headers: {} } });
+    expect(cdnHeaders(routes, "/empty/a")).toEqual(cached);
+    expect(routes.filter((r) => r.headers)).toHaveLength(1);
+  });
+
+  it("does not change the config of a rule without reset paths", async () => {
+    const rules = { "/**": { headers: cached }, "/b/**": { headers: { "x-b": "1" } } };
+    const routes = await build({ ...rules, "/a/**": { headers: { "x-a": "1" } } });
+    const withReset = await build({ ...rules, "/a/**": { headers: false } });
+    const isB = (route: Route) => route.headers?.["x-b"];
+    expect(withReset.find(isB)).toEqual(routes.find(isB));
+  });
+
+  it("does not change the config of a rule with a reset for other methods only", async () => {
+    const rule = { proxy: { to: "https://up.example.com/**" }, headers: cached };
+    const routes = await build({ "GET /p/**": rule });
+    expect(await build({ "GET /p/**": rule, "POST /p/a/**": { headers: false } })).toEqual(routes);
+  });
+
+  it("only applies the headers of a narrower rule under a reset path", async () => {
+    const routes = await build({
+      "/**": { headers: cached },
+      "/account/**": { headers: false },
+      "/account/help/**": { headers: { "x-help": "1" } },
+      "/account/help/me": { headers: false },
+    });
+    expect(cdnHeaders(routes, "/account/help/a")).toEqual({ "x-help": "1" });
+    expect(cdnHeaders(routes, "/account/help/me")).toEqual({});
+  });
+
+  it("matches reset paths under the baseURL", async () => {
+    const routes = await build(
+      { "/**": { headers: cached }, "/account/**": { headers: false } },
+      { baseURL: "/base/" }
+    );
+    expect(cdnHeaders(routes, "/base/account")).toEqual({});
+    expect(cdnHeaders(routes, "/base/account/a")).toEqual({});
+    expect(cdnHeaders(routes, "/base/about")).toEqual(cached);
+  });
+
+  it("keeps the headers of CDN rewrites and redirects from reset paths", async () => {
+    const routes = await build({
+      "/p/**": { proxy: { to: "https://up.example.com/**" }, headers: cached },
+      "/p/me/**": { headers: false },
+      "/p/off/**": { proxy: false, headers: false },
+      "/r/**": { redirect: { to: "https://r.example.com/**", status: 307 }, headers: cached },
+      "/r/me/**": { headers: false },
+    });
+    expect(cdnHeaders(routes, "/p/a")).toEqual(cached);
+    expect(cdnHeaders(routes, "/p/me/a")).toEqual({});
+    expect(cdnHeaders(routes, "/p/off/a")).toEqual({});
+    expect(cdnHeaders(routes, "/r/a")).toEqual(cached);
+    expect(cdnHeaders(routes, "/r/me/a")).toEqual({});
+    // Still handled at the CDN
+    expect(firstMatch(routes, "/p/me/a")?.dest).toBe("https://up.example.com/$1");
+    expect(firstMatch(routes, "/r/me/a")?.headers).toEqual({
+      Location: "https://r.example.com/$1",
+    });
+    expect(firstMatch(routes, "/p/off/a")?.dest).toBe("/__server");
+  });
+
+  it("applies the headers of narrower rules over those of CDN rewrites and redirects", async () => {
+    const priv = { "cache-control": "private, no-store" };
+    const routes = await build({
+      "/p/**": {
+        proxy: { to: "https://up.example.com/**" },
+        headers: { ...cached, "x-p": "1" },
+      },
+      "/p/me/**": { headers: priv },
+      "/p/old": { redirect: { to: "/new", status: 307 }, headers: priv },
+      "/r/**": { redirect: { to: "https://r.example.com/**", status: 307 }, headers: cached },
+      "/r/me/**": { headers: priv },
+    });
+    expect(cdnHeaders(routes, "/p/a")).toEqual({ ...cached, "x-p": "1" });
+    expect(cdnHeaders(routes, "/p/me/a")).toEqual({ ...priv, "x-p": "1" });
+    expect(cdnHeaders(routes, "/p/old")).toEqual({ ...priv, "x-p": "1" });
+    expect(cdnHeaders(routes, "/r/a")).toEqual(cached);
+    expect(cdnHeaders(routes, "/r/me/a")).toEqual(priv);
+    expect(firstMatch(routes, "/p/me/a")?.dest).toBe("https://up.example.com/$1");
+    expect(firstMatch(routes, "/r/me/a")?.status).toBe(307);
+  });
+
+  // h3 may apply either rule, so the paths of both are left to the server function
+  it("keeps headers from the paths of an overlapping reset", async () => {
+    const routes = await build({
+      "/api/v1/**": { headers: cached },
+      "/api/*/private": { headers: false },
+    });
+    expect(cdnHeaders(routes, "/api/v1/private")).toEqual({});
+    expect(cdnHeaders(routes, "/api/v1/public")).toEqual(cached);
+  });
+
+  const h = (name: string) => ({ headers: { "x-rule": name, [`x-${name}`]: "1" } });
+  const off = { headers: false };
+  const proxy = { to: "https://up.example.com/**" };
+  const redirect = { to: "https://r.example.com/**", status: 307 };
+  it.each<[string, Record<string, any>]>([
+    ["nested resets", { "/**": h("root"), "/a/**": off, "/a/b/**": h("b"), "/a/b/c": off }],
+    ["a GET reset", { "/**": h("root"), "GET /a/**": off }],
+    ["a POST reset", { "/**": h("root"), "POST /a/**": off, "/a/b/**": h("b") }],
+    ["resets by method", { "/**": h("root"), "GET /a/**": off, "POST /a/b": off }],
+    ["a GET rule over a reset", { "/**": h("root"), "/a/**": off, "GET /a/**": h("get") }],
+    ["a GET reset of the same path", { "/a/**": h("all"), "GET /a/**": off }],
+    ["a HEAD reset of a GET rule", { "GET /a/**": h("get"), "HEAD /a/**": off }],
+    ["a HEAD rule over a GET reset", { "HEAD /a/**": h("head"), "GET /a/**": off }],
+    ["a reset under a GET rule", { "GET /a/**": h("get"), "/a/b/**": off }],
+    ["a POST reset under a GET rule", { "GET /a/**": h("get"), "POST /a/b/**": off }],
+    [
+      "CDN rewrites and redirects",
+      {
+        "/**": { ...h("root"), proxy },
+        "/a/**": { ...h("a"), redirect },
+        "GET /a/b/**": h("b"),
+        "/a/b/c": { ...off, proxy },
+        "POST /x": { ...h("x"), proxy: false },
+      },
+    ],
+    ["params", { "/a/:id/**": h("id"), "/a/b/**": off, "/a/:id/c": h("c") }],
+  ])("sets the same headers as the runtime with %s", async (_name, routeRules) => {
+    const routes = await build(routeRules);
+    const match = createRouteRulesMatcher(routeRules, { handlers: { proxy: undefined } });
+    for (const method of ["GET", "HEAD", "POST", "PUT"]) {
+      for (const path of ["/", "/x", "/a", "/a/", "/a/x", "/a/b", "/a/b/c", "/a/b/c/d", "/a/x/c"]) {
+        expect(cdnHeaders(routes, path, method), `${method} ${path}`).toEqual({
+          ...(match(method, path).routeRules.headers as object | undefined),
+        });
+      }
+    }
   });
 });
 
@@ -636,10 +807,8 @@ describe("vercel config with redirects that match their own target", () => {
       routes.find((r) => r.src && new RegExp(r.src).test(path) && r.headers?.["x-robots-tag"]);
     expect(headers("/maintenance")).toMatchObject({ continue: true });
     expect(firstMatch(routes, "/maintenance")?.headers?.Location).toBeUndefined();
-    expect(firstMatch(routes, "/a")?.headers).toEqual({
-      Location: "/maintenance",
-      "x-robots-tag": "noindex",
-    });
+    expect(firstMatch(routes, "/a")?.headers).toEqual({ Location: "/maintenance" });
+    expect(cdnHeaders(routes, "/a")).toEqual({ "x-robots-tag": "noindex" });
   });
 
   it("leaves a redirect to the server function when its target is method-scoped", async () => {
