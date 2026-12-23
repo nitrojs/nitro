@@ -398,7 +398,7 @@ describe("cloudflare pages _redirects and _headers", () => {
     await writeFile(join(dir, "_headers"), userHeaders);
     await writeCFHeaders(nitro, "output");
     expect(await readFile(join(dir, "_headers"), "utf8")).toBe(
-      userHeaders + "\n/build/*\n  access-control-expose-headers: *"
+      "/build/*\n  access-control-expose-headers: *\n" + userHeaders
     );
   });
 
@@ -593,7 +593,7 @@ describe("cloudflare workers _headers and _redirects", () => {
     await writeCFHeaders(nitro, "assets");
     await moveCFRedirects(nitro);
     expect(await readFile(join(dir, "public/_headers"), "utf8")).toBe(
-      "/user\n  x-user: 1\n/base/hdr/*\n  x-hdr: 1"
+      "/base/hdr/*\n  x-hdr: 1\n/user\n  x-user: 1"
     );
     expect(await readFile(join(dir, "public/_redirects"), "utf8")).toBe("/user /other 302");
     expect(existsSync(join(dir, "public/base/_headers"))).toBe(false);
@@ -656,6 +656,42 @@ describe("cloudflare workers _headers and _redirects", () => {
     expect(resolveHeader(file, "/admin/x")).toContain("user");
     expect(resolveHeader(file, "/admin/x", { byteOrder: true })).toContain("user");
     expect(resolveHeader(file, "/other/x", { byteOrder: true })).toBe("c");
+  });
+
+  // Browsers ignore a joined `Cross-Origin-Resource-Policy`
+  it.each(["assets", "output"] as const)(
+    "joins user `_headers` values only for the files they match (%s)",
+    async (outdir) => {
+      const { dir, nitro } = await createNitro({
+        routeRules: headerRules({ "/**": "cross-origin", "/private/**": "same-origin" }),
+      });
+      const headersPath = join(dir, outdir === "assets" ? "public/_headers" : "_headers");
+      await writeFile(
+        headersPath,
+        "/private\n  X-Test: base\n/private/public.png\n  X-Test: cross-origin"
+      );
+      await writeCFHeaders(nitro, outdir);
+      const file = await readFile(headersPath, "utf8");
+      for (const byteOrder of outdir === "assets" ? [true, false] : [false]) {
+        expect(resolveHeader(file, "/private/other.png", { byteOrder })).toBe("same-origin");
+        expect(resolveHeader(file, "/private/public.png", { byteOrder })).toBe(
+          "same-origin, cross-origin"
+        );
+      }
+      expect(nitro.logger.warn).not.toHaveBeenCalled();
+    }
+  );
+
+  it("warns when a user `_headers` rule that Workers runs first sets the same header", async () => {
+    const { dir, nitro } = await createNitro({
+      routeRules: headerRules({ "/**": "a", "/p/:id": "b" }),
+    });
+    await writeFile(join(dir, "public/_headers"), "/p/0\n  X-Test: user");
+    await writeCFHeaders(nitro, "assets");
+    const file = await readFile(join(dir, "public/_headers"), "utf8");
+    expect(resolveHeader(file, "/p/0", { byteOrder: true })).toBe("a, user, b");
+    expect(nitro.logger.warn).toHaveBeenCalledTimes(1);
+    expect(nitro.logger.warn).toHaveBeenCalledWith(expect.stringMatching(/`\/p\/:id`.*joined/));
   });
 
   // Deployed Workers run the rules in byte order of their path, unlike Miniflare

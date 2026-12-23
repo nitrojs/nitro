@@ -145,9 +145,13 @@ function getStaticCorsHeaders(
 /**
  * Header names (lower case) that a `_headers` file sets or detaches (`! name`)
  * for paths that may match `pattern`. A path that cannot be compared is
- * assumed to match.
+ * assumed to match. With `filter`, only the paths of the file that it accepts count.
  */
-export function getFileHeaders(contents: string, pattern: string): string[] {
+export function getFileHeaders(
+  contents: string,
+  pattern: string,
+  filter?: (path: string) => boolean
+): string[] {
   const headers: string[] = [];
   let matches = false;
   for (const line of contents.split("\n")) {
@@ -157,7 +161,8 @@ export function getFileHeaders(contents: string, pattern: string): string[] {
         headers.push(header[1]!.toLowerCase());
       }
     } else if (PATH_LINE_RE.test(line)) {
-      matches = mayMatch(line.trim(), pattern);
+      const path = line.trim();
+      matches = mayMatch(path, pattern) && (!filter || filter(path));
     }
   }
   return headers;

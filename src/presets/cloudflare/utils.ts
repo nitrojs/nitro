@@ -129,12 +129,11 @@ type HeaderBlock = {
  * to the most specific, and a header that an earlier rule may set is detached (`! name`) first. It is
  * left out when every path of the rule already gets the same value.
  *
- * A detach must never remove the value of a more specific rule (it can be a security policy), so values
- * are joined instead, when:
- * - The user's own `headersFile` sets the header for some of the same paths.
- * - With `byteOrder`, the more specific rule runs first: deployed Workers run rules in byte order of
- *   their path (Miniflare uses the file order), so `/` before `/*`, and `/p/0` before `/p/:id`.
- *   https://developers.cloudflare.com/workers/static-assets/headers/#detach-a-header
+ * With `byteOrder`, rules run in byte order of their path instead of file order, like on deployed Workers
+ * (not in Miniflare), so `/` before `/*`, and `/p/0` before `/p/:id`. A detach must not remove the value
+ * of a more specific rule, or of the user's own `headersFile` (it can be a security policy), so values
+ * are joined where such a rule runs first.
+ * https://developers.cloudflare.com/workers/static-assets/headers/#detach-a-header
  */
 function getRouteRulesHeaders(
   nitro: Nitro,
@@ -162,8 +161,15 @@ function getRouteRulesHeaders(
     const overlapping = blocks
       .filter((rule) => /[*:]/.test(rule.path) && compareRoutes(rule.path, path) !== "disjoint")
       .reverse();
-    const userHeaders = new Set(
-      getFileHeaders(opts.headersFile || "", joinURL(baseURL, path.replace(/\*$/, "**")))
+    const fullPath = joinURL(baseURL, path);
+    const earlierUserHeaders = new Set(
+      opts.byteOrder && opts.headersFile
+        ? getFileHeaders(
+            opts.headersFile,
+            fullPath.replace(/\*$/, "**"),
+            (userPath) => userPath < fullPath && !isSplatBase(fullPath, userPath)
+          )
+        : []
     );
     for (const [name, value] of Object.entries(headers)) {
       const rules = overlapping.filter((rule) => Object.hasOwn(rule.headers, name));
@@ -175,7 +181,12 @@ function getRouteRulesHeaders(
       ) {
         continue;
       }
-      written.set(name, { detach: rules.length > 0 && !userHeaders.has(name) });
+      written.set(name, { detach: rules.length > 0 && !earlierUserHeaders.has(name) });
+      if (rules.length > 0 && earlierUserHeaders.has(name)) {
+        nitro.logger.warn(
+          `The \`${name}\` header of route rule \`${route}\` is joined with other values for static assets, as your \`_headers\` file sets it for a path that Cloudflare Workers applies first.`
+        );
+      }
       const later = opts.byteOrder
         ? rules.filter(
             (rule) => rule.written.has(name) && path <= rule.path && !isSplatBase(rule.path, path)
@@ -218,9 +229,13 @@ function splatCovers(splat: string, path: string): boolean {
 
 /** Whether `path` only matches the base of a `/*` rule (`/foo` for `/foo/*`), which it does not apply to. */
 function isSplatBase(splat: string, path: string): boolean {
-  return (
-    !path.endsWith("/") && compareRoutes(requireSplat(splat), requireSplat(path)) === "disjoint"
-  );
+  try {
+    return (
+      !path.endsWith("/") && compareRoutes(requireSplat(splat), requireSplat(path)) === "disjoint"
+    );
+  } catch {
+    return false; // Not a valid route pattern (user `_headers`)
+  }
 }
 
 function requireSplat(path: string): string {
@@ -268,7 +283,8 @@ export async function writeCFHeaders(nitro: Nitro, outdir: "public" | "output" |
       return;
     }
     nitro.logger.info("Adding Nitro fallback to `_headers` to handle all unmatched routes.");
-    contents.unshift(headersFile);
+    // Last, so that generated rules do not detach its headers
+    contents.push(headersFile);
   }
 
   await writeFile(headersPath, contents.join("\n"), nitro.logger);
