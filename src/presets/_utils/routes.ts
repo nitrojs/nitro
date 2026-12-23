@@ -1,5 +1,6 @@
 import type { Nitro, NormalizedRouteRules } from "nitro/types";
 import { addRoute, compareRoutes, createRouter, findOverlappingRoutes } from "rou3";
+import { parseURL } from "ufo";
 
 const CATCH_ALL_RE = /\*\*(?::\w+)?/g;
 const METHOD_KEY_RE = /^([A-Za-z]+)\s+(\/.*)$/;
@@ -19,6 +20,7 @@ const HTTP_METHODS = new Set([
 const NAMED_PARAM_RE = /^:[A-Za-z]\w*$/;
 const SPECIAL_CHARS_RE = /[*:?+(){}]/;
 const SPLAT_SEGMENT_RE = /^[^*:?+(){}]*\*[^*:?+(){}]*$/;
+const TRAILING_CATCH_ALL_RE = /\/\*\*$/;
 
 type PlatformRouteFile = "_redirects" | "_headers";
 
@@ -104,6 +106,26 @@ export function findShadowedRoute(route: string, skipped: string[]): string | un
     const comparison = compareRoutes(path, parseRouteKey(key).path);
     return comparison !== "subset" && comparison !== "disjoint";
   });
+}
+
+/**
+ * The target of a redirect from `route` to `to`, as a route pattern, when it is
+ * a plain path on the same site (optionally ending with `/**`) that `route`
+ * matches as a whole. The runtime does not redirect a request that is already
+ * at the target, but a platform rule would redirect it again, in a loop.
+ */
+export function findSelfRedirectTarget(route: string, to: string): string | undefined {
+  if (!to.startsWith("/") || to[1] === "/" || to[1] === "\\") {
+    return;
+  }
+  const target = parseURL(to).pathname;
+  const scope = target.replace(TRAILING_CATCH_ALL_RE, "");
+  // The runtime has no such check for a `/**` target
+  if (!scope || SPECIAL_CHARS_RE.test(scope)) {
+    return;
+  }
+  const comparison = compareRoutes(parseRouteKey(route).path, target);
+  return comparison === "superset" || comparison === "equal" ? target : undefined;
 }
 
 /**
