@@ -70,7 +70,6 @@ minimumReleaseAgeExclude:
   - get-port-please
   - giget
   - h3
-  - h3-rules
   - hookable
   - httpxy
   - jiti
@@ -94,11 +93,9 @@ minimumReleaseAgeExclude:
   - rendu
   - rou3
   - scule
-  - serve-placeholder
   - srvx
   - std-env
   - ufo
-  - uncrypto
   - unctx
   - unenv
   - unhead

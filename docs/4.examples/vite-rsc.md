@@ -31,7 +31,7 @@ icon: i-logos-react
   "devDependencies": {
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
-    "@vitejs/plugin-react": "^6.3.1",
+    "@vitejs/plugin-react": "^6.4.0",
     "@vitejs/plugin-rsc": "^0.5.41",
     "nitro": "latest",
     "rsc-html-stream": "^0.0.8",

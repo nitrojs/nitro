@@ -78,7 +78,7 @@
   },
   "dependencies": {
     "crossws": "^0.4.17",
-    "env-runner": "^0.3.14",
+    "env-runner": "^0.3.15",
     "h3": "^2.1.2",
     "ocache": "^0.3.3",
     "rou3": "^1.0.0",
@@ -146,7 +146,7 @@
     "nf3": "^0.4.5",
     "nypm": "^0.6.12",
     "obuild": "^0.4.46",
-    "oxbox": "^0.1.0",
+    "oxbox": "^0.1.1",
     "oxc-parser": "link:shims/oxc-parser",
     "oxfmt": ">=0.81.0",
     "oxlint": "^1.99.0",
@@ -175,7 +175,7 @@
     "vitest": "^5.1.2",
     "wrangler": "^4.176.2",
     "xml2js": "^0.6.2",
-    "zephyr-agent": "^1.11.0"
+    "zephyr-agent": "^1.11.1"
   },
   "engines": {
     "node": ">=22.22.0"
