@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { defu } from "defu";
 import type {
   Nitro,
@@ -6,11 +7,14 @@ import type {
   PublicAssetDir,
   RedirectRuleOptions,
 } from "nitro/types";
+import { join } from "pathe";
 import { routeToRegExp } from "rou3";
 import { joinURL, withLeadingSlash } from "ufo";
 import { escapeRegExp } from "../../utils/regex.ts";
+import { isPrefixedPublicAssetDir } from "../../config/resolvers/assets.ts";
 import { getPublicAssetCorsHeaders } from "../_utils/cors.ts";
-import { catchAllRef, hasHeaders, parseRouteKey, sortRoutes } from "../_utils/routes.ts";
+import { type OptOut, excludePaths, getOptOutPaths, getOptOuts } from "../_utils/redirects.ts";
+import { hasHeaders, parseRouteKey, resolveCatchAllTarget, sortRoutes } from "../_utils/routes.ts";
 import {
   FALLBACK_ROUTE,
   ISR_SUFFIX,
@@ -18,7 +22,6 @@ import {
   getFunctionRules,
   normalizeRouteDest,
 } from "./functions.ts";
-import { type OptOut, excludePaths, getOptOutPaths, getOptOuts } from "./redirects.ts";
 import { ISR_URL_PARAM } from "./runtime/isr.ts";
 
 // h3 ProxyOptions that Vercel CDN rewrites cannot handle at the edge.
@@ -173,13 +176,15 @@ export function getRedirectAndProxyRoutes(ctx: RouteContext) {
     const src = routeSrc(pattern);
     const proxyOptOutPaths = cdnProxyPaths.get(path);
     if (proxyOptOutPaths) {
+      const { to } = routeRules.proxy as ProxyRuleOptions;
+      const target = resolveCatchAllTarget(to, { route: pattern, src });
       const route: Record<string, any> = {
         src: excludePaths(
-          src,
+          target.src,
           proxyOptOutPaths.map((optOut) => optOut.src)
         ),
         ...(methods && { methods }),
-        dest: (routeRules.proxy as ProxyRuleOptions).to.replaceAll("**", catchAllRef(src)),
+        dest: target.to,
       };
       if (hasHeaders(routeRules)) {
         route.headers = routeRules.headers;
@@ -189,15 +194,16 @@ export function getRedirectAndProxyRoutes(ctx: RouteContext) {
     const optOutPaths = cdnRedirectPaths.get(path);
     if (optOutPaths) {
       const redirect = routeRules.redirect as RedirectRuleOptions;
+      const target = resolveCatchAllTarget(redirect.to, { route: pattern, src });
       let route = {
         src: excludePaths(
-          src,
+          target.src,
           optOutPaths.map((optOut) => optOut.src)
         ),
         ...(methods && { methods }),
         status: redirect.status,
         headers: {
-          Location: redirect.to.replaceAll("**", catchAllRef(src)),
+          Location: target.to,
         },
       };
       if (hasHeaders(routeRules)) {
@@ -226,7 +232,7 @@ export type PublicAssetRoute = { src: string; cacheControl?: string };
  * filesystem instead of falling through to the server function.
  *
  * The root base is excluded to mirror the runtime, which never treats `/` as a
- * public asset base (see `publicAssetBases`): a `/(.*)` source would otherwise
+ * public asset base (see `isPublicAssetBaseURL`): a `/(.*)` source would otherwise
  * cache-control every response and, worse, 404 every dynamic route.
  *
  * Sources are joined with a slash (`/build/(.*)`, not `/build(.*)`) so a
@@ -248,10 +254,10 @@ export function getPublicAssetRoutes(
 ): PublicAssetRoute[] {
   const routes: PublicAssetRoute[] = [];
   for (const asset of publicAssets) {
-    const assetBase = asset.baseURL || "/";
-    if (asset.fallthrough || assetBase === "/") {
+    if (!isPrefixedPublicAssetDir(asset)) {
       continue;
     }
+    const assetBase = asset.baseURL;
     const maxAge = asset.maxAge ?? DEFAULT_PUBLIC_ASSET_MAX_AGE;
     routes.push({
       src: joinURL(escapeRegExp(joinURL(opts.baseURL, assetBase)), "(.*)"),
@@ -345,15 +351,53 @@ export function getObservabilityFunctionRoutes(
   }));
 }
 
-export function getFallbackRoutes(nitro: Nitro) {
+export function getFallbackRoutes(
+  nitro: Nitro,
+  ctx: RouteContext,
+  opts: { staticNotFound: boolean }
+) {
   // If we are using an ISR function as a fallback
   // then we do not need to output the below fallback route as well
-  return nitro.options.routeRules["/**"]?.isr
-    ? []
-    : [
-        {
-          src: "/(.*)",
-          dest: FALLBACK_ROUTE,
-        },
-      ];
+  if (nitro.options.routeRules["/**"]?.isr) {
+    return [];
+  }
+  if (!opts.staticNotFound) {
+    return [{ src: "/(.*)", dest: FALLBACK_ROUTE }];
+  }
+  return [
+    // Only the fallback function serves these, so they have to come before the static 404
+    ...getRedirectAndProxyRoutes(ctx)
+      .filter((route) => !route.dest && !route.status)
+      .map((route) => ({ ...(route as { src: string }), dest: FALLBACK_ROUTE })),
+    ...Object.keys(nitro.options.routes).map((route) => ({
+      src: ctx.routeSrc(route).source,
+      dest: FALLBACK_ROUTE,
+    })),
+    {
+      src: "/(.*)",
+      status: 404,
+      dest: joinURL(nitro.options.baseURL, "404.html"),
+    },
+  ];
+}
+
+/**
+ * Whether unmatched requests are served the static `404.html` (`vercel.staticNotFound`)
+ * instead of the fallback function.
+ */
+export function hasStaticNotFound(nitro: Nitro): boolean {
+  const { vercel, routeRules, serverEntry, output } = nitro.options;
+  if (!vercel?.staticNotFound || nitro.options.static || routeRules["/**"]?.isr) {
+    return false;
+  }
+  const reason =
+    serverEntry && serverEntry.handler
+      ? "the server entry handles all unmatched requests"
+      : !existsSync(join(output.publicDir, "404.html")) &&
+        "there is no `404.html` in the public output (prerender `/404.html` or add it to the public directory)";
+  if (reason) {
+    nitro.logger.warn(`[vercel] Ignoring \`staticNotFound\`, as ${reason}.`);
+    return false;
+  }
+  return true;
 }

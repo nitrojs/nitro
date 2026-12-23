@@ -2,6 +2,7 @@ import { defu } from "defu";
 import mime from "mime";
 import type { Nitro, PrerenderRoute } from "nitro/types";
 import { withoutLeadingSlash } from "ufo";
+import { REGEX_GROUP_RE } from "../_utils/routes.ts";
 import type { VercelBuildConfigV3 } from "./types.ts";
 import { type ObservabilityRoute, SURROUNDING_SLASH_RE } from "./functions.ts";
 import {
@@ -16,6 +17,7 @@ import {
   getPublicAssetCorsRoutes,
   getPublicAssetRoutes,
   getRedirectAndProxyRoutes,
+  hasStaticNotFound,
 } from "./routes.ts";
 import { getVercelBuildOutputSchedules, getVercelSchedulesMode } from "./schedules.ts";
 
@@ -29,13 +31,20 @@ export function generateBuildConfig(nitro: Nitro, o11Routes?: ObservabilityRoute
     routeRules: nitro.options.routeRules,
   });
 
+  const staticNotFound = hasStaticNotFound(nitro);
+
   const config = defu(nitro.options.vercel?.config, {
     version: 3,
     framework: {
       name: nitro.options.framework.name,
       version: nitro.options.framework.version,
     },
-    overrides: getPrerenderOverrides(nitro._prerenderedRoutes),
+    overrides: getPrerenderOverrides(
+      // The static 404 route needs `404.html` at its own path, even when prerendered from `/404`
+      staticNotFound
+        ? nitro._prerenderedRoutes?.filter((route) => route.fileName !== "/404.html")
+        : nitro._prerenderedRoutes
+    ),
     routes: [
       // Header-only rules, and the headers of CDN redirects and rewrites for the paths they skip
       // (least specific first, so more specific headers override on `continue`)
@@ -63,7 +72,7 @@ export function generateBuildConfig(nitro: Nitro, o11Routes?: ObservabilityRoute
 
   // Early return if we are building a static site
   if (nitro.options.static) {
-    return config;
+    return withPlainDuplicateGroups(config);
   }
 
   config.routes!.push(
@@ -73,9 +82,28 @@ export function generateBuildConfig(nitro: Nitro, o11Routes?: ObservabilityRoute
     ...getFunctionRuleRoutes(nitro, ctx),
     // Observability routes
     ...getObservabilityFunctionRoutes(o11Routes, ctx),
-    ...getFallbackRoutes(nitro)
+    ...getFallbackRoutes(nitro, ctx, { staticNotFound })
   );
 
+  return withPlainDuplicateGroups(config);
+}
+
+/**
+ * Make the groups that share a name in a route regex plain. rou3 repeats a name in
+ * each alternative of a pattern such as `/a/{b}?/**`, but Vercel fails every request
+ * of the deployment (`ROUTER_CANNOT_MATCH`) when any route has a duplicate name.
+ * Group numbers, and so `$n` references, are unchanged.
+ */
+function withPlainDuplicateGroups(config: VercelBuildConfigV3): VercelBuildConfigV3 {
+  for (const route of config.routes || []) {
+    if (!("src" in route) || !route.src) {
+      continue;
+    }
+    const names = Array.from(route.src.matchAll(REGEX_GROUP_RE), (match) => match[1]);
+    route.src = route.src.replace(REGEX_GROUP_RE, (token, name) =>
+      name && names.indexOf(name) !== names.lastIndexOf(name) ? "(" : token
+    );
+  }
   return config;
 }
 

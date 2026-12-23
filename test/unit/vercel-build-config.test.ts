@@ -1,9 +1,10 @@
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "pathe";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { Nitro, NitroOptions } from "nitro/types";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import type { Nitro, NitroOptions, PrerenderRoute } from "nitro/types";
 
+import { generateBuildConfig } from "../../src/presets/vercel/build-config.ts";
 import { generateStaticFiles } from "../../src/presets/vercel/build-output.ts";
 
 type Route = {
@@ -104,6 +105,66 @@ describe("vercel config with a baseURL", () => {
   it("orders functionRules routes from the most specific", () => {
     expect(firstMatch(routes, "/base/fn/special")?.dest).toBe("/fn/special");
     expect(firstMatch(routes, "/base/fn/other")?.dest).toBe("/fn/[...]");
+  });
+});
+
+describe("vercel config with `**` in a target", () => {
+  let routes: Route[];
+
+  beforeAll(async () => {
+    routes = await buildRoutes({
+      baseURL: "/base/",
+      routeRules: {
+        "/opt/:x/{b}?/**": { redirect: { to: "/new/**", status: 302 } },
+        "/named/**:rest": { redirect: { to: "/new/**/end", status: 302 } },
+        "/mid/**/b": { redirect: { to: "/new/**", status: 302 } },
+        "/exact": { redirect: { to: "https://example.com/**", status: 302 } },
+        "/single/*": { redirect: { to: "/new/**", status: 302 } },
+        "/literal/:id": { redirect: { to: "/new/**/end", status: 302 } },
+        "/proxy/:x/{b}?/**": { proxy: { to: "https://example.com/**" } },
+        "/proxy-mid/**/b": { proxy: { to: "https://example.com/**" } },
+      },
+    });
+  });
+
+  const resolve = (path: string) => {
+    const route = firstMatch(routes, path)!;
+    return path.replace(new RegExp(route.src!), route.headers?.Location ?? route.dest!);
+  };
+
+  it("fills in the catch-all of a key with an optional group", () => {
+    expect(resolve("/base/opt/1/b/x/y")).toBe("/new/x/y");
+    expect(resolve("/base/proxy/1/b/x/y")).toBe("https://example.com/x/y");
+  });
+
+  it("writes no duplicate group name, which fails the whole deployment", () => {
+    for (const { src } of routes) {
+      const names = Array.from(src?.matchAll(/\(\?<(\w+)>/g) || [], (match) => match[1]);
+      expect(new Set(names).size, src).toBe(names.length);
+    }
+  });
+
+  it("only rewrites real groups in the routes of the user config", async () => {
+    const sources = [String.raw`^/[(?<x>]+/[(?<x>]+$`, String.raw`^/\(?<x>/\(?<x>$`];
+    const routes = await buildRoutes({
+      vercel: { config: { version: 3, routes: sources.map((src) => ({ src, dest: "/x" })) } },
+    });
+    expect(routes.slice(0, 2).map((route) => route.src)).toEqual(sources);
+  });
+
+  it("fills in a named catch-all", () => {
+    expect(resolve("/base/named/x/y")).toBe("/new/x/y/end");
+  });
+
+  it("fills in the full path when the key does not end with `/**`", () => {
+    expect(resolve("/base/mid/x/b")).toBe("/new/base/mid/x/b");
+    expect(resolve("/base/exact")).toBe("https://example.com/base/exact");
+    expect(resolve("/base/single/x/y")).toBe("/new/base/single/x/y");
+    expect(resolve("/base/proxy-mid/x/b")).toBe("https://example.com/base/proxy-mid/x/b");
+  });
+
+  it("keeps `**` as written in the middle of a target when the key does not end with `/**`", () => {
+    expect(resolve("/base/literal/1")).toBe("/new/**/end");
   });
 });
 
@@ -699,5 +760,110 @@ describe("vercel config with method-scoped rules", () => {
   it("matches a HEAD redirect before a GET one", () => {
     expect(matches("/hg", "HEAD")[0]?.headers?.Location).toBe("/h");
     expect(matches("/hg", "GET")[0]?.headers?.Location).toBe("/g");
+  });
+});
+
+describe("vercel config with staticNotFound", () => {
+  async function build(
+    options: Partial<NitroOptions> = {},
+    opts: { notFoundPage?: boolean; prerenderedRoutes?: PrerenderRoute[] } = {}
+  ) {
+    const dir = await mkdtemp(join(tmpdir(), "nitro-vercel-static-not-found-"));
+    dirs.push(dir);
+    const publicDir = join(dir, "static");
+    await mkdir(publicDir);
+    if (opts.notFoundPage !== false) {
+      await writeFile(join(publicDir, "404.html"), "<h1>Not found</h1>");
+    }
+    const warn = vi.fn();
+    const config = generateBuildConfig(
+      {
+        _prerenderedRoutes: opts.prerenderedRoutes || [],
+        logger: { warn },
+        options: {
+          baseURL: "/",
+          static: false,
+          framework: { name: "nitro", version: "3.x" },
+          experimental: {},
+          publicAssets: [],
+          output: { dir, publicDir },
+          routes: {},
+          routeRules: {},
+          vercel: { staticNotFound: true },
+          ...options,
+        },
+      } as unknown as Nitro,
+      [{ route: "/api/hello", dest: "/api/hello" }]
+    );
+    const routes = config.routes as Route[];
+    const afterFilesystem = routes.slice(routes.findIndex((r) => r.handle === "filesystem") + 1);
+    return { config, warn, match: (path: string) => firstMatch(afterFilesystem, path) };
+  }
+
+  const serverRoute = { src: "/(.*)", dest: "/__server" };
+
+  it("serves the static page for unmatched requests only", async () => {
+    const { match, warn } = await build();
+    expect(match("/missing")).toEqual({ src: "/(.*)", status: 404, dest: "/404.html" });
+    expect(match("/api/hello")?.dest).toBe("/api/hello");
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("prefixes the static page with the baseURL", async () => {
+    const { match } = await build({ baseURL: "/base/" });
+    expect(match("/base/missing")).toMatchObject({ status: 404, dest: "/base/404.html" });
+  });
+
+  it("keeps handlers of the `routes` config on the server function", async () => {
+    const { match } = await build({
+      routes: { "/configured/:id": { handler: "./handler.ts" } },
+    });
+    expect(match("/configured/1")?.dest).toBe("/__server");
+    expect(match("/configured")?.status).toBe(404);
+  });
+
+  it("keeps redirect and proxy rules that Vercel cannot run on the server function", async () => {
+    const { config, match } = await build({
+      routeRules: {
+        "/internal/**": { proxy: { to: "/api/hello" } },
+        "/query/**": { redirect: { to: "/search?q=**", status: 307 } },
+        "POST /form": { proxy: { to: "/api/hello" } },
+        "/cdn/**": { redirect: { to: "/new/**", status: 307 } },
+      },
+    });
+    expect(match("/internal/a")?.dest).toBe("/__server");
+    expect(match("/query/a")?.dest).toBe("/__server");
+    expect(match("/form")).toMatchObject({ methods: ["POST"], dest: "/__server" });
+    expect(match("/cdn/a")?.status).toBe(404);
+    expect(firstMatch(config.routes as Route[], "/cdn/a")?.status).toBe(307);
+  });
+
+  it("keeps a page prerendered from `/404` at the path of the static route", async () => {
+    const prerenderedRoutes = [
+      { route: "/404", fileName: "/404.html" },
+      { route: "/about", fileName: "/about.html" },
+    ];
+    const { config } = await build({}, { prerenderedRoutes });
+    expect(config.overrides).toEqual({ "about.html": { path: "about" } });
+
+    const { config: defaultConfig } = await build({ vercel: {} }, { prerenderedRoutes });
+    expect(defaultConfig.overrides?.["404.html"]).toEqual({ path: "404" });
+  });
+
+  it("falls back to the server function without a `404.html`", async () => {
+    const { match, warn } = await build({}, { notFoundPage: false });
+    expect(match("/missing")).toEqual(serverRoute);
+    expect(warn).toHaveBeenCalledOnce();
+  });
+
+  it("falls back to the server function with a server entry", async () => {
+    const { match, warn } = await build({ serverEntry: { handler: "./server.ts" } });
+    expect(match("/missing")).toEqual(serverRoute);
+    expect(warn).toHaveBeenCalledOnce();
+  });
+
+  it("is disabled by default", async () => {
+    const { match } = await build({ vercel: {} });
+    expect(match("/missing")).toEqual(serverRoute);
   });
 });

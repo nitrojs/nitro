@@ -2,12 +2,21 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join, resolve } from "pathe";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { writeWranglerConfig } from "../../src/presets/cloudflare/utils.ts";
+import type { NitroConfig, NitroHooks } from "nitro/types";
+import { setupWranglerCommands, writeWranglerConfig } from "../../src/presets/cloudflare/utils.ts";
+import cloudflarePresets from "../../src/presets/cloudflare/preset.ts";
+import { resolveRunnerDeps } from "../../src/dev/runner-deps.ts";
+
+const modulePreset = cloudflarePresets.find(
+  (preset) => preset._meta?.name === "cloudflare-module"
+) as NitroConfig;
+const moduleCommands = modulePreset.commands!;
 
 function createNitroStub(
-  overrides: { static?: boolean; compatibilityDate?: string; wrangler?: Record<string, any> } = {}
+  overrides: { static?: boolean; compatibilityDate?: string; wrangler?: Record<string, any> } = {},
+  root = mkdtempSync(join(tmpdir(), "nitro-cf-wrangler-"))
 ) {
-  const root = mkdtempSync(join(tmpdir(), "nitro-cf-wrangler-"));
+  mkdirSync(root, { recursive: true });
   return {
     root,
     nitro: {
@@ -59,6 +68,53 @@ describe("writeWranglerConfig (cloudflare-module)", () => {
     expect(config.assets).toEqual({ binding: "ASSETS", directory: "../public" });
     expect(config.no_bundle).toBe(true);
     expect(config.rules).toEqual([{ type: "ESModule", globs: ["**/*.mjs", "**/*.js"] }]);
+  });
+
+  // https://github.com/nitrojs/nitro/issues/5147
+  it("does not merge a wrangler config from a parent directory", async () => {
+    const parent = mkdtempSync(join(tmpdir(), "nitro-cf-parent-"));
+    cleanup.push(parent);
+    writeFileSync(
+      join(parent, "wrangler.json"),
+      JSON.stringify({
+        name: "other-worker",
+        routes: [{ pattern: "example.com/*", custom_domain: true }],
+        vars: { FROM_PARENT: "1" },
+      })
+    );
+    const root = join(parent, "apps/web");
+    mkdirSync(root, { recursive: true });
+    writeFileSync(join(root, "package.json"), JSON.stringify({ name: "@acme/web" }));
+    const { nitro } = createNitroStub({}, root);
+
+    await writeWranglerConfig(nitro, "module");
+
+    const config = JSON.parse(readFileSync(join(root, ".output/server/wrangler.json"), "utf8"));
+    expect(config.name).toBe("acme-web");
+    expect(config.routes).toBeUndefined();
+    expect(config.vars).toBeUndefined();
+  });
+
+  it("uses the local wrangler config over a parent directory config", async () => {
+    const parent = mkdtempSync(join(tmpdir(), "nitro-cf-parent-"));
+    cleanup.push(parent);
+    writeFileSync(
+      join(parent, "wrangler.json"),
+      JSON.stringify({ name: "other-worker", vars: { FROM_PARENT: "1" } })
+    );
+    const root = join(parent, "apps/web");
+    mkdirSync(root, { recursive: true });
+    writeFileSync(
+      join(root, "wrangler.json"),
+      JSON.stringify({ name: "app-worker", vars: { FROM_APP: "1" } })
+    );
+    const { nitro } = createNitroStub({}, root);
+
+    await writeWranglerConfig(nitro, "module");
+
+    const config = JSON.parse(readFileSync(join(root, ".output/server/wrangler.json"), "utf8"));
+    expect(config.name).toBe("app-worker");
+    expect(config.vars).toEqual({ FROM_APP: "1" });
   });
 
   it("omits main, ASSETS binding and module bundling rules for a static build", async () => {
@@ -288,5 +344,162 @@ describe("writeWranglerConfig override warnings", () => {
     expect(nitro.logger.warn).toHaveBeenCalledWith(
       "[cloudflare] Wrangler config `main` set by config or modules is overridden and will be ignored."
     );
+  });
+});
+
+describe("setupWranglerCommands", () => {
+  let cleanup: string[] = [];
+  beforeEach(() => {
+    cleanup = [];
+  });
+  afterEach(() => {
+    for (const dir of cleanup) {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  function createNestedProjectWithParentConfig() {
+    const parent = mkdtempSync(join(tmpdir(), "nitro-cf-parent-"));
+    cleanup.push(parent);
+    writeFileSync(join(parent, "wrangler.json"), JSON.stringify({ name: "parent-worker" }));
+    const root = join(parent, "apps/web");
+    const { nitro } = createNitroStub({}, root);
+    nitro.options.commands = { ...moduleCommands };
+    return { parent, root, nitro };
+  }
+
+  // https://github.com/nitrojs/nitro/issues/5147
+  it("points deploy at the generated wrangler config and keeps preview on `--cwd` without a parent config", async () => {
+    const { root, nitro } = createNitroStub();
+    cleanup.push(root);
+    nitro.options.commands = { ...moduleCommands };
+
+    await setupWranglerCommands(nitro);
+
+    // `./` resolves to `output.dir` in deploy commands
+    expect(nitro.options.commands.deploy).toBe(
+      "npx wrangler deploy --config ./server/wrangler.json"
+    );
+    expect(nitro.options.commands.preview).toBe(moduleCommands.preview);
+  });
+
+  // https://github.com/nitrojs/nitro/issues/5147
+  it("switches preview to `--config` too when a parent directory has a wrangler config and rootDir does not", async () => {
+    const { nitro } = createNestedProjectWithParentConfig();
+
+    await setupWranglerCommands(nitro);
+
+    expect(nitro.options.commands.deploy).toBe(
+      "npx wrangler deploy --config ./server/wrangler.json"
+    );
+    expect(nitro.options.commands.preview).toBe(
+      "npx wrangler dev --config .output/server/wrangler.json --persist-to .wrangler/state"
+    );
+  });
+
+  it("keeps preview on `--cwd` when rootDir has its own wrangler config alongside a parent config", async () => {
+    const { root, nitro } = createNestedProjectWithParentConfig();
+    writeFileSync(join(root, "wrangler.json"), JSON.stringify({ name: "app-worker" }));
+
+    await setupWranglerCommands(nitro);
+
+    expect(nitro.options.commands.deploy).toBe(
+      "npx wrangler deploy --config ./server/wrangler.json"
+    );
+    expect(nitro.options.commands.preview).toBe(moduleCommands.preview);
+  });
+
+  it("uses the configured output.serverDir path relative to output.dir", async () => {
+    const { root, nitro } = createNitroStub();
+    cleanup.push(root);
+    nitro.options.commands = { ...moduleCommands };
+    nitro.options.output.serverDir = join(root, ".output/custom-server");
+
+    await setupWranglerCommands(nitro);
+
+    expect(nitro.options.commands.deploy).toBe(
+      "npx wrangler deploy --config ./custom-server/wrangler.json"
+    );
+  });
+
+  // Commands are split on spaces
+  it("keeps the `--cwd` commands when the config path has a space", async () => {
+    const { root, nitro } = createNestedProjectWithParentConfig();
+    nitro.options.output.serverDir = join(root, ".output/custom server");
+
+    await setupWranglerCommands(nitro);
+
+    expect(nitro.options.commands).toEqual(moduleCommands);
+  });
+
+  it("keeps the `--cwd` commands when `deployConfig` is disabled", async () => {
+    const { nitro } = createNestedProjectWithParentConfig();
+    nitro.options.cloudflare.deployConfig = false;
+
+    await setupWranglerCommands(nitro);
+
+    expect(nitro.options.commands).toEqual(moduleCommands);
+  });
+
+  it("keeps user provided commands", async () => {
+    const { nitro } = createNestedProjectWithParentConfig();
+    nitro.options.commands = { deploy: "custom deploy", preview: "custom preview" };
+
+    await setupWranglerCommands(nitro);
+
+    expect(nitro.options.commands).toEqual({
+      deploy: "custom deploy",
+      preview: "custom preview",
+    });
+  });
+
+  it("is wired into the cloudflare-module build:before hook", async () => {
+    const { nitro } = createNestedProjectWithParentConfig();
+    nitro.options.alias = {};
+    nitro.options.unenv = [];
+    nitro.options.plugins = [];
+    nitro.options.hooks = {};
+
+    await (modulePreset.hooks as NitroHooks)["build:before"]!(nitro);
+
+    expect(nitro.options.commands.deploy).toBe(
+      "npx wrangler deploy --config ./server/wrangler.json"
+    );
+    expect(nitro.options.commands.preview).toBe(
+      "npx wrangler dev --config .output/server/wrangler.json --persist-to .wrangler/state"
+    );
+  });
+});
+
+describe("resolveRunnerDeps (miniflare)", () => {
+  let cleanup: string[] = [];
+  beforeEach(() => {
+    cleanup = [];
+  });
+  afterEach(() => {
+    for (const dir of cleanup) {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  // https://github.com/nitrojs/nitro/issues/5147
+  it("ignores a wrangler config in a parent directory and loads one in rootDir", async () => {
+    const parent = mkdtempSync(join(tmpdir(), "nitro-cf-parent-"));
+    cleanup.push(parent);
+    writeFileSync(join(parent, "wrangler.json"), JSON.stringify({ name: "parent-worker" }));
+    const root = join(parent, "apps/web");
+    const { nitro } = createNitroStub({}, root);
+    nitro.options.deps = { install: false };
+
+    const withoutLocal = await resolveRunnerDeps(nitro, "miniflare");
+    expect(withoutLocal.wranglerConfigPath).toBeUndefined();
+    expect(withoutLocal.wrangler).toBe(false);
+
+    const localConfig = join(root, "wrangler.json");
+    writeFileSync(localConfig, JSON.stringify({ name: "app-worker" }));
+
+    const withLocal = await resolveRunnerDeps(nitro, "miniflare");
+    expect(withLocal.wranglerConfigPath).toBe(localConfig);
+    expect(withLocal.wrangler).toBe(true);
   });
 });

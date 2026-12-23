@@ -19,6 +19,7 @@ import { createDevToolsJSONHandler, DEVTOOLS_JSON_ROUTE } from "./_devtools-json
 import { DevReloadSignal, DEV_RELOAD_ROUTE } from "./_reload-signal.ts";
 import { isCompressibleFile } from "../utils/compress.ts";
 import { ACCESS_ROUTE, DevAccess } from "./access/guard.ts";
+import { isPrefixedPublicAssetDir } from "../config/resolvers/assets.ts";
 
 import devErrorHandler, {
   defaultHandler as devErrorHandlerInternal,
@@ -123,7 +124,7 @@ export class NitroDevApp {
           compress: this.nitro.options.compressPublicAssets,
         })
       );
-      if (!asset.fallthrough && asset.baseURL && asset.baseURL !== "/") {
+      if (isPrefixedPublicAssetDir(asset)) {
         this.#addRoute("", joinURL(assetBase, ":path+"));
       }
     }

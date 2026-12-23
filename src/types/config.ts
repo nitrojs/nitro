@@ -1206,7 +1206,14 @@ export interface NitroConfig
    */
   defaultPreset?: PresetNameInput | NitroPreset;
 
-  extends?: string | string[] | NitroPreset;
+  /**
+   * Extend from other configs or presets.
+   *
+   * Accepts a path or preset name, an inline config, a function returning one, or an array of them.
+   *
+   * @see https://nitro.build/docs/configuration#extending-configs
+   */
+  extends?: string | NitroPreset | (string | NitroPreset)[];
   routeRules?: { [path: string]: RouteRuleConfig };
   rollupConfig?: Partial<RollupConfig>;
   compatibilityDate?: CompatibilityDateSpec;

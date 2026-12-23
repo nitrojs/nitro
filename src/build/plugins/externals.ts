@@ -187,14 +187,18 @@ export function externals(opts: ExternalsOptions): Plugin {
           return rawResolved;
         }
 
+        // `require()` does not accept URLs (Rollup has no `kind`: its CommonJS plugin emits imports)
+        const isRequire = (rOpts as { kind?: string }).kind === "require-call";
+
         // Resolve as absolute path external
         return {
           ...resolved,
           resolvedBy: PLUGIN_NAME,
           external: true,
-          id: isAbsolute(resolvedPath)
-            ? pathToFileURL(resolvedPath).href // windows compat
-            : resolvedPath,
+          id:
+            isAbsolute(resolvedPath) && !isRequire
+              ? pathToFileURL(resolvedPath).href // windows compat
+              : resolvedPath,
         };
       },
     },

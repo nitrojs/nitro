@@ -402,11 +402,16 @@ class DevServer extends NitroDevApp implements NitroDevServer, RunnerRPCHooks {
       process.env.NITRO_DEV_RUNNER ||
       "node-worker") as RunnerName;
     this.#runnerName = runnerName;
+    const { plugins: runnerPlugins = [], ...runnerDeps } = await resolveRunnerDeps(
+      this.nitro,
+      runnerName
+    );
+    const plugins = [...runnerPlugins, ...(this.#plugins || [])];
     const runner = await loadRunner(runnerName, {
-      ...(await resolveRunnerDeps(this.nitro, runnerName)),
+      ...runnerDeps,
       name: `Nitro_${this.#workerIdCtr++}`,
       data: { entry: this.#entry, ...this.#workerData },
-      plugins: this.#plugins,
+      plugins: plugins.length > 0 ? plugins : undefined,
     });
     let entryPortKnown = false;
     runner.onMessage((message: any) => {

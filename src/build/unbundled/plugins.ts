@@ -9,6 +9,7 @@ import { pkgDir } from "#nitro/meta";
 import { dirname, isAbsolute, join, normalize, resolve } from "pathe";
 import { unwasm } from "unwasm/plugin";
 import { baseBuildConfig } from "../config.ts";
+import { isWorkerdDev } from "../../dev/workerd-wasm.ts";
 import { NITRO_VIRTUAL_PREFIX, nitroVirtualPath } from "./entry.ts";
 import { importAttributes } from "../plugins/import-attributes.ts";
 import { resolveDep } from "../../utils/dep.ts";
@@ -78,7 +79,8 @@ export async function unbundledPlugins(
     plugins.push(fromRollup(await routeMeta(nitro)));
   }
 
-  if (nitro.options.wasm !== false) {
+  // The workerd runner has its own plugin (`resolveRunnerDeps`)
+  if (nitro.options.wasm !== false && !isWorkerdDev(nitro)) {
     plugins.push(fromRollup(unwasm(nitro.options.wasm || {})));
   }
 

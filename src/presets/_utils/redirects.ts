@@ -2,7 +2,7 @@ import type { NormalizedRouteRules } from "nitro/types";
 import { compareRoutes } from "rou3";
 import { joinURL } from "ufo";
 import { escapeRegExp } from "../../utils/regex.ts";
-import { parseRouteKey } from "../_utils/routes.ts";
+import { parseRouteKey } from "./routes.ts";
 
 const TRAILING_CATCH_ALL_RE = /\/\*\*(?::[^/]+)?$/;
 

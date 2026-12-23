@@ -6,7 +6,9 @@ import { presetsDir } from "#nitro/meta";
 import { unenvCfExternals, unenvCfPrerender } from "./unenv/preset.ts";
 import { extendEnv } from "../../build/env.ts";
 import {
+  CLOUDFLARE_MODULE_COMMANDS,
   enableNodeCompat,
+  setupWranglerCommands,
   writeWranglerConfig,
   writeCFRoutes,
   writeCFHeaders,
@@ -129,10 +131,7 @@ const cloudflareModule = defineNitroPreset(
     },
     exportConditions: ["workerd", "worker"],
     minify: false,
-    commands: {
-      preview: "npx wrangler --cwd ./ dev",
-      deploy: "npx wrangler --cwd ./ deploy",
-    },
+    commands: { ...CLOUDFLARE_MODULE_COMMANDS },
     rollupConfig: {
       output: {
         format: "esm",
@@ -149,6 +148,7 @@ const cloudflareModule = defineNitroPreset(
       "build:before": async (nitro) => {
         extendEnv(nitro, unenvCfExternals);
         await enableNodeCompat(nitro);
+        await setupWranglerCommands(nitro);
         setupEntryExports(nitro);
         setupTracingBridge(nitro);
       },

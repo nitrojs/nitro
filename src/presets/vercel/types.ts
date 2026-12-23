@@ -163,6 +163,17 @@ export interface VercelOptions {
   config?: VercelBuildConfigV3;
 
   /**
+   * Serve the static `404.html` (prerendered or from the public directory) for requests that do not
+   * match a file, a route or a route rule, instead of invoking the server fallback function.
+   *
+   * Middleware does not run for these requests, and dynamic pages of a renderer have to be listed
+   * in `ssrRoutes`. Ignored with a server entry or when there is no `404.html`.
+   *
+   * @default false
+   */
+  staticNotFound?: boolean;
+
+  /**
    * If you have enabled skew protection in the Vercel dashboard, it will
    * be enabled by default.
    *

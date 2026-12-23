@@ -38,6 +38,12 @@ export interface CloudflareOptions {
   wranglerEnv?: string;
 
   /**
+   * Additional [Miniflare](https://miniflare.dev/) options for the dev server, such as bindings to
+   * other workers. They take precedence over the options from the Wrangler config.
+   */
+  miniflareOptions?: Record<string, unknown>;
+
+  /**
    * Automatically generate `.wrangler/deploy/config.json`.
    *
    * Enabled by default.

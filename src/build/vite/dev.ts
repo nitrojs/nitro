@@ -7,6 +7,7 @@ import type { Socket } from "node:net";
 import { IncomingMessage, ServerResponse } from "node:http";
 import type { Http2ServerResponse } from "node:http2";
 import { statSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { NodeRequest, sendNodeResponse } from "srvx/node";
 import { createViteHotChannel } from "env-runner/vite";
 import { isAbsolute, join, relative } from "pathe";
@@ -14,6 +15,7 @@ import { debounce } from "perfect-debounce";
 import { withBase, withoutBase } from "ufo";
 import { withDevErrorRecovery } from "../../dev/_error-recovery.ts";
 import { DevReloadSignal } from "../../dev/_reload-signal.ts";
+import { parseWasmModuleImport } from "../../dev/workerd-wasm.ts";
 import { writeDevBuildInfo } from "../info.ts";
 import { rescanHandlers, watchScanDirs } from "./_scan-watch.ts";
 import { importVite, _resolveFromPath, type ViteImportOptions } from "./_import.ts";
@@ -137,6 +139,12 @@ function _defineFetchableDevEnvironment({
     ): Promise<FetchResult> {
       if (this.#workerd && WORKERD_BUILTIN_RE.test(id)) {
         return { externalize: id, type: "builtin" };
+      }
+      const wasmURL = this.#workerd && parseWasmModuleImport(id);
+      if (wasmURL) {
+        // workerd caches modules by URL
+        const { mtimeMs } = statSync(fileURLToPath(wasmURL));
+        return { externalize: `${wasmURL}&t=${mtimeMs}`, type: "module" };
       }
       return super.fetchModule(id, importer, options);
     }
