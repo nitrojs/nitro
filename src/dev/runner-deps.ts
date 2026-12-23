@@ -63,7 +63,7 @@ async function resolveMiniflareDeps(nitro: Nitro): Promise<MiniflareRunnerDeps> 
   });
   const inline = nitro.options.cloudflare?.wrangler;
   const configPath = await findWranglerConfig(rootDir);
-  const wranglerEnv = nitro.options.cloudflare?.wranglerEnv;
+  const wranglerEnv = nitro.options.cloudflare?.wranglerEnv ?? process.env.CLOUDFLARE_ENV;
   const hasInline = inline && Object.keys(inline).length > 0;
   let wrangler: MiniflareRunnerDeps["wrangler"] = hasInline ? inline : Boolean(configPath);
   let wranglerConfigPath = configPath;
@@ -79,9 +79,7 @@ async function resolveMiniflareDeps(nitro: Nitro): Promise<MiniflareRunnerDeps> 
     wranglerConfigPath = mergedPath;
     if (!cleanedWranglerConfigs.has(nitro)) {
       cleanedWranglerConfigs.add(nitro);
-      nitro.hooks?.hookOnce?.("close", () => {
-        void rm(mergedPath, { force: true }).catch(() => {});
-      });
+      nitro.hooks?.hookOnce?.("close", () => rm(mergedPath, { force: true }).catch(() => {}));
     }
   }
   return {

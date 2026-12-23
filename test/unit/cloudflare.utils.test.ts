@@ -569,4 +569,25 @@ describe("resolveRunnerDeps (miniflare)", () => {
       env: { test: { vars: { FILE_ENV: "file-env", INLINE_ENV: "inline-env" } } },
     });
   });
+
+  it("merges the raw configs when the env is selected with CLOUDFLARE_ENV", async () => {
+    const { root, nitro } = createNitroStub({ wrangler: { vars: { INLINE_TOP: "inline-top" } } });
+    cleanup.push(root);
+    writeFileSync(
+      join(root, "wrangler.json"),
+      JSON.stringify({ env: { test: { vars: { FILE_ENV: "file-env" } } } })
+    );
+    nitro.options.deps = { install: false };
+    vi.stubEnv("CLOUDFLARE_ENV", "test");
+    try {
+      const deps = await resolveRunnerDeps(nitro, "miniflare");
+      expect(deps.wranglerEnv).toBe("test");
+      expect(JSON.parse(readFileSync(deps.wrangler as string, "utf8"))).toEqual({
+        vars: { INLINE_TOP: "inline-top" },
+        env: { test: { vars: { FILE_ENV: "file-env" } } },
+      });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
 });
