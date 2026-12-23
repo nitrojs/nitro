@@ -71,7 +71,7 @@ export function generateBuildConfig(nitro: Nitro, o11Routes?: ObservabilityRoute
 
   // Early return if we are building a static site
   if (nitro.options.static) {
-    return config;
+    return withPlainDuplicateGroups(config);
   }
 
   config.routes!.push(
@@ -84,6 +84,27 @@ export function generateBuildConfig(nitro: Nitro, o11Routes?: ObservabilityRoute
     ...getFallbackRoutes(nitro, ctx, { staticNotFound })
   );
 
+  return withPlainDuplicateGroups(config);
+}
+
+const NAMED_GROUP_RE = /\(\?<(?![=!])([^>]+)>/g;
+
+/**
+ * Make the groups that share a name in a route regex plain. rou3 repeats a name in
+ * each alternative of a pattern such as `/a/{b}?/**`, but Vercel fails every request
+ * of the deployment (`ROUTER_CANNOT_MATCH`) when any route has a duplicate name.
+ * Group numbers, and so `$n` references, are unchanged.
+ */
+function withPlainDuplicateGroups(config: VercelBuildConfigV3): VercelBuildConfigV3 {
+  for (const route of config.routes || []) {
+    if (!("src" in route) || !route.src) {
+      continue;
+    }
+    const names = Array.from(route.src.matchAll(NAMED_GROUP_RE), (match) => match[1]);
+    route.src = route.src.replace(NAMED_GROUP_RE, (group, name) =>
+      names.indexOf(name) === names.lastIndexOf(name) ? group : "("
+    );
+  }
   return config;
 }
 
