@@ -12,7 +12,7 @@ defineProps<{
 </script>
 
 <template>
-  <div class="overflow-hidden rounded-xl border border-border bg-card">
+  <div class="overflow-hidden border border-border bg-card">
     <div
       class="flex items-center gap-2 border-b border-border px-4 py-2.5 text-label-12 text-muted-foreground"
     >
@@ -35,7 +35,7 @@ defineProps<{
 
         <span class="flex min-w-0 items-center gap-2">
           <span
-            class="shrink-0 rounded border border-border px-1.5 py-px font-mono text-label-12"
+            class="shrink-0 border border-border px-1.5 py-px font-mono text-label-12"
             :class="entry.method ? 'text-brand' : 'text-muted-foreground'"
           >
             {{ entry.method || 'ANY' }}

@@ -5,16 +5,20 @@ import { resolve } from "pathe";
 import { withLeadingSlash, withoutTrailingSlash } from "ufo";
 
 export async function resolveAssetsOptions(options: NitroOptions) {
+  if (options.assetsMtime instanceof Date && Number.isNaN(options.assetsMtime.getTime())) {
+    throw new TypeError("Invalid `assetsMtime` date. Use a valid `Date` or a boolean.");
+  }
+
   // Public Assets
   // 1. Normalize user paths
   for (const publicAsset of options.publicAssets) {
     publicAsset.dir = resolve(options.rootDir, publicAsset.dir);
     publicAsset.baseURL = withLeadingSlash(withoutTrailingSlash(publicAsset.baseURL || "/"));
   }
-  // 2. Add public/ directories from each layer
+  // 2. Add public/ directories from each layer (in dev, also missing ones: they can be created later)
   for (const dir of [options.rootDir, ...options.scanDirs]) {
     const publicDir = resolve(dir, "public");
-    if (!existsSync(publicDir)) {
+    if (!options.dev && !existsSync(publicDir)) {
       continue;
     }
     if (options.publicAssets.some((asset) => asset.dir === publicDir)) {
@@ -34,6 +38,12 @@ export async function resolveAssetsOptions(options: NitroOptions) {
     dir: resolve(options.serverDir || options.rootDir, "assets"),
   });
 
+  resolvePublicAssetsRouteRules(options);
+}
+
+export function resolvePublicAssetsRouteRules(
+  options: Pick<NitroOptions, "publicAssets" | "routeRules">
+) {
   // Infer `fallthrough` and `maxAge` from publicAssets
   for (const asset of options.publicAssets) {
     asset.baseURL = asset.baseURL || "/";
@@ -49,4 +59,17 @@ export async function resolveAssetsOptions(options: NitroOptions) {
       });
     }
   }
+}
+
+/**
+ * Adds the immutable `cache-control` rule of a hashed client assets dir,
+ * unless a route rule sets its own `cache-control` (or `headers: false`).
+ */
+export function addClientAssetsRouteRule(routeRules: NitroOptions["routeRules"], baseURL: string) {
+  const rule = (routeRules[`${baseURL}/**`] ??= {});
+  const immutable = rule.headers !== false && !rule.headers?.["cache-control"];
+  if (immutable) {
+    rule.headers = { ...rule.headers, "cache-control": "public, max-age=31536000, immutable" };
+  }
+  return immutable;
 }

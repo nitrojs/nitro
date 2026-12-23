@@ -1,6 +1,6 @@
 import { HTTPError, type HTTPEvent } from "h3";
 import { getRequestURL } from "h3";
-import { defineErrorHandler } from "./utils.ts";
+import { createErrorHeaders, defineErrorHandler } from "./utils.ts";
 import type { InternalHandlerResponse } from "./utils.ts";
 import { FastResponse } from "srvx";
 import type { NitroErrorHandler } from "nitro/types";
@@ -34,10 +34,11 @@ export async function defaultHandler(
   if (status === 404) {
     const baseURL = import.meta.baseURL || "/";
     if (/^\/[^/]/.test(baseURL) && !url.pathname.startsWith(baseURL)) {
+      const path = url.pathname === baseURL.slice(0, -1) ? "" : url.pathname.slice(1);
       return {
         status: 302,
         statusText: "Found",
-        headers: new Headers({ location: `${baseURL}${url.pathname.slice(1)}${url.search}` }),
+        headers: new Headers({ location: `${baseURL}${path}${url.search}` }),
         body: `Redirecting...`,
       };
     }
@@ -59,7 +60,7 @@ export async function defaultHandler(
   // Use HTML response only when user-agent expects it (browsers)
   const useJSON = opts?.json ?? !event.req.headers.get("accept")?.includes("text/html");
 
-  const headers = new Headers(unhandled ? {} : error.headers);
+  const headers = createErrorHeaders(error, event, unhandled);
 
   if (useJSON) {
     headers.set("Content-Type", "application/json; charset=utf-8");

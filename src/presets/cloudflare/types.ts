@@ -38,6 +38,12 @@ export interface CloudflareOptions {
   wranglerEnv?: string;
 
   /**
+   * Additional [Miniflare](https://miniflare.dev/) options for the dev server, such as bindings to
+   * other workers. They take precedence over the options from the Wrangler config.
+   */
+  miniflareOptions?: Record<string, unknown>;
+
+  /**
    * Automatically generate `.wrangler/deploy/config.json`.
    *
    * Enabled by default.
@@ -85,11 +91,6 @@ export interface CloudflareOptions {
      */
     defaultRoutes?: boolean;
   };
-
-  /**
-   * Custom Cloudflare exports additional classes such as WorkflowEntrypoint.
-   */
-  exports?: string;
 }
 
 declare module "nitro/types" {
@@ -103,16 +104,12 @@ declare module "nitro/types" {
     // https://developers.cloudflare.com/email-routing/email-workers/runtime-api
     "cloudflare:email": (_: {
       message: ForwardableEmailMessage;
-      /** @deprecated please use `message` */
-      event: ForwardableEmailMessage;
       env: unknown;
       context: ExecutionContext;
     }) => void;
     // https://developers.cloudflare.com/queues/configuration/javascript-apis/#consumer
     "cloudflare:queue": (_: {
       batch: MessageBatch;
-      /** @deprecated please use `batch` */
-      event: MessageBatch;
       env: unknown;
       context: ExecutionContext;
     }) => void;

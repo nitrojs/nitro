@@ -22,27 +22,34 @@ const nitroApp = useNitroApp();
 // The Node runtime has no per-request `context` argument, so the request
 // context (`waitUntil`, ...) is read from the global symbol the runtime
 // populates per request, the same channel `@vercel/functions` uses.
-const handler = toNodeHandler((req: ServerRequest) => {
-  const context = (globalThis as Record<symbol, VercelRequestContextReader | undefined>)[
-    REQUEST_CONTEXT_SYMBOL
-  ]?.get?.();
+// Vercel's edge sets the `x-forwarded-*` headers itself and does not pass client values through.
+// https://vercel.com/docs/headers/request-headers
+const handler = toNodeHandler(
+  (req: ServerRequest) => {
+    const context = (globalThis as Record<symbol, VercelRequestContextReader | undefined>)[
+      REQUEST_CONTEXT_SYMBOL
+    ]?.get?.();
 
-  if (context) {
-    req.runtime ??= { name: "vercel" };
-    req.runtime.vercel = { context };
-    req.waitUntil = context.waitUntil;
-  }
+    if (context) {
+      req.runtime ??= { name: "vercel" };
+      req.runtime.vercel = { context };
+      req.waitUntil = context.waitUntil;
+    }
 
-  return nitroApp.fetch(req);
-});
+    return nitroApp.fetch(req);
+  },
+  { trustProxy: true }
+);
 
 const ws = import.meta._websocket ? wsAdapter({ resolve: resolveWebsocketHooks }) : undefined;
 
 export default async function nodeHandler(req: NodeServerRequest, res: NodeServerResponse) {
   // https://vercel.com/docs/headers/request-headers#x-forwarded-for
   // srvx node adapter uses req.socket.remoteAddress for req.ip
+  // A keep-alive socket serves several requests, so this has to stay redefinable
   let ip: string | undefined;
   Object.defineProperty(req.socket, "remoteAddress", {
+    configurable: true,
     get() {
       const h = req.headers["x-forwarded-for"] as string;
       return (ip ??= h?.split?.(",").shift()?.trim());

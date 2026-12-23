@@ -11,9 +11,20 @@ export default function app(nitro: Nitro) {
       const hasPlugins = nitro.options.plugins.length > 0;
       const hasHooks = nitro.options.features?.runtimeHooks ?? hasPlugins;
       const hasAsyncContext = !!nitro.options.experimental.asyncContext;
+      const routeMethods = new Set(
+        nitro.routing.routes.routes.filter((r) => r.method).map((r) => r.method.toUpperCase())
+      );
+      // `GET` routes also match `HEAD` (unless opted out), so `405` responses list it too
+      if (routeMethods.has("GET")) {
+        routeMethods.add("HEAD");
+      }
+      const allowMethods = [...routeMethods].sort();
+      const hasMethodRoutes = allowMethods.length > 0;
+      const hasWebSocketRoutes = nitro.routing.webSocketRoutes.hasRoutes();
 
       const routingImports = [
         hasRoutes && "findRoute",
+        hasWebSocketRoutes && "findWebSocketRoute",
         hasRoutedMiddleware && "findRoutedMiddleware",
         hasGlobalMiddleware && "globalMiddleware",
       ].filter(Boolean);
@@ -116,14 +127,21 @@ export default function app(nitro: Nitro) {
 
       code.push(``, `export function initNitroPlugins(app) {`);
       if (hasPlugins) {
-        imports.push(`import { plugins } from "#nitro/virtual/plugins";`);
+        imports.push(
+          `import { plugins } from "#nitro/virtual/plugins";`,
+          `import { initAsyncPlugins } from "#nitro/runtime/async-plugins";`
+        );
         code.push(
-          `  for (const plugin of plugins) {`,
+          `  for (let i = 0; i < plugins.length; i++) {`,
+          `    let result;`,
           `    try {`,
-          `      plugin(app);`,
+          `      result = plugins[i](app);`,
           `    } catch (error) {`,
           `      app.captureError?.(error, { tags: ["plugin"] });`,
           `      throw error;`,
+          `    }`,
+          `    if (typeof result?.then === "function") {`,
+          `      return initAsyncPlugins(app, result, plugins.slice(i + 1));`,
           `    }`,
           `  }`,
           // h3 composes `~middleware` into a dispatcher on first dispatch and
@@ -144,29 +162,47 @@ export default function app(nitro: Nitro) {
       // `~findRoute` runs before dispatch on the original pathname, so route
       // rules are resolved there and `event.context.routeRules` is populated for
       // every middleware, including ones plugins unshift onto `~middleware`.
-      if (hasRoutes || hasRouteRules) {
+      if (hasRoutes || hasRouteRules || hasWebSocketRoutes) {
         code.push(`  h3App["~findRoute"] = (event) => {`);
         if (hasRouteRules) {
           code.push(
             `    event.context.routeRules = getRouteRules(event.req.method, event.url.pathname).routeRules;`
           );
         }
+        if (hasWebSocketRoutes) {
+          code.push(
+            `    if (event.req.headers.get("upgrade")?.toLowerCase() === "websocket") {`,
+            `      const route = findWebSocketRoute("", event.url.pathname);`,
+            `      if (route) return route;`,
+            `    }`
+          );
+        }
         code.push(
-          hasRoutes
-            ? `    return findRoute(event.req.method, event.url.pathname);`
-            : `    return undefined;`,
+          hasMethodRoutes
+            ? `    return findRoute(event.req.method, event.url.pathname) ?? findMethodNotAllowed(event.req.method, event.url.pathname);`
+            : hasRoutes
+              ? `    return findRoute(event.req.method, event.url.pathname);`
+              : `    return undefined;`,
           `  };`
         );
       }
-      // Route rules, global and routed middleware are registered on `~middleware`
+      // Route rules, global, routed middleware and the `cache` rule (which
+      // dispatches the route handler itself) are registered on `~middleware`
       // in that order so h3 precomposes the chain once on first dispatch.
       const runtimeAppImports = [
         hasRouteRules && "createRouteRulesMiddleware",
         hasRoutedMiddleware && "createRoutedMiddleware",
+        hasRouteRules && "createCacheRuleMiddleware",
         hasRouteRules && "getRouteRules",
+        hasMethodRoutes && "createMethodNotAllowedMatcher",
       ].filter(Boolean);
       if (runtimeAppImports.length) {
         imports.push(`import { ${runtimeAppImports.join(", ")} } from "#nitro/runtime/app";`);
+      }
+      if (hasMethodRoutes) {
+        code.push(
+          `  const findMethodNotAllowed = createMethodNotAllowedMatcher(findRoute, ${JSON.stringify(allowMethods)});`
+        );
       }
       if (hasRouteRules) {
         code.push(`  h3App["~middleware"].push(createRouteRulesMiddleware());`);
@@ -176,6 +212,9 @@ export default function app(nitro: Nitro) {
       }
       if (hasRoutedMiddleware) {
         code.push(`  h3App["~middleware"].push(createRoutedMiddleware(findRoutedMiddleware));`);
+      }
+      if (hasRouteRules) {
+        code.push(`  h3App["~middleware"].push(createCacheRuleMiddleware());`);
       }
       code.push(`  return h3App;`, `}`);
 

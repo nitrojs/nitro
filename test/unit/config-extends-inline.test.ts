@@ -4,7 +4,7 @@ import { join } from "pathe";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { NitroConfig } from "nitro/types";
 
-vi.mock("nitro/meta", () => ({
+vi.mock("#nitro/meta", () => ({
   version: "0.0.0-test",
   runtimeDir: "/tmp",
   presetsDir: "/tmp",
@@ -130,6 +130,58 @@ describe("config loader inline extends", () => {
     expect(options.runtimeConfig.fromRoot).toBe("root");
     expect(options.runtimeConfig.fromBase).toBe("base");
     expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("extends from an inline object in an extended config file", async () => {
+    const rootDir = await createRootDir();
+    await writeFile(
+      join(rootDir, "base.config.ts"),
+      `export default { extends: { runtimeConfig: { fromInline: "inline" } } }\n`
+    );
+
+    const options = await load({ rootDir, extends: "./base.config.ts" });
+
+    expect(options.runtimeConfig.fromInline).toBe("inline");
+  });
+
+  it("extends from an array of paths and inline objects", async () => {
+    const rootDir = await createRootDir();
+    await writeFile(
+      join(rootDir, "base.config.ts"),
+      `export default { runtimeConfig: { shared: "file", fromFile: "file" } }\n`
+    );
+
+    const options = await load({
+      rootDir,
+      extends: ["./base.config.ts", { runtimeConfig: { shared: "inline", fromInline: "inline" } }],
+    });
+
+    expect(options.runtimeConfig).toMatchObject({
+      shared: "file",
+      fromFile: "file",
+      fromInline: "inline",
+    });
+  });
+
+  it("applies environment config of an inline object", async () => {
+    const rootDir = await createRootDir();
+
+    const options = await load({
+      rootDir,
+      extends: { $production: { runtimeConfig: { fromEnv: "production" } } },
+    });
+
+    expect(options.runtimeConfig.fromEnv).toBe("production");
+  });
+
+  it("does not expose an inline object as the root layer", async () => {
+    const rootDir = await createRootDir();
+
+    const options = await load({ rootDir, extends: { runtimeConfig: { fromBase: "base" } } });
+
+    expect(options.layers).toHaveLength(1);
+    expect(options.layers[0]).toMatchObject({ cwd: rootDir, config: {} });
+    expect(options.layers[0].config.runtimeConfig).toBeUndefined();
   });
 });
 

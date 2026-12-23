@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import Container from 'undocs/src/app/components/Container.vue'
 import PmX from 'undocs/src/app/components/global/Pm-x.vue'
+import CubeField from './CubeField.vue'
 import Reveal from './Reveal.vue'
 
 defineProps<{
@@ -10,11 +11,12 @@ defineProps<{
 </script>
 
 <template>
-  <section class="border-t border-border">
+  <section class="overflow-hidden border-t border-border">
     <Container>
-      <Reveal>
-        <div class="mx-auto max-w-2xl py-20 text-center sm:py-28">
-          <h2 class="text-heading-24 sm:text-heading-32 text-foreground text-balance">
+      <div class="mx-auto max-w-2xl py-20 text-center sm:py-28">
+        <CubeField class="mx-auto mb-10 w-36" />
+        <Reveal>
+          <h2 class="pixel-heading text-foreground text-balance">
             <slot name="title" />
           </h2>
 
@@ -30,8 +32,8 @@ defineProps<{
           <div class="mt-8 flex justify-center">
             <slot name="actions" />
           </div>
-        </div>
-      </Reveal>
+        </Reveal>
+      </div>
     </Container>
   </section>
 </template>

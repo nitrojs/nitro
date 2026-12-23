@@ -1,18 +1,27 @@
 import { loadConfig, watchConfig } from "c12";
+import type { ResolvedConfig } from "c12";
 import consola from "consola";
-import { createDefu, defu } from "defu";
+import { createDefu } from "defu";
 import { resolveCompatibilityDates } from "compatx";
 import type { CompatibilityDateSpec } from "compatx";
 import { klona } from "klona/full";
 import type { PresetName } from "../presets/index.ts";
-import type { LoadConfigOptions, NitroConfig, NitroOptions, NitroPresetMeta } from "nitro/types";
+import type {
+  LoadConfigOptions,
+  NitroConfig,
+  NitroConfigLayer,
+  NitroOptions,
+  NitroPresetMeta,
+} from "nitro/types";
 
 import { NitroDefaults } from "./defaults.ts";
+import { mergeConfig, mergeConfigHooks } from "./_merge.ts";
 
 // Resolvers
 import { resolveAssetsOptions } from "./resolvers/assets.ts";
 import { resolveCompatibilityOptions } from "./resolvers/compatibility.ts";
 import { resolveDatabaseOptions } from "./resolvers/database.ts";
+import { resolveDepsOptions } from "./resolvers/deps.ts";
 import { resolveExportConditionsOptions } from "./resolvers/export-conditions.ts";
 import { resolveOpenAPIOptions } from "./resolvers/open-api.ts";
 import { resolveTsconfig } from "./resolvers/tsconfig.ts";
@@ -25,12 +34,14 @@ import { resolveURLOptions } from "./resolvers/url.ts";
 import { resolveErrorOptions } from "./resolvers/error.ts";
 import { resolveUnenv } from "./resolvers/unenv.ts";
 import { resolveBuilder } from "./resolvers/builder.ts";
+import { resolveServicesOptions } from "./resolvers/services.ts";
 import { resolveTracingChannelOptions } from "./resolvers/tracing.ts";
 
 const configResolvers = [
   resolveCompatibilityOptions,
   resolveTsconfig,
   resolvePathOptions,
+  resolveDepsOptions,
   resolveRouteRulesOptions,
   resolveDatabaseOptions,
   resolveExportConditionsOptions,
@@ -41,6 +52,7 @@ const configResolvers = [
   resolveKVOptions,
   resolveCacheOptions,
   resolveErrorOptions,
+  resolveServicesOptions,
   resolveUnenv,
   resolveBuilder,
   resolveTracingChannelOptions,
@@ -57,6 +69,8 @@ export async function loadOptions(
   return options;
 }
 
+const defineNitroConfig = <T>(config: T): T => config;
+
 async function _loadUserConfig(
   configOverrides: NitroConfig = {},
   opts: LoadConfigOptions = {}
@@ -65,7 +79,7 @@ async function _loadUserConfig(
   configOverrides = klona(configOverrides);
 
   // @ts-ignore
-  globalThis.defineNitroConfig = globalThis.defineNitroConfig || ((c) => c);
+  globalThis.defineNitroConfig ||= defineNitroConfig;
 
   // Compatibility date
   let compatibilityDate: CompatibilityDateSpec | undefined =
@@ -84,10 +98,6 @@ async function _loadUserConfig(
   // Inline `defaultPreset` object resolved during auto-detection (injected via `resolve`)
   let inlineDefaultPreset: (NitroConfig & { _meta?: NitroPresetMeta }) | undefined;
 
-  // Inline `extends` objects keyed by a placeholder id (injected via `resolve`)
-  // c12 only extends from string sources, so objects are swapped for an id here
-  const inlineExtends = new Map<string, NitroConfig>();
-
   const _dotenv = opts.dotenv ?? { fileName: [".env", ".env.local"] };
   const envName =
     opts.c12?.envName ??
@@ -104,9 +114,9 @@ async function _loadUserConfig(
     name: "nitro",
     cwd: configOverrides.rootDir,
     dotenv: _dotenv,
-    envName,
     extend: { extendKey: ["extends", "preset"] },
     defaults: NitroDefaults,
+    merger: mergeConfig,
     envMerger: mergeEnvConfig,
     async overrides({ rawConfigs }) {
       // prettier-ignore
@@ -149,44 +159,14 @@ async function _loadUserConfig(
         }
       }
 
-      // Merge `extends` in the same order c12 merges the configs, then swap inline objects for ids
-      // Without inline objects, c12 resolves `extends` as usual
-      inlineExtends.clear();
-      const extendsLayers = [
-        configOverrides,
-        rawConfigs.main,
-        rawConfigs.rc,
-        rawConfigs.packageJson,
-      ] as (NitroConfig | null | undefined)[];
-      const merger = opts.c12?.merger || defu;
-      const { extends: mergedExtends } = merger(
-        {},
-        ...extendsLayers.map((layer) => ({ extends: layer?.extends }))
-      );
-      const extendsSources = normalizeExtends(mergedExtends, inlineExtends);
-      if (inlineExtends.size === 0) {
-        return { ...configOverrides, preset };
-      }
-      // The original `extends` are removed so c12 does not merge the objects back in
-      for (const layer of extendsLayers.slice(1)) {
-        if (layer) {
-          delete layer.extends;
-        }
-      }
-
       return {
         ...configOverrides,
         preset,
-        extends: extendsSources as NitroConfig["extends"],
       };
     },
     async resolve(id: string) {
       if (inlineDefaultPreset && id === inlineDefaultPreset._meta?.name) {
         return { config: klona(inlineDefaultPreset) };
-      }
-      const inlineConfig = inlineExtends.get(id);
-      if (inlineConfig) {
-        return { config: klona(inlineConfig), cwd: configOverrides.rootDir };
       }
       const preset = await resolvePreset(id, {
         static: configOverrides.static,
@@ -200,12 +180,18 @@ async function _loadUserConfig(
       }
     },
     ...opts.c12,
+    envName,
   });
 
   const options = klona(loadedConfig.config) as NitroOptions;
 
   options._config = configOverrides;
   options._c12 = loadedConfig;
+  options.layers = resolveLayers(loadedConfig);
+  // Exposed as `import.meta.envName` (the first name of a list, such as `["production", "prerender"]`)
+  options.envName =
+    (Array.isArray(envName) ? envName.find(Boolean) : envName) ||
+    (options.dev ? "development" : "production");
 
   const _presetName =
     (loadedConfig.layers || []).find((l) => l.config?._meta?.name)?.config?._meta?.name || preset;
@@ -227,6 +213,9 @@ const kvConfigKeys = new Set(["kv", "storage", "devStorage"]);
 
 // Env mounts (e.g. from `$development`) with a different driver replace the whole mount instead of deep merging options
 const mergeEnvConfig = createDefu((obj, key, value, namespace) => {
+  if (mergeConfigHooks(obj, key, value, namespace)) {
+    return true;
+  }
   const current = obj[key] as { driver?: unknown } | undefined;
   if (
     kvConfigKeys.has(namespace) &&
@@ -239,39 +228,25 @@ const mergeEnvConfig = createDefu((obj, key, value, namespace) => {
   }
 }) as (...sources: any[]) => any;
 
-/**
- * Flatten an `extends` source into an array of sources c12 can resolve.
- * Inline objects are stored in `inline` under a placeholder id and replaced with that id.
- * Sources c12 already handles (strings, `[source, options]` and `{ source, options }`) are kept as is.
- */
-function normalizeExtends(
-  source: NitroConfig["extends"] | undefined,
-  inline: Map<string, NitroConfig>
-): unknown[] {
-  const result: unknown[] = [];
-  for (const entry of (Array.isArray(source) ? source : [source]) as unknown[]) {
-    if (!entry) {
-      continue;
-    }
-    if (
-      typeof entry === "string" ||
-      Array.isArray(entry) ||
-      (entry as { source?: unknown }).source
-    ) {
-      result.push(entry);
-      continue;
-    }
-    const id = `#inline-extends-${inline.size}`;
-    const config = {
-      ...(typeof entry === "function" ? (entry as () => NitroConfig)() : (entry as NitroConfig)),
-    };
-    // Register before recursing so nested objects get their own ids
-    inline.set(id, config);
-    // Nested inline objects are normalized too, so c12 can extend them recursively
-    if (config.extends) {
-      config.extends = normalizeExtends(config.extends, inline) as NitroConfig["extends"];
-    }
-    result.push(id);
-  }
-  return result;
+// c12 layers also include overrides, rc, package.json and preset layers, which have no `cwd`
+// Inline `extends` layers have the `cwd` of their parent, but no `configFile` or `source`
+function resolveLayers(c12: ResolvedConfig<NitroConfig>): NitroConfigLayer[] {
+  const c12Layers = c12.layers || [];
+  const rootLayer = c12Layers.find((layer) => layer.cwd && layer.configFile && !layer.source);
+  return [
+    {
+      cwd: c12.cwd!,
+      configFile: c12._configFile,
+      config: rootLayer?.config || {},
+      meta: c12.meta,
+    },
+    ...c12Layers
+      .filter((layer) => layer.cwd && layer.source)
+      .map((layer) => ({
+        cwd: layer.cwd!,
+        configFile: layer.configFile,
+        config: layer.config || {},
+        meta: layer.meta,
+      })),
+  ];
 }

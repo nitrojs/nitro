@@ -3,10 +3,11 @@ import type { RouterContext } from "rou3";
 import type { CompileRouterToStringOptions } from "rou3/compiler";
 
 import { join } from "pathe";
-import { runtimeDir } from "nitro/meta";
+import { runtimeDir } from "#nitro/meta";
 import { normalizeRoute } from "h3";
 import { addRoute, createRouter, findRoute, findAllRoutes } from "rou3";
 import { compileRouterToString } from "rou3/compiler";
+import { joinURL, withBase } from "ufo";
 import { hash } from "./utils/hash.ts";
 
 const isGlobalMiddleware = (h: NitroEventHandler) => !h.method && (!h.route || h.route === "/**");
@@ -37,11 +38,19 @@ export function initNitroRouting(nitro: Nitro) {
     normalize: false,
   });
 
+  // Matched for WebSocket upgrade requests only, before `routes`
+  const webSocketRoutes = new Router<NitroEventHandler & { _importHash: string }>(
+    nitro.options.baseURL
+  );
+
   const globalMiddleware: (NitroEventHandler & { _importHash: string })[] = [];
 
   const routedMiddleware = new Router<NitroEventHandler & { _importHash: string }>(
     nitro.options.baseURL
   );
+
+  // `sync` runs several times in dev: warn about each shadowed route only once
+  const warnedShadows = new Set<string>();
 
   const sync = () => {
     // Update route rules
@@ -57,16 +66,22 @@ export function initNitroRouting(nitro: Nitro) {
     );
 
     // Update routes
-    const _routes = [
-      ...Object.entries(nitro.options.routes).flatMap(([route, handler]) => {
-        if (typeof handler === "string") {
-          handler = { handler };
-        }
-        return { ...handler, route, middleware: false };
-      }),
-      ...nitro.options.handlers,
-      ...nitro.scannedHandlers,
-    ].filter((h) => h && !h.middleware && matchesEnv(h));
+    const _routes = dedupeRoutes(nitro, {
+      warned: warnedShadows,
+      entries: [
+        ...Object.entries(nitro.options.routes).flatMap(([route, handler]) => {
+          if (typeof handler === "string") {
+            handler = { handler };
+          }
+          return {
+            handler: { ...handler, route, middleware: false } as NitroEventHandler,
+            source: "routes" as const,
+          };
+        }),
+        ...nitro.options.handlers.map((handler) => ({ handler, source: "handlers" as const })),
+        ...nitro.scannedHandlers.map((handler) => ({ handler, source: "scan" as const })),
+      ].filter(({ handler }) => handler && !handler.middleware && matchesEnv(handler)),
+    });
     if (nitro.options.serverEntry && nitro.options.serverEntry.handler) {
       _routes.push({
         route: "/**",
@@ -83,12 +98,17 @@ export function initNitroRouting(nitro: Nitro) {
       });
     }
     routes._update(
-      _routes.map((h) => ({
-        ...h,
-        method: h.method || "",
-        data: handlerWithImportHash(h),
-      })),
-      { merge: true }
+      _routes
+        .filter((h) => !h.ws)
+        .map((h) => ({
+          ...h,
+          method: h.method || "",
+          data: handlerWithImportHash(h),
+        })),
+      { merge: true, headFromGet: true }
+    );
+    webSocketRoutes._update(
+      _routes.filter((h) => h.ws).map((h) => ({ ...h, method: "", data: handlerWithImportHash(h) }))
     );
 
     // Update middleware
@@ -101,6 +121,18 @@ export function initNitroRouting(nitro: Nitro) {
         middleware: true,
         handler: join(runtimeDir, "internal/static"),
       });
+    } else {
+      for (const asset of nitro.options.publicAssets) {
+        if (asset.fallthrough || !asset.baseURL || asset.baseURL === "/") {
+          continue;
+        }
+        _middleware.unshift({
+          route: joinURL(asset.baseURL, ":path+"),
+          method: "GET",
+          middleware: true,
+          handler: join(runtimeDir, "internal/static-missing"),
+        });
+      }
     }
     globalMiddleware.splice(
       0,
@@ -110,26 +142,108 @@ export function initNitroRouting(nitro: Nitro) {
     routedMiddleware._update(
       _middleware
         .filter((h) => !isGlobalMiddleware(h))
-        .map((h) => ({
-          ...h,
-          method: h.method || "",
-          data: handlerWithImportHash(h),
-        }))
+        .flatMap((h) => {
+          const route = { ...h, method: h.method || "", data: handlerWithImportHash(h) };
+          // `HEAD` requests are served by `GET` routes, so they run `GET` middleware too
+          return route.method.toUpperCase() === "GET" && h.head !== false
+            ? [route, { ...route, method: "HEAD" }]
+            : [route];
+        })
     );
   };
 
   nitro.routing = Object.freeze({
     sync,
     routes,
+    webSocketRoutes,
     routeRules,
     globalMiddleware,
     routedMiddleware,
+    hasRoute: (method, url) =>
+      nitro._devHasRoute
+        ? nitro._devHasRoute(method, url)
+        : matchNitroRoute(nitro, method, url).explicit,
   });
 }
 
+/**
+ * Match a request `url` (with or without the Nitro `baseURL`) against `nitro.routing.routes`.
+ * `HEAD` falls back to `GET` routes. `explicit` is `true` for a route other than a root catch-all.
+ */
+export function matchNitroRoute(
+  nitro: Nitro,
+  method: string,
+  url: string
+): { handlers: NitroEventHandler[]; explicit: boolean } {
+  method = method.toUpperCase();
+  const pathname = new URL(withBase(url, nitro.options.baseURL), "http://localhost").pathname;
+  let match = nitro.routing.routes.match(method, pathname);
+  // A `GET` route with `head: false` does not match `HEAD`, but the request is still Nitro's (`405`)
+  if (method === "HEAD" && !(match && !Array.isArray(match) && match.method)) {
+    match = nitro.routing.routes.match("GET", pathname);
+  }
+  const handlers = match ? (Array.isArray(match) ? match : [match]) : [];
+  // `nitro.routing.routes` always includes the SSR catch-all `/**` in SSR apps. A root-level user
+  // catch-all (`routes/[...].ts` -> `/**`, `routes/[...slug].ts` -> `/:slug(.*)`) is as
+  // authoritative, so both forms are not explicit; prefixed splat routes (`/api/photos/**`) are.
+  return { handlers, explicit: handlers.some((h) => h?.route && !isCatchAllRoute(h.route)) };
+}
+
+function isCatchAllRoute(route: string) {
+  return route === "/**" || route.startsWith("/**:") || /^\/:\w+\(\.\*\)$/.test(route);
+}
+
 function handlerWithImportHash(h: NitroEventHandler) {
-  const id = (h.lazy ? "_lazy_" : "_") + hash(h.handler);
-  return { ...h, _importHash: id };
+  // Handlers registered after options are resolved may still use windows separators
+  const handler = h.handler.replace(/\\/g, "/");
+  const id = (h.lazy ? "_lazy_" : "_") + hash(handler);
+  return { ...h, handler, _importHash: id };
+}
+
+type RouteSource = "routes" | "handlers" | "scan";
+
+/**
+ * Drop route handlers whose pattern and method are already registered.
+ *
+ * rou3 serves the first registration of a pattern, so later ones would still be
+ * imported into the routing module without ever matching. Catch-all handlers are
+ * kept: `mergeCatchAll` combines them into one multi-handler. HTTP and WebSocket
+ * handlers may share a path, so they are deduplicated separately.
+ */
+function dedupeRoutes(
+  nitro: Nitro,
+  opts: {
+    entries: { handler: NitroEventHandler; source: RouteSource }[];
+    warned: Set<string>;
+  }
+): NitroEventHandler[] {
+  const routes: NitroEventHandler[] = [];
+  const registered = new Map<string, NitroEventHandler>();
+  for (const { handler, source } of opts.entries) {
+    if (!handler.route || handler.route === "/**") {
+      routes.push(handler);
+      continue;
+    }
+    const key = handler.ws
+      ? `ws ${handler.route}`
+      : `http ${handler.method?.toUpperCase() || ""} ${handler.route}`;
+    const previous = registered.get(key);
+    if (previous) {
+      const message = `Route \`${key.split(" ").slice(1).join(" ").trim()}\` from ${sourceLabel(source)} (\`${handler.handler}\`) is shadowed by \`${previous.handler}\` and will not be registered.`;
+      if (nitro.options.dev && !opts.warned.has(message)) {
+        opts.warned.add(message);
+        nitro.logger.warn(message);
+      }
+      continue;
+    }
+    registered.set(key, handler);
+    routes.push(handler);
+  }
+  return routes;
+}
+
+function sourceLabel(source: RouteSource) {
+  return source === "scan" ? "filesystem routing" : `\`${source}\` config`;
 }
 
 // --- Router ---
@@ -138,6 +252,8 @@ export interface Route<T = unknown> {
   route: string;
   method: string;
   data: T;
+  /** Set to `false` to not also match `HEAD` requests with this `GET` route (see `headFromGet`). */
+  head?: boolean;
 }
 
 export interface RouterOptions {
@@ -183,13 +299,35 @@ export class Router<T> {
     return this._routes!;
   }
 
-  _update(routes: Route<T>[], opts?: { merge?: boolean }) {
+  /**
+   * @param opts.merge Merge the method-agnostic catch-all handlers of the base URL.
+   * @param opts.headFromGet Also match `HEAD` requests with `GET` routes, unless a `HEAD`
+   *   route has the same pattern or the (first) `GET` route of the pattern sets `head: false`. Only the compiled matcher
+   *   gets the `HEAD` copies: {@link routes} stays as registered.
+   */
+  _update(routes: Route<T>[], opts?: { merge?: boolean; headFromGet?: boolean }) {
     this._routes = routes;
     this._router = createRouter<T>();
     this._compiled = undefined;
-    for (const route of routes) {
-      const pattern = this._normalize ? normalizeRoute(route.route) : route.route;
-      addRoute(this._router, route.method, this._baseURL + pattern, route.data);
+    const patterns = routes.map((route) =>
+      this._normalize ? normalizeRoute(route.route) : route.route
+    );
+    for (let i = 0; i < routes.length; i++) {
+      addRoute(this._router, routes[i].method, this._baseURL + patterns[i], routes[i].data);
+    }
+    if (opts?.headFromGet) {
+      // A pattern is skipped once handled: rou3 serves the first `GET` route of a pattern
+      const handled = new Set(patterns.filter((_, i) => routes[i].method.toUpperCase() === "HEAD"));
+      for (let i = 0; i < routes.length; i++) {
+        const route = routes[i];
+        if (route.method.toUpperCase() !== "GET" || handled.has(patterns[i])) {
+          continue;
+        }
+        handled.add(patterns[i]);
+        if (route.head !== false) {
+          addRoute(this._router, "HEAD", this._baseURL + patterns[i], route.data);
+        }
+      }
     }
     if (opts?.merge) {
       mergeCatchAll(this._router, this._baseURL);

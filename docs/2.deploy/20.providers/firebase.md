@@ -32,7 +32,7 @@ When you deploy with Firebase App Hosting, the App Hosting preset is enabled aut
 
 ### Run configuration
 
-You can customize the generated [App Hosting output bundle](https://firebase.google.com/docs/app-hosting/build-config) run configuration using the `firebase.appHosting` option in your Nitro config:
+You can customize the generated [App Hosting output bundle](https://github.com/firebase/apphosting-adapters#app-hosting-output-bundle) run configuration using the `firebase.appHosting` option in your Nitro config:
 
 ```ts [nitro.config.ts]
 import { defineConfig } from "nitro";

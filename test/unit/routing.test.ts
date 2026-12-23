@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
+import type { Nitro, NitroEventHandler } from "nitro/types";
 
-import { Router } from "../../src/routing.ts";
+import { initNitroRouting, Router } from "../../src/routing.ts";
 
 type Match = { data: unknown; params?: Record<string, string> } | undefined;
 
@@ -45,5 +46,233 @@ describe("Router.compileToString", () => {
     ]);
 
     expect(findRoute("GET", "/foo/bar")?.data).toEqual(["a", "b"]);
+  });
+});
+
+describe("Router headFromGet", () => {
+  type R = { route: string; method: string; data: string; head?: boolean };
+
+  function createRouter(routes: R[]) {
+    const router = new Router<string>("");
+    router._update(routes, { headFromGet: true });
+    const code = router.compileToString({ serialize: (data) => JSON.stringify(data) });
+    const compiled = new Function(`return ${code}`)() as (method: string, path: string) => Match;
+    return { router, compiled };
+  }
+
+  function expectHeadMatch(routes: R[], path: string, expected: string | undefined) {
+    const { router, compiled } = createRouter(routes);
+    expect(router.match("HEAD", path), path).toBe(expected);
+    expect(compiled("HEAD", path)?.data, path).toBe(expected);
+  }
+
+  it("matches `HEAD` requests with `GET` routes", () => {
+    expectHeadMatch([{ route: "/a", method: "GET", data: "get" }], "/a", "get");
+    expectHeadMatch([{ route: "/a/:id", method: "get", data: "get" }], "/a/1", "get");
+  });
+
+  it("prefers a `GET` route over a method-agnostic catch-all", () => {
+    const routes = [
+      { route: "/**", method: "", data: "catchall" },
+      { route: "/a", method: "GET", data: "get" },
+    ];
+    expectHeadMatch(routes, "/a", "get");
+    expectHeadMatch(routes, "/b", "catchall");
+  });
+
+  it("prefers a `HEAD` route with the same pattern", () => {
+    const routes = [
+      { route: "/a", method: "GET", data: "get" },
+      { route: "/a", method: "HEAD", data: "head" },
+    ];
+    expectHeadMatch(routes, "/a", "head");
+    expectHeadMatch([...routes].reverse(), "/a", "head");
+  });
+
+  it("prefers the most specific route", () => {
+    const routes = [
+      { route: "/a/**", method: "HEAD", data: "head" },
+      { route: "/a/:id", method: "GET", data: "get" },
+    ];
+    expectHeadMatch(routes, "/a/1", "get");
+    expectHeadMatch(routes, "/a/1/2", "head");
+  });
+
+  it("does not match `HEAD` requests with `head: false` routes", () => {
+    expectHeadMatch([{ route: "/a", method: "GET", data: "get", head: false }], "/a", undefined);
+    expectHeadMatch(
+      [
+        { route: "/**", method: "", data: "catchall" },
+        { route: "/a", method: "GET", data: "get", head: false },
+      ],
+      "/a",
+      "catchall"
+    );
+  });
+
+  it("follows the first `GET` route of a pattern", () => {
+    expectHeadMatch(
+      [
+        { route: "/a", method: "GET", data: "first", head: false },
+        { route: "/a", method: "GET", data: "second" },
+      ],
+      "/a",
+      undefined
+    );
+    expectHeadMatch(
+      [
+        { route: "/a", method: "GET", data: "first" },
+        { route: "/a", method: "GET", data: "second", head: false },
+      ],
+      "/a",
+      "first"
+    );
+  });
+
+  it("keeps the registered routes as is", () => {
+    const routes = [{ route: "/a", method: "GET", data: "get" }];
+    expect(createRouter(routes).router.routes).toEqual(routes);
+  });
+
+  it("does not add `HEAD` copies without the option", () => {
+    const router = new Router<string>("");
+    router._update([{ route: "/a", method: "GET", data: "get" }]);
+    expect(router.match("HEAD", "/a")).toBeUndefined();
+  });
+});
+
+describe("initNitroRouting", () => {
+  function createNitro(
+    handlers: NitroEventHandler[],
+    options?: {
+      routes?: Record<string, string | Omit<NitroEventHandler, "route">>;
+      scannedHandlers?: NitroEventHandler[];
+      dev?: boolean;
+      warnings?: string[];
+    }
+  ) {
+    const nitro = {
+      options: {
+        dev: options?.dev ?? false,
+        preset: "node-server",
+        baseURL: "/",
+        routeRules: {},
+        routes: options?.routes ?? {},
+        handlers,
+        serveStatic: false,
+        publicAssets: [],
+      },
+      scannedHandlers: options?.scannedHandlers ?? [],
+      logger: {
+        warn: (message: string) => options?.warnings?.push(message),
+      },
+    } as unknown as Nitro;
+    initNitroRouting(nitro);
+    nitro.routing.sync();
+    return nitro;
+  }
+
+  it("keeps the first handler when a pattern and method are registered twice", () => {
+    const nitro = createNitro([{ route: "/same", handler: "./handlers/same.ts" }], {
+      routes: { "/same": "./routes/config.ts" },
+      scannedHandlers: [{ route: "/same", handler: "./routes/scanned.ts" }],
+    });
+    expect(nitro.routing.routes.routes.map((r) => (r.data as NitroEventHandler).handler)).toEqual([
+      "./routes/config.ts",
+    ]);
+  });
+
+  it("keeps handlers for the same pattern with different methods", () => {
+    const nitro = createNitro([{ route: "/same", method: "GET", handler: "./handlers/get.ts" }], {
+      routes: {
+        "/same": { handler: "./routes/post.ts", method: "POST" },
+      },
+    });
+    expect(
+      nitro.routing.routes.routes.map((r) => (r.data as NitroEventHandler).handler).sort()
+    ).toEqual(["./handlers/get.ts", "./routes/post.ts"]);
+  });
+
+  it("keeps an HTTP and a WebSocket handler on the same path", () => {
+    const nitro = createNitro([{ route: "/chat", ws: true, handler: "./handlers/chat-ws.ts" }], {
+      routes: { "/chat": "./routes/chat.ts" },
+    });
+    expect(nitro.routing.routes.routes.map((r) => (r.data as NitroEventHandler).handler)).toEqual([
+      "./routes/chat.ts",
+    ]);
+    expect(
+      nitro.routing.webSocketRoutes.routes.map((r) => (r.data as NitroEventHandler).handler)
+    ).toEqual(["./handlers/chat-ws.ts"]);
+  });
+
+  it("warns in dev when a filesystem route is shadowed by a config route", () => {
+    const warnings: string[] = [];
+    const nitro = createNitro([], {
+      dev: true,
+      warnings,
+      routes: { "/same": "./routes/config.ts" },
+      scannedHandlers: [{ route: "/same", handler: "./routes/scanned.ts" }],
+    });
+    nitro.routing.sync();
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain("./routes/scanned.ts");
+    expect(warnings[0]).toContain("./routes/config.ts");
+  });
+
+  it("does not warn outside dev", () => {
+    const warnings: string[] = [];
+    createNitro([], {
+      warnings,
+      routes: { "/same": "./routes/config.ts" },
+      scannedHandlers: [{ route: "/same", handler: "./routes/scanned.ts" }],
+    });
+    expect(warnings).toHaveLength(0);
+  });
+
+  it("matches `HEAD` requests with `GET` routes unless `head: false`", () => {
+    const nitro = createNitro([
+      { route: "/a", method: "GET", handler: "./a.ts" },
+      { route: "/b", method: "GET", handler: "./b.ts", head: false },
+    ]);
+    expect(nitro.routing.routes.match("HEAD", "/a")).toMatchObject({ handler: "./a.ts" });
+    expect(nitro.routing.routes.match("HEAD", "/b")).toBeUndefined();
+    expect(nitro.routing.routes.routes.map((r) => r.method)).toEqual(["GET", "GET"]);
+  });
+
+  it("runs `GET` middleware for `HEAD` requests unless `head: false`", () => {
+    const nitro = createNitro([
+      { route: "/a", method: "GET", handler: "./a.ts", middleware: true },
+      { route: "/a", method: "GET", handler: "./b.ts", middleware: true, head: false },
+    ]);
+    const handlers = (method: string) =>
+      nitro.routing.routedMiddleware.matchAll(method, "/a").map((h) => h.handler);
+    expect(handlers("GET")).toEqual(["./a.ts", "./b.ts"]);
+    expect(handlers("HEAD")).toEqual(["./a.ts"]);
+  });
+
+  it("`hasRoute` matches explicit routes, not root catch-alls", () => {
+    const nitro = createNitro([
+      { route: "/api/items", method: "GET", handler: "./items.ts" },
+      { route: "/api/photos/**", handler: "./photos.ts" },
+      { route: "/b", method: "GET", handler: "./b.ts", head: false },
+      { route: "/**", handler: "./renderer.ts" },
+      { route: "/:slug(.*)", handler: "./slug.ts" },
+    ]);
+    const { hasRoute } = nitro.routing;
+    expect(hasRoute("GET", "/api/items?x=1")).toBe(true);
+    expect(hasRoute("get", "/api/items")).toBe(true);
+    expect(hasRoute("HEAD", "/api/items")).toBe(true);
+    expect(hasRoute("POST", "/api/items")).toBe(false);
+    expect(hasRoute("GET", "/api/photos/a/b")).toBe(true);
+    expect(hasRoute("HEAD", "/b")).toBe(true);
+    expect(hasRoute("GET", "/")).toBe(false);
+    expect(hasRoute("GET", "/some/page")).toBe(false);
+  });
+
+  it("`hasRoute` defers to the dev server matcher", () => {
+    const nitro = createNitro([{ route: "/api/items", handler: "./items.ts" }]);
+    nitro._devHasRoute = (_method, url) => url === "/_dev";
+    expect(nitro.routing.hasRoute("GET", "/_dev")).toBe(true);
+    expect(nitro.routing.hasRoute("GET", "/api/items")).toBe(false);
   });
 });

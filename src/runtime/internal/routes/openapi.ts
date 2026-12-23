@@ -1,7 +1,7 @@
-import { defineHandler, getRequestURL } from "h3";
+import { defineHandler } from "h3";
 import type { EventHandler, HTTPMethod } from "h3";
 import type {
-  Extensable,
+  Extensible,
   OpenAPI3,
   OperationObject,
   ParameterObject,
@@ -18,7 +18,7 @@ export default defineHandler((event) => {
   const runtimeConfig = useRuntimeConfig();
 
   const base = runtimeConfig.app?.baseURL;
-  const url = joinURL(getRequestURL(event).origin, base);
+  const url = joinURL(new URL(event.req.url).origin, base);
 
   const meta = {
     title: "Nitro Server Routes",
@@ -30,7 +30,7 @@ export default defineHandler((event) => {
     globals: { components, ...globalsRest },
   } = getHandlersMeta();
 
-  const extensible: Extensable = Object.fromEntries(
+  const extensible: Extensible = Object.fromEntries(
     Object.entries(globalsRest).filter(([key]) => key.startsWith("x-"))
   );
 
@@ -44,7 +44,7 @@ export default defineHandler((event) => {
     servers: [
       {
         url,
-        description: "Local Development Server",
+        ...(import.meta.dev ? { description: "Local Development Server" } : {}),
         variables: {},
       },
     ],
@@ -54,7 +54,7 @@ export default defineHandler((event) => {
   } satisfies OpenAPI3;
 }) as EventHandler;
 
-type OpenAPIGlobals = Pick<OpenAPI3, "components"> & Extensable;
+type OpenAPIGlobals = Pick<OpenAPI3, "components"> & Extensible;
 
 function getHandlersMeta(): {
   paths: PathsObject;
@@ -72,11 +72,11 @@ function getHandlersMeta(): {
     const item: PathItemObject = {
       [method]: {
         tags,
-        parameters,
         responses: {
           200: { description: "OK" },
         },
         ...openAPI,
+        parameters: mergeParameters(parameters, openAPI.parameters),
       } as OperationObject,
     };
 
@@ -87,7 +87,7 @@ function getHandlersMeta(): {
 
     if (paths[route] === undefined) {
       paths[route] = item;
-    } else {
+    } else if (!(h.ws && paths[route][method])) {
       Object.assign(paths[route], item);
     }
   }
@@ -100,7 +100,7 @@ function normalizeRoute(_route: string) {
 
   let anonymousCtr = 0;
   const route = _route
-    .replace(/:(\w+)/g, (_, name) => `{${name}}`)
+    .replace(/\\.|:(\w+)(?:\(\.\*\))?/g, (m, name) => (name ? `{${name}}` : m))
     .replace(/\/(\*)\//g, () => `/{param${++anonymousCtr}}/`)
     .replace(/\*\*{/, "{")
     .replace(/\/(\*\*)$/g, () => `/{*param${++anonymousCtr}}`);
@@ -119,7 +119,7 @@ function normalizeRoute(_route: string) {
   }
 
   return {
-    route,
+    route: route.replace(/\\(.)/g, (_, c) => (c === "{" ? "%7B" : c === "}" ? "%7D" : c)),
     parameters,
   };
 }
@@ -136,4 +136,19 @@ function defaultTags(route: string) {
   }
 
   return tags;
+}
+
+function mergeParameters(
+  inferred: ParameterObject[],
+  configured: OperationObject["parameters"]
+): OperationObject["parameters"] {
+  if (!configured?.length) {
+    return inferred;
+  }
+  return [
+    ...inferred.filter(
+      (p) => !configured.some((c) => "name" in c && c.name === p.name && c.in === p.in)
+    ),
+    ...configured,
+  ];
 }

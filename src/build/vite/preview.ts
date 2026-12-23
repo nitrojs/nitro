@@ -1,6 +1,7 @@
 import type { Plugin as VitePlugin } from "vite";
 import type { NitroPluginContext } from "./types.ts";
 import { startPreview } from "../../preview.ts";
+import { hasBuiltInProcess } from "./_state.ts";
 
 export function nitroPreviewPlugin(ctx: NitroPluginContext): VitePlugin {
   return {
@@ -10,7 +11,7 @@ export function nitroPreviewPlugin(ctx: NitroPluginContext): VitePlugin {
     config(config) {
       return {
         preview: {
-          port: config.preview?.port || 3000,
+          port: config.preview?.port ?? 3000,
         },
       };
     },
@@ -20,6 +21,7 @@ export function nitroPreviewPlugin(ctx: NitroPluginContext): VitePlugin {
       const preview = await startPreview({
         rootDir: server.config.root,
         loader: { nodeServer: server.httpServer },
+        printBuildInfo: !hasBuiltInProcess(),
       });
 
       // Close preview server when Vite's preview server is closed

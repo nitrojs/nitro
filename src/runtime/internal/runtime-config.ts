@@ -1,6 +1,7 @@
 import type { NitroRuntimeConfig } from "nitro/types";
 import { snakeCase } from "scule";
 import { runtimeConfig } from "#nitro/virtual/runtime-config";
+import { expandEnv } from "./env-expansion.ts";
 
 export function useRuntimeConfig(): NitroRuntimeConfig {
   return ((useRuntimeConfig as any)._cached ||= getRuntimeConfig());
@@ -11,9 +12,13 @@ function getRuntimeConfig() {
   applyEnv(runtimeConfig, {
     prefix: "NITRO_",
     altPrefix: runtimeConfig.nitro?.envPrefix ?? env?.NITRO_ENV_PREFIX ?? "_",
-    envExpansion: Boolean(runtimeConfig.nitro?.envExpansion ?? env?.NITRO_ENV_EXPANSION ?? false),
   });
-  return runtimeConfig;
+  // The `nitro` namespace is internal config (route rules, OpenAPI meta) and is not expanded
+  const { nitro: _, ...userConfig } = runtimeConfig;
+  return Object.assign(
+    runtimeConfig,
+    expandEnv(userConfig, "runtime config", { warn: import.meta.prerender })
+  );
 }
 
 // ---- utils ----
@@ -21,7 +26,6 @@ function getRuntimeConfig() {
 type EnvOptions = {
   prefix?: string;
   altPrefix?: string;
-  envExpansion?: boolean;
 };
 
 export function applyEnv(
@@ -30,6 +34,10 @@ export function applyEnv(
   parentKey = ""
 ): Record<string, any> {
   for (const key in obj) {
+    // Route rule keys are URL/glob patterns (e.g. `/api/**`), not env-overridable config
+    if (parentKey === "nitro" && key === "routeRules") {
+      continue;
+    }
     const subKey = parentKey ? `${parentKey}_${key}` : key;
     const envValue = getEnv(subKey, opts);
     if (_isObject(obj[key])) {
@@ -51,20 +59,8 @@ export function applyEnv(
     } else {
       obj[key] = envValue ?? obj[key];
     }
-    // Experimental env expansion
-    if (opts.envExpansion && typeof obj[key] === "string") {
-      obj[key] = _expandFromEnv(obj[key]);
-    }
   }
   return obj;
-}
-
-const envExpandRx = /\{\{([^{}]*)\}\}/g;
-
-function _expandFromEnv(value: string) {
-  return value.replace(envExpandRx, (match, key) => {
-    return process.env[key] || match;
-  });
 }
 
 function getEnv(key: string, opts: EnvOptions) {

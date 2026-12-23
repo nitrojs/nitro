@@ -4,12 +4,12 @@ seo:
   description: Nitro builds production-ready servers that run anywhere. Write API routes, then deploy the same codebase to Node.js, Bun, Deno, or serverless, with zero configuration.
 ---
 
-::page-hero
+::page-hero{orientation="horizontal"}
 
-<!-- :hero-command{command="create-nitro-app"} -->
+:hero-cubes
 
 #title
-Build [Servers]{.text-brand}
+Standard [Server]{.text-brand}
 
 #description
 Nitro builds production-ready servers that run anywhere.
@@ -25,7 +25,7 @@ Write API routes, then deploy the same codebase to Node.js, Bun, Deno, or server
 # `animateFrom` is only where each counter starts spinning. It is a visual
 # effect with no meaning, never a real measurement.
 stats:
-  - value: "3.8 kB"
+  - value: "4.5 kB"
     label: Gzipped output
     animateFrom: 100
   - value: "0"
@@ -34,7 +34,7 @@ stats:
   - value: "25+"
     label: Deploy targets
     animateFrom: 0
-  - value: "~50 ms"
+  - value: "< 50 ms"
     label: Cold start
     animateFrom: 350
 ---
@@ -219,17 +219,19 @@ A production build of a minimal Nitro server is three files with nothing to inst
 #visual
   :::bar-chart
   ---
-  title: Production server output
+  title: Production server code
+  unit: 0.1
+  unitLabel: 1 square = 100 B
   data:
     - label: Unminified
-      value: 16.2
-      display: 16.2 kB
+      value: 20.3
+      display: 20.3 kB
     - label: Minified
-      value: 8.8
-      display: 8.8 kB
+      value: 11
+      display: "< 11 kB"
     - label: Minified + gzipped
-      value: 3.8
-      display: 3.8 kB
+      value: 4.5
+      display: 4.5 kB
       highlight: true
   ---
   :::
@@ -274,47 +276,47 @@ description: The pieces most apps reach for ship with Nitro, and every one of th
 features:
   - title: KV Storage
     description: One key-value API over the filesystem, Redis, Cloudflare KV and more.
-    icon: i-lucide-hard-drive
+    icon: key
     to: /docs/storage
   - title: Database
     description: SQL layer powered by db0, preconfigured with SQLite.
-    icon: i-lucide-database
+    icon: db
     badge: Experimental
     to: /docs/database
   - title: Tasks
     description: One-off runtime operations, run from the CLI or on a cron schedule.
-    icon: i-lucide-list-checks
+    icon: check
     badge: Experimental
     to: /docs/tasks
   - title: WebSockets
     description: Cross-runtime WebSocket support built on crossws.
-    icon: i-lucide-radio
+    icon: ws
     to: /docs/websocket
   - title: Plugins
     description: Hook into the server lifecycle from the plugins/ directory.
-    icon: i-lucide-plug
+    icon: plug
     to: /docs/plugins
   - title: OpenAPI
     description: A spec generated from your handlers, served through Scalar or Swagger UI.
-    icon: i-lucide-file-json
+    icon: file
     badge: Experimental
     to: /docs/openapi
   - title: Assets
     description: Public files served directly, server assets readable at runtime.
-    icon: i-lucide-image
+    icon: image
     to: /docs/assets
   - title: Renderer
     description: A catch-all handler for unmatched routes SSR, SPA shells or plain HTML.
-    icon: i-lucide-layout-template
+    icon: html
     to: /docs/renderer
   - title: Lifecycle
     description: Every layer a request passes through, in order, and where to intercept it.
-    icon: i-lucide-activity
+    icon: pulse
     to: /docs/lifecycle
 ---
 ::
 
-::call-to-action{command="create-nitro-app"}
+::call-to-action{command="nitro@latest create"}
 #title
 Start with one command
 
@@ -322,7 +324,7 @@ Start with one command
 Scaffold a project, or add the Vite plugin to the app you already have.
 
 #actions
-:app-hero-links
+:app-hero-links{center}
 ::
 
 ::sponsors

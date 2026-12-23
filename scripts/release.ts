@@ -51,7 +51,7 @@ async function main() {
   // 5. Commit and tag
   console.log(c.cyan("\n→ Creating release commit and tag...\n"));
   run("git add package.json");
-  run(`git commit -m "${version}"`);
+  run(`git commit --allow-empty -m "${version}"`);
   run(`git tag -a ${version} -m "${version}"`);
 
   console.log(c.green(c.bold(`\n✅ Release ${version} prepared!\n`)));

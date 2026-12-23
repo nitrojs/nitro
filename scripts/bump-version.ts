@@ -36,41 +36,33 @@ async function fetchExistingVersions(pkgName: string): Promise<string[]> {
   }
 }
 
-export async function resolveVersion(
-  pkgName: string,
-  dateStr: string,
-  prerelease = "beta"
-): Promise<string> {
+/** Resolves the next `3.0.YYMMDDNN` version, where `NN` is the release number of the day (from `00`). */
+export async function resolveVersion(pkgName: string, dateStr: string): Promise<string> {
   const versions = await fetchExistingVersions(pkgName);
-  const base = `3.0.${dateStr}`;
-  const prefix = prerelease ? `${base}-${prerelease}` : base;
-  const matching = versions.filter((v) => v.startsWith(prefix));
+  const prefix = `3.0.${dateStr}`;
 
-  const sep = prerelease ? "." : "-";
-  let max = 0;
-  for (const v of matching) {
-    const rest = v.slice(prefix.length);
-    if (rest === "") {
-      max = Math.max(max, 1);
-    } else if (rest.startsWith(sep)) {
-      const n = Number.parseInt(rest.slice(1), 10);
-      if (!Number.isNaN(n)) {
-        max = Math.max(max, n);
-      }
+  let next = 0;
+  for (const v of versions) {
+    const rest = v.startsWith(prefix) ? v.slice(prefix.length) : "";
+    if (/^\d{2}$/.test(rest)) {
+      next = Math.max(next, Number(rest) + 1);
     }
   }
+  if (next > 99) {
+    throw new Error(`No release numbers left for ${dateStr} (max 100 per day)`);
+  }
 
-  const version = max === 0 ? prefix : `${prefix}${sep}${max + 1}`;
+  const version = `${prefix}${next.toString().padStart(2, "0")}`;
   console.log(c.gray(`  Resolved version: ${c.cyan(version)}`));
   return version;
 }
 
 async function main() {
-  console.log(c.bold("\nBump version to beta\n"));
-
   const pkgPath = resolve(process.cwd(), "package.json");
   const pkg = JSON.parse(await fsp.readFile(pkgPath, "utf8"));
   const oldVersion = pkg.version;
+
+  console.log(c.bold(`\nBump version\n`));
 
   const dateStr = fmtDate(new Date());
   console.log(c.gray(`Date: ${c.cyan(dateStr)}`));

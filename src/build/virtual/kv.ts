@@ -1,13 +1,14 @@
 import { genImport, genSafeVariableName } from "knitwork";
 import type { Nitro } from "nitro/types";
 import { isDepInstalled, isLibOption } from "../../utils/dep.ts";
-import { resolveDriverDeps, resolveKVMounts } from "../../utils/storage.ts";
+import { resolveKVDrivers } from "../../utils/storage.ts";
+import type { ResolvedKVMount } from "../../utils/storage.ts";
 
 export default function kv(nitro: Nitro) {
   return {
     id: "#nitro/virtual/kv",
-    template: () => {
-      const mounts = resolveKVMounts(nitro.options);
+    template: async () => {
+      const mounts = await resolveKVDrivers(nitro.options);
 
       const driverImports = [...new Set(mounts.map((m) => m.driver))];
 
@@ -19,6 +20,7 @@ export default function kv(nitro: Nitro) {
 import { createStorage } from 'unstorage'
 ${tracingEnabled ? `import { withTracing } from 'unstorage/tracing'` : ""}
 import { assets } from '#nitro/virtual/server-assets'
+import { mountKV } from '#nitro/runtime/kv-mount'
 
 ${driverImports.map((i) => genImport(i, genSafeVariableName(i))).join("\n")}
 
@@ -28,7 +30,7 @@ export function initKV() {
   ${mounts
     .map(
       (m) =>
-        `storage.mount('${m.path}', ${genSafeVariableName(m.driver)}(${genDriverOptions(nitro, m)}))`
+        `mountKV(storage, ${JSON.stringify(m.path)}, ${genSafeVariableName(m.driver)}, ${genDriverOptions(nitro, m)})`
     )
     .join("\n")}
   return ${tracingEnabled ? "withTracing(storage)" : "storage"}
@@ -42,8 +44,8 @@ export function initKV() {
  * Explicitly provide third-party libraries used by the driver via the `lib` option
  * so that they are statically analyzable by the bundler.
  */
-function genDriverOptions(nitro: Nitro, mount: ReturnType<typeof resolveKVMounts>[number]) {
-  const libs = resolveDriverDeps(mount.name)
+function genDriverOptions(nitro: Nitro, mount: ResolvedKVMount) {
+  const libs = mount.deps
     .filter(
       (dep) =>
         isLibOption(dep.option) &&

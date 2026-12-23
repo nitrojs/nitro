@@ -14,7 +14,7 @@
 - `aws-amplify/` — AWS Amplify
 - `azure/` — Azure Static Web Apps
 - `cloudflare/` — Cloudflare Pages/Workers
-- `deno/` — Deno Deploy
+- `deno/` — Deno server (also used for Deno Deploy)
 - `digitalocean/` — DigitalOcean App Platform
 - `edgeone/` — Tencent EdgeOne
 - `firebase/` — Firebase Hosting
@@ -25,7 +25,6 @@
 - `render.com/` — Render
 - `stormkit/` — Stormkit
 - `vercel/` — Vercel Functions/Edge
-- `winterjs/` — WinterJS
 - `zeabur/` — Zeabur
 - `zephyr/` — Zephyr
 - `zerops/` — Zerops
@@ -48,6 +47,10 @@ presets/<name>/
     ├── preset.ts
     └── node-compat.ts
 ```
+
+Larger presets split build-time code into focused modules instead of one `utils.ts`. In `vercel/`,
+`build-output.ts` writes `.vercel/output`, and `build-config.ts` composes the ordered `config.json`
+routes from the builders in `routes.ts` (order is semantic on Vercel: the first match wins).
 
 ## Creating a Preset
 

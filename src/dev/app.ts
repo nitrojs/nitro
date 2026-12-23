@@ -1,19 +1,24 @@
-import type { Nitro } from "nitro/types";
+import type { CompressOptions, Nitro } from "nitro/types";
 import type { H3Event, HTTPHandler } from "h3";
-import { createProxyServer, type ProxyServerOptions } from "httpxy";
-import type { IncomingMessage, ServerResponse } from "node:http";
+import type { Hooks } from "crossws";
+import type { IncomingMessage } from "node:http";
 import type { Socket } from "node:net";
-import { H3, toEventHandler, serveStatic, fromNodeHandler, HTTPError } from "h3";
-import { joinURL, withoutBase } from "ufo";
+import { H3, toEventHandler, serveStatic, HTTPError } from "h3";
+import { joinURL, withBase, withoutBase } from "ufo";
 import { addRoute, createRouter, findRoute } from "rou3";
 import mime from "mime";
 import { join, resolve, extname } from "pathe";
 import { stat } from "node:fs/promises";
 import { createReadStream } from "node:fs";
+import { Readable } from "node:stream";
 import { createGzip, createBrotliCompress } from "node:zlib";
 import { createVFSHandler } from "./vfs.ts";
+import { createDevProxy, type DevProxy } from "./_proxy.ts";
 import { isLocalDevRequest } from "./_request.ts";
 import { createDevToolsJSONHandler, DEVTOOLS_JSON_ROUTE } from "./_devtools-json.ts";
+import { DevReloadSignal, DEV_RELOAD_ROUTE } from "./_reload-signal.ts";
+import { isCompressibleFile } from "../utils/compress.ts";
+import { ACCESS_ROUTE, DevAccess } from "./access/guard.ts";
 
 import devErrorHandler, {
   defaultHandler as devErrorHandlerInternal,
@@ -23,12 +28,18 @@ import devErrorHandler, {
 export class NitroDevApp {
   nitro: Nitro;
   fetch: (req: Request) => Response | Promise<Response>;
+  /** Server reloads that open dev error pages wait for (see `withDevErrorRecovery`). */
+  reloadSignal: DevReloadSignal = new DevReloadSignal();
+  /** Access guard: where Nitro takes a request, only trusted clients pass (see `access/guard.ts`). */
+  access: DevAccess;
 
-  #wsProxies?: ReturnType<typeof createRouter<ReturnType<typeof createHTTPProxy>>>;
+  #wsProxies?: ReturnType<typeof createRouter<DevProxy>>;
   #routes = createRouter();
 
   constructor(nitro: Nitro, catchAllHandler?: HTTPHandler) {
     this.nitro = nitro;
+    this.access = new DevAccess(nitro);
+    nitro.hooks?.hook("close", () => this.access.close());
     const app = this.#createApp(catchAllHandler);
     this.fetch = app.fetch.bind(app);
   }
@@ -45,6 +56,14 @@ export class NitroDevApp {
         });
       },
     });
+
+    // Answered by the access guard, before the dev app
+    this.#addRoute("", joinURL(this.nitro.options.baseURL, ACCESS_ROUTE));
+
+    // Open dev error pages wait on it to reload (registered first so no catch-all shadows it)
+    const reloadRoute = joinURL(this.nitro.options.baseURL, DEV_RELOAD_ROUTE);
+    app.get(reloadRoute, (event) => this.reloadSignal.handle(event));
+    this.#addRoute("GET", reloadRoute);
 
     // Dev-only handlers
     for (const h of this.nitro.options.devHandlers) {
@@ -83,11 +102,8 @@ export class NitroDevApp {
     // Debugging endpoint to view vfs
     app.get("/_vfs/**", createVFSHandler(this.nitro));
 
-    // Restrict the dev task runner to local requests, mirroring the VFS viewer.
-    // The `/_nitro/tasks` routes are handled by the worker (via the catch-all)
-    // and execute server tasks with caller-supplied payload; without this gate
-    // they are reachable by any host that can reach the dev server, which binds
-    // all interfaces by default (`devServer.hostname` is unset).
+    // The `/_nitro/tasks` routes are handled by the worker (via the catch-all) and run server
+    // tasks: only for the local machine (the access guard checks it first)
     const assertLocalTaskRequest = (event: H3Event) => {
       if (!isLocalDevRequest(event)) {
         throw new HTTPError({ statusText: "Forbidden IP", status: 403 });
@@ -104,6 +120,7 @@ export class NitroDevApp {
           dir: asset.dir,
           base: assetBase,
           fallthrough: asset.fallthrough,
+          compress: this.nitro.options.compressPublicAssets,
         })
       );
       if (!asset.fallthrough && asset.baseURL && asset.baseURL !== "/") {
@@ -118,7 +135,7 @@ export class NitroDevApp {
       if (typeof opts === "string") {
         opts = { target: opts };
       }
-      const proxy = createHTTPProxy(opts);
+      const proxy = createDevProxy(opts);
       app.all(route, proxy.handleEvent);
       this.#addRoute("", route);
       if (opts.ws) {
@@ -136,11 +153,13 @@ export class NitroDevApp {
   }
 
   /**
-   * Whether `path` (including the Nitro `baseURL`) matches an explicit dev app route: a dev handler
-   * route, a dev proxy, or a public asset dir without fallthrough. Root catch-alls are excluded.
+   * Whether a request `url` (with or without the Nitro `baseURL`) matches an explicit dev app
+   * route: a dev handler route, a dev proxy, or a public asset dir without fallthrough. Root
+   * catch-alls are excluded. `HEAD` falls back to `GET` routes.
    */
-  hasRoute(method: string, path: string): boolean {
+  hasRoute(method: string, url: string): boolean {
     method = method.toUpperCase();
+    const path = new URL(withBase(url, this.nitro.options.baseURL), "http://localhost").pathname;
     return !!(
       findRoute(this.#routes, method, path) ||
       (method === "HEAD" && findRoute(this.#routes, "GET", path))
@@ -160,26 +179,35 @@ export class NitroDevApp {
    * @returns `true` if the socket was handed to a proxy, `false` if the caller should handle it.
    */
   proxyUpgrade(req: IncomingMessage, socket: Socket, head: any): boolean {
-    if (!this.#wsProxies) {
-      return false;
-    }
     const path = (req.url || "/").split("?")[0]!;
-    const match = findRoute(this.#wsProxies, "", path);
-    if (!match) {
+    const proxy = this.#findWSProxy(path);
+    if (!proxy) {
       return false;
     }
-    match.data.proxy.ws(req, socket, {}, head).catch((error) => {
+    proxy.proxyUpgrade(req, socket, head).catch((error) => {
       this.nitro.logger.error(`Failed to proxy WebSocket upgrade for \`${path}\`:`, error);
       socket.destroy();
     });
     return true;
+  }
+
+  /**
+   * Runtime-agnostic alternative to {@link proxyUpgrade}: resolve `crossws` hooks proxying a
+   * WebSocket upgrade request to a matching `devProxy` rule with `ws` enabled.
+   */
+  resolveWebSocketProxy(req: Request): Promise<Partial<Hooks>> | undefined {
+    return this.#findWSProxy(new URL(req.url).pathname)?.websocket();
+  }
+
+  #findWSProxy(path: string): DevProxy | undefined {
+    return this.#wsProxies && findRoute(this.#wsProxies, "", path)?.data;
   }
 }
 
 // TODO: upstream to h3/node
 function serveStaticDir(
   event: H3Event,
-  opts: { dir: string; base: string; fallthrough?: boolean }
+  opts: { dir: string; base: string; fallthrough?: boolean; compress?: boolean | CompressOptions }
 ) {
   const dir = resolve(opts.dir) + "/";
   const r = (id: string) => {
@@ -189,6 +217,10 @@ function serveStaticDir(
       return resolved;
     }
   };
+
+  const compress: CompressOptions =
+    opts.compress === true ? { gzip: true, brotli: true } : opts.compress || {};
+
   return serveStatic(event, {
     fallthrough: opts.fallthrough,
     getMeta: async (id) => {
@@ -207,40 +239,25 @@ function serveStaticDir(
       const path = r(id);
       if (!path) return;
       const stream = createReadStream(path);
-      const acceptEncoding = event.req.headers.get("accept-encoding") || "";
-      if (acceptEncoding.includes("br")) {
+      const acceptEncoding = isCompressibleFile(path)
+        ? event.req.headers.get("accept-encoding") || ""
+        : "";
+      if (compress.brotli && acceptEncoding.includes("br")) {
         event.res.headers.set("Content-Encoding", "br");
         event.res.headers.delete("Content-Length");
         event.res.headers.set("Vary", "Accept-Encoding");
-        return stream.pipe(createBrotliCompress());
-      } else if (acceptEncoding.includes("gzip")) {
+        return toBody(event, stream.pipe(createBrotliCompress()));
+      } else if (compress.gzip && acceptEncoding.includes("gzip")) {
         event.res.headers.set("Content-Encoding", "gzip");
         event.res.headers.delete("Content-Length");
         event.res.headers.set("Vary", "Accept-Encoding");
-        return stream.pipe(createGzip());
+        return toBody(event, stream.pipe(createGzip()));
       }
-      return stream as any;
+      return toBody(event, stream) as any;
     },
   });
 }
 
-function createHTTPProxy(defaults: ProxyServerOptions = {}) {
-  const proxy = createProxyServer({ xfwd: true, ...defaults });
-  return {
-    proxy,
-    async handleEvent(event: H3Event, opts?: ProxyServerOptions) {
-      try {
-        return await fromNodeHandler((req, res) => {
-          return proxy.web(req as IncomingMessage, res as ServerResponse, opts);
-        })(event);
-      } catch (error: any) {
-        event.res.headers.set("refresh", "3");
-        throw new HTTPError({
-          status: 503,
-          message: "Dev server is unavailable.",
-          cause: error,
-        });
-      }
-    },
-  };
+function toBody(event: H3Event, stream: Readable) {
+  return event.runtime?.node ? stream : (Readable.toWeb(stream) as ReadableStream);
 }

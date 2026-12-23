@@ -27,7 +27,8 @@ export default defineConfig({});
   },
   "devDependencies": {
     "mono-jsx": "latest",
-    "nitro": "latest"
+    "nitro": "latest",
+    "rolldown": "latest"
   }
 }
 ```
@@ -80,4 +81,4 @@ Nitro auto-detects `server.tsx` and uses mono-jsx to transform JSX into HTML. Ex
 ## Learn More
 
 - [Renderer](/docs/renderer)
-- [mono-jsx](https://github.com/aspect-dev/mono-jsx)
+- [mono-jsx](https://github.com/ije/mono-jsx)

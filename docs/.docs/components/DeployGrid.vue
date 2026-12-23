@@ -14,7 +14,7 @@ defineProps<{
 </script>
 
 <template>
-  <div class="overflow-hidden rounded-xl border border-border bg-card">
+  <div class="overflow-hidden border border-border bg-card">
     <!-- The negative offsets hide the trailing column/row hairlines behind the
          container's own border, so the grid reads as a single 1px rule. -->
     <div class="-mr-px -mb-px grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4">
