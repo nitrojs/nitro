@@ -1,7 +1,7 @@
 # yaml-language-server: $schema=https://unpkg.com/undocs/schema/config.json
 name: Nitro
-shortDescription: builds full-stack servers that deploy anywhere
-description: Add server API routes to any Vite apps and deploy with zero configuration on your favorite hosting platform.
+shortDescription: one standard server for everything you build
+description: One standard server for APIs, full-stack apps and agentic workflows. Bring any framework and deploy anywhere.
 github: nitrojs/nitro
 url: https://nitro.build
 themeColor: "pink"
