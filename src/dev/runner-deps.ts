@@ -6,7 +6,7 @@ import { rm, writeFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 import { resolveModulePath } from "exsolve";
 import { join, resolve } from "pathe";
-import { findWranglerConfig } from "../utils/wrangler.ts";
+import { findWranglerConfig, MERGED_WRANGLER_CONFIG_FILE } from "../utils/wrangler.ts";
 import { ensureDep } from "../utils/dep.ts";
 import { workerdWasmPlugin } from "./workerd-wasm.ts";
 
@@ -105,7 +105,7 @@ async function writeMergedWranglerConfig(nitro: Nitro): Promise<string> {
   const { mergeWranglerConfig, readWranglerConfig } =
     await import("../presets/cloudflare/utils.ts");
   const { config = {} } = await readWranglerConfig(nitro);
-  const path = join(nitro.options.rootDir, ".nitro-wrangler.json");
+  const path = join(nitro.options.rootDir, MERGED_WRANGLER_CONFIG_FILE);
   const merged = mergeWranglerConfig(nitro.options.cloudflare?.wrangler || {}, config);
   await writeFile(path, JSON.stringify(merged, null, 2));
   nitro.hooks?.hookOnce("close", () => rm(path, { force: true }));

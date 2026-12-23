@@ -1,5 +1,6 @@
 import type { Nitro } from "nitro/types";
 import { resolve } from "pathe";
+import { MERGED_WRANGLER_CONFIG_FILE } from "../../utils/wrangler.ts";
 
 /**
  * Default `server.fs.deny` of Vite, which a configured list replaces.
@@ -39,9 +40,10 @@ const buildOutputDirs = ["dev", "prerender", "vite/services", "dev-access"];
 const defaultBuildDir = "node_modules/.nitro";
 
 /**
- * `server.fs.deny` patterns of the Vite dev server for the server build output of Nitro.
+ * `server.fs.deny` patterns of the Vite dev server for the files Nitro generates (server build output
+ * and the merged Wrangler config).
  *
- * Build output is not part of the sources the dev server serves through `/@fs`.
+ * They are not part of the sources the dev server serves through `/@fs`.
  * Vite's defaults are kept unless a deny list is configured (Vite then replaces them).
  */
 export function resolveNitroFsDeny(nitro: Nitro, opts: { userDeny?: string[] } = {}): string[] {
@@ -63,7 +65,7 @@ export function resolveNitroFsDeny(nitro: Nitro, opts: { userDeny?: string[] } =
     ...presetOutputDirs,
     ...buildOutputDirs.map((dir) => `${defaultBuildDir}/${dir}`),
   ].filter((dir) => !keep.some((path) => `${path}/`.includes(`/${dir}/`)));
-  patterns.push(...anyDirs.map((dir) => `**/${dir}/**`));
+  patterns.push(...anyDirs.map((dir) => `**/${dir}/**`), MERGED_WRANGLER_CONFIG_FILE);
   return opts.userDeny ? patterns : [...viteDefaultFsDeny, ...patterns];
 }
 

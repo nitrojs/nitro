@@ -6,6 +6,7 @@ import picomatch from "picomatch";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { loadOptions } from "../../src/config/loader.ts";
 import allPresets from "../../src/presets/_all.gen.ts";
+import { MERGED_WRANGLER_CONFIG_FILE } from "../../src/utils/wrangler.ts";
 import { resolveNitroFsDeny, viteDefaultFsDeny } from "../../src/build/vite/_fs-deny.ts";
 
 const { resolveConfig } = (await import(
@@ -73,6 +74,15 @@ describe("vite: server.fs.deny of Nitro", () => {
     expect(isDenied(deny, join(rootDir, "../other/node_modules/.nitro/types/nitro.d.ts"))).toBe(
       false
     );
+  });
+
+  it("denies the merged Wrangler config of dev, also when a deny list is configured", () => {
+    for (const userDeny of [undefined, []]) {
+      const deny = resolveNitroFsDeny({ options: devOptions } as Nitro, { userDeny });
+      for (const dir of [".", "../other"]) {
+        expect(isDenied(deny, join(rootDir, dir, MERGED_WRANGLER_CONFIG_FILE)), dir).toBe(true);
+      }
+    }
   });
 
   it("does not deny the project when it is in a directory named like an output", async () => {
