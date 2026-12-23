@@ -158,6 +158,15 @@ describe("writeWranglerConfig (cloudflare-module)", () => {
       wrangler: {
         d1_databases: [{ binding: "DB", database_name: "app", database_id: "from-config" }],
         kv_namespaces: [{ binding: "KV", id: "kv-config" }],
+        durable_objects: {
+          bindings: [
+            {
+              name: "COUNTER",
+              class_name: "Counter",
+              script_name: "config-script",
+            },
+          ],
+        },
       },
     });
     cleanup.push(root);
@@ -169,6 +178,12 @@ describe("writeWranglerConfig (cloudflare-module)", () => {
           { binding: "OTHER", database_id: "other" },
         ],
         kv_namespaces: [{ binding: "KV", id: "kv-file" }],
+        durable_objects: {
+          bindings: [
+            { name: "COUNTER", class_name: "LegacyCounter", script_name: "file-script" },
+            { name: "OTHER_DO", class_name: "Other" },
+          ],
+        },
         env: { staging: { d1_databases: [{ binding: "DB", database_id: "staging" }] } },
       })
     );
@@ -184,6 +199,10 @@ describe("writeWranglerConfig (cloudflare-module)", () => {
       { binding: "OTHER", database_id: "other" },
     ]);
     expect(config.kv_namespaces).toEqual([{ binding: "KV", id: "kv-config" }]);
+    expect(config.durable_objects.bindings).toEqual([
+      { name: "COUNTER", class_name: "Counter", script_name: "config-script" },
+      { name: "OTHER_DO", class_name: "Other" },
+    ]);
     expect(config.env.staging.d1_databases).toEqual([{ binding: "DB", database_id: "staging" }]);
   });
 
@@ -507,6 +526,12 @@ describe("resolveRunnerDeps (miniflare)", () => {
     const { root, nitro } = createNitroStub({
       wrangler: {
         vars: { INLINE_TOP: "inline-top" },
+        durable_objects: {
+          bindings: [
+            { name: "COUNTER", class_name: "Counter", script_name: "inline-script" },
+            { name: "INLINE_DO", class_name: "InlineOnly" },
+          ],
+        },
         env: { test: { vars: { INLINE_ENV: "inline-env" } } },
       },
     });
@@ -517,6 +542,12 @@ describe("resolveRunnerDeps (miniflare)", () => {
       JSON.stringify({
         name: "app-worker",
         vars: { FILE_TOP: "file-top" },
+        durable_objects: {
+          bindings: [
+            { name: "COUNTER", class_name: "LegacyCounter", script_name: "file-script" },
+            { name: "FILE_DO", class_name: "FileOnly" },
+          ],
+        },
         env: { test: { vars: { FILE_ENV: "file-env" } } },
       })
     );
@@ -528,6 +559,13 @@ describe("resolveRunnerDeps (miniflare)", () => {
     expect(JSON.parse(readFileSync(deps.wrangler as string, "utf8"))).toMatchObject({
       name: "app-worker",
       vars: { FILE_TOP: "file-top", INLINE_TOP: "inline-top" },
+      durable_objects: {
+        bindings: [
+          { name: "COUNTER", class_name: "Counter", script_name: "inline-script" },
+          { name: "INLINE_DO", class_name: "InlineOnly" },
+          { name: "FILE_DO", class_name: "FileOnly" },
+        ],
+      },
       env: { test: { vars: { FILE_ENV: "file-env", INLINE_ENV: "inline-env" } } },
     });
   });

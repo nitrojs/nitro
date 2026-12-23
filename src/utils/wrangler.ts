@@ -64,19 +64,27 @@ export async function readWranglerConfig(
 }
 
 // Wrangler rejects two bindings with the same name, so binding lists are merged by
-// `binding` instead of concatenated: the first source's entry wins and the others fill its missing fields.
+// `binding` (or by `name` when the entries use that key, as Durable Objects do) instead of
+// concatenated: the first source's entry wins and the others fill its missing fields.
 export const mergeWranglerConfig = createDefu((target, key, value) => {
   const current = target[key];
   if (!Array.isArray(value) || !Array.isArray(current)) {
     return false;
   }
-  if (![...value, ...current].every((entry) => typeof entry?.binding === "string")) {
+  const entries = [...value, ...current];
+  const idKey = entries.every((entry) => typeof entry?.binding === "string")
+    ? "binding"
+    : entries.every((entry) => typeof entry?.name === "string")
+      ? "name"
+      : undefined;
+  if (!idKey) {
     return false;
   }
   const merged = new Map<string, Record<string, unknown>>();
-  for (const entry of [...value, ...current]) {
-    const existing = merged.get(entry.binding);
-    merged.set(entry.binding, existing ? defu(existing, entry) : entry);
+  for (const entry of entries) {
+    const id = entry[idKey] as string;
+    const existing = merged.get(id);
+    merged.set(id, existing ? defu(existing, entry) : entry);
   }
   target[key] = [...merged.values()] as typeof current;
   return true;
