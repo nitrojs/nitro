@@ -502,4 +502,33 @@ describe("resolveRunnerDeps (miniflare)", () => {
     expect(withLocal.wranglerConfigPath).toBe(localConfig);
     expect(withLocal.wrangler).toBe(true);
   });
+
+  it("merges the raw configs before passing them to env-runner when an env is selected", async () => {
+    const { root, nitro } = createNitroStub({
+      wrangler: {
+        vars: { INLINE_TOP: "inline-top" },
+        env: { test: { vars: { INLINE_ENV: "inline-env" } } },
+      },
+    });
+    cleanup.push(root);
+    nitro.options.cloudflare.wranglerEnv = "test";
+    writeFileSync(
+      join(root, "wrangler.json"),
+      JSON.stringify({
+        name: "app-worker",
+        vars: { FILE_TOP: "file-top" },
+        env: { test: { vars: { FILE_ENV: "file-env" } } },
+      })
+    );
+    nitro.options.deps = { install: false };
+
+    const deps = await resolveRunnerDeps(nitro, "miniflare");
+    expect(deps.wranglerEnv).toBe("test");
+    expect(typeof deps.wrangler).toBe("string");
+    expect(JSON.parse(readFileSync(deps.wrangler as string, "utf8"))).toMatchObject({
+      name: "app-worker",
+      vars: { FILE_TOP: "file-top", INLINE_TOP: "inline-top" },
+      env: { test: { vars: { FILE_ENV: "file-env", INLINE_ENV: "inline-env" } } },
+    });
+  });
 });

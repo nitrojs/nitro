@@ -1,5 +1,9 @@
-import { stat } from "node:fs/promises";
-import { dirname, join, resolve } from "pathe";
+import type { Nitro } from "nitro/types";
+import type { WranglerConfig } from "../presets/cloudflare/types.ts";
+import { readFile, stat } from "node:fs/promises";
+import { parseJSONC, parseTOML } from "confbox";
+import { createDefu, defu } from "defu";
+import { dirname, extname, join, resolve } from "pathe";
 
 export const WRANGLER_CONFIG_FILES = ["wrangler.json", "wrangler.jsonc", "wrangler.toml"] as const;
 
@@ -32,3 +36,48 @@ export async function hasParentWranglerConfig(dir: string): Promise<boolean> {
     current = parent;
   }
 }
+
+// Wrangler accepts comments and trailing commas in both JSON formats
+const parseWranglerJSON = (text: string) => parseJSONC(text, { allowTrailingComma: true });
+
+const extensionParsers = {
+  ".json": parseWranglerJSON,
+  ".jsonc": parseWranglerJSON,
+  ".toml": parseTOML,
+} as const;
+
+export async function readWranglerConfig(
+  nitro: Nitro
+): Promise<{ configPath?: string; config?: WranglerConfig }> {
+  const configPath = await findWranglerConfig(nitro.options.rootDir);
+  if (!configPath) {
+    return {};
+  }
+  const userConfigText = await readFile(configPath, "utf8");
+  const parser = extensionParsers[extname(configPath) as keyof typeof extensionParsers];
+  if (!parser) {
+    /* unreachable */
+    throw new Error(`Unsupported config file format: ${configPath}`);
+  }
+  const config = parser(userConfigText) as WranglerConfig;
+  return { configPath, config };
+}
+
+// Wrangler rejects two bindings with the same name, so binding lists are merged by
+// `binding` instead of concatenated: the first source's entry wins and the others fill its missing fields.
+export const mergeWranglerConfig = createDefu((target, key, value) => {
+  const current = target[key];
+  if (!Array.isArray(value) || !Array.isArray(current)) {
+    return false;
+  }
+  if (![...value, ...current].every((entry) => typeof entry?.binding === "string")) {
+    return false;
+  }
+  const merged = new Map<string, Record<string, unknown>>();
+  for (const entry of [...value, ...current]) {
+    const existing = merged.get(entry.binding);
+    merged.set(entry.binding, existing ? defu(existing, entry) : entry);
+  }
+  target[key] = [...merged.values()] as typeof current;
+  return true;
+});

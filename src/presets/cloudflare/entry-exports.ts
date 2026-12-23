@@ -2,7 +2,7 @@ import type { Nitro } from "nitro/types";
 import type { WranglerConfig } from "./types.ts";
 import { join } from "pathe";
 import { presetsDir } from "#nitro/meta";
-import { readWranglerConfig } from "./utils.ts";
+import { readWranglerConfig } from "../../utils/wrangler.ts";
 
 // Named exports of the server entry (e.g. Durable Objects) are Worker exports
 export function setupEntryExports(nitro: Nitro, opts: { durableObject?: boolean } = {}) {

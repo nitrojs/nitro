@@ -1,11 +1,13 @@
 import type { EnvRunnerPluginOption, RunnerName } from "env-runner";
 import type { MiniflareEnvRunnerOptions } from "env-runner/runners/miniflare";
 import type { Nitro } from "nitro/types";
+import type { WranglerConfig } from "../presets/cloudflare/types.ts";
 
+import { rm, writeFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 import { resolveModulePath } from "exsolve";
-import { resolve } from "pathe";
-import { findWranglerConfig } from "../utils/wrangler.ts";
+import { join, resolve } from "pathe";
+import { findWranglerConfig, mergeWranglerConfig, readWranglerConfig } from "../utils/wrangler.ts";
 import { ensureDep } from "../utils/dep.ts";
 import { workerdWasmPlugin } from "./workerd-wasm.ts";
 
@@ -50,6 +52,8 @@ export async function resolveRunnerDeps(
   }
 }
 
+const cleanedWranglerConfigs = new WeakSet<object>();
+
 async function resolveMiniflareDeps(nitro: Nitro): Promise<MiniflareRunnerDeps> {
   const { rootDir } = nitro.options;
   const miniflare = await ensureDep({
@@ -59,14 +63,35 @@ async function resolveMiniflareDeps(nitro: Nitro): Promise<MiniflareRunnerDeps> 
   });
   const inline = nitro.options.cloudflare?.wrangler;
   const configPath = await findWranglerConfig(rootDir);
+  const wranglerEnv = nitro.options.cloudflare?.wranglerEnv;
+  const hasInline = inline && Object.keys(inline).length > 0;
+  let wrangler: MiniflareRunnerDeps["wrangler"] = hasInline ? inline : Boolean(configPath);
+  let wranglerConfigPath = configPath;
+  if (configPath && hasInline && wranglerEnv) {
+    // Merge the raw configs before Wrangler selects the environment, as the build does.
+    // Passing both to env-runner would select the environment on each config first,
+    // leaking top-level bindings that Wrangler keeps out of a selected environment.
+    const { config: userConfig = {} } = await readWranglerConfig(nitro);
+    const mergedConfig = mergeWranglerConfig(inline, userConfig) as WranglerConfig;
+    const mergedPath = join(rootDir, ".nitro-wrangler.json");
+    await writeFile(mergedPath, JSON.stringify(mergedConfig, null, 2));
+    wrangler = mergedPath;
+    wranglerConfigPath = mergedPath;
+    if (!cleanedWranglerConfigs.has(nitro)) {
+      cleanedWranglerConfigs.add(nitro);
+      nitro.hooks?.hookOnce?.("close", () => {
+        void rm(mergedPath, { force: true }).catch(() => {});
+      });
+    }
+  }
   return {
     miniflare: miniflare ? pathToFileURL(miniflare) : undefined,
     // Optional: without it, a built-in minimal reader handles plain JSON
     // wrangler configs and inline objects.
     wranglerModule: _resolve("wrangler", rootDir),
-    wrangler: inline && Object.keys(inline).length > 0 ? inline : Boolean(configPath),
-    wranglerConfigPath: configPath,
-    wranglerEnv: nitro.options.cloudflare?.wranglerEnv,
+    wrangler,
+    wranglerConfigPath,
+    wranglerEnv,
     // The dev bundle imports Node.js built-ins that workerd only provides at recent dates
     compatibilityDate: "latest",
     miniflareOptions: {

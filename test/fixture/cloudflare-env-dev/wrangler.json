@@ -1,0 +1,10 @@
+{
+  "name": "nitro-env-dev-test",
+  "compatibility_date": "2026-07-01",
+  "vars": { "FILE_TOP": "file-top" },
+  "env": {
+    "test": {
+      "vars": { "FILE_ENV": "file-env" }
+    }
+  }
+}
