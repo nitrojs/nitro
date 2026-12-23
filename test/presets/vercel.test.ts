@@ -90,6 +90,7 @@ describe("nitro:preset:vercel:web", async () => {
         },
       ],
       prerender: { routes: ["/404.html"] },
+      serverEntry: false,
       vercel: { staticNotFound: true },
     },
   });

@@ -163,10 +163,11 @@ export interface VercelOptions {
   config?: VercelBuildConfigV3;
 
   /**
-   * Serve a prerendered `404.html` for requests that do not match a file or an explicit route,
-   * instead of invoking the server fallback function.
+   * Serve the static `404.html` (prerendered or from the public directory) for requests that do not
+   * match a file, a route or a route rule, instead of invoking the server fallback function.
    *
-   * Enable this only when unmatched requests should always return a static 404 page.
+   * Middleware does not run for these requests, and dynamic pages of a renderer have to be listed
+   * in `ssrRoutes`. Ignored with a server entry or when there is no `404.html`.
    *
    * @default false
    */

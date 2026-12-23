@@ -359,9 +359,9 @@ If your hook throws, the message is retried locally. Retries honor `retryAfterSe
 
 You can provide additional [build output configuration](https://vercel.com/docs/build-output-api/v3) using the `vercel.config` key inside `nitro.config`. It will be merged with the built-in auto-generated config.
 
-## Static 404 fallback
+## Static 404 page
 
-For a mostly prerendered site with a static `404.html`, you can prevent unmatched requests from invoking the server fallback function:
+By default, a request that matches no file or route invokes the server function, which renders the 404 response. If your site is mostly prerendered, you can serve a static `404.html` instead:
 
 ```ts [nitro.config.ts]
 import { defineConfig } from "nitro";
@@ -376,7 +376,13 @@ export default defineConfig({
 });
 ```
 
-Nitro adds a 404 route after the filesystem handler, so explicit routes and existing files continue to take precedence. Make sure `/404.html` is prerendered. A wildcard ISR rule still takes precedence. With this option enabled, other unmatched paths do not reach the server fallback; keep it disabled if your app relies on runtime catch-all routes.
+The `404.html` file can be prerendered, as above, or come from your public directory. Files, routes, and route rules still take precedence.
+
+::important
+Unmatched requests no longer reach the server, so middleware does not run for them. If your renderer serves pages that are not prerendered, list them in [`ssrRoutes`](/config/features#ssrroutes), otherwise they return the static 404 page.
+::
+
+The option is ignored, with a warning, if there is no `404.html` or if your app has a [server entry](/docs/server-entry), which handles all unmatched requests. It also has no effect with an `isr` route rule for `/**`.
 
 ## Public asset caching
 
