@@ -38,6 +38,7 @@ import { checkServerEntry, findSSREntry, useSSRServiceRenderer } from "../servic
 import { resolveServiceEntry, resolveServices } from "../../config/resolvers/services.ts";
 import { nitroRequireExternals } from "./_require-externals.ts";
 import { nitroServerAliases } from "./_server-aliases.ts";
+import { nitroServiceWasm } from "./_service-wasm.ts";
 import { resolveNitroFsDeny } from "./_fs-deny.ts";
 import { importVite, setRunningVite, viteImportOptions } from "./_import.ts";
 import { isVitest, nitroVitest } from "./vitest.ts";
@@ -63,6 +64,7 @@ export function nitro(pluginConfig: NitroPluginConfig = {}): VitePlugin[] {
     nitroServerAliases(ctx),
     nitroMain(ctx),
     nitroServiceEntry(ctx),
+    nitroServiceWasm(ctx),
     nitroPrepare(ctx),
     nitroDevServiceProxy(ctx),
     nitroRequireExternals(),
