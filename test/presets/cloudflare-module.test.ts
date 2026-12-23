@@ -421,7 +421,7 @@ ${baseURL}build/*
             "_header/jxkhby/b",
             {
               // Values on parameterized paths aren't inherited.
-              "x-cf-param": null,
+              "x-cf-param-static": null,
               "x-cf-param-dynamic": null,
             },
           ],
