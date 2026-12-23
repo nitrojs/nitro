@@ -8,6 +8,7 @@ import type {
 import type { Plugin } from "rollup";
 import { defu } from "defu";
 import { unwasmRspack } from "unwasm/plugin/rspack";
+import { unwasmOptions } from "../../dev/workerd-wasm.ts";
 import { baseBuildConfig } from "../config.ts";
 import { builtins } from "../plugins/builtins.ts";
 import { excludeSourcemapSources } from "../plugins/sourcemap.ts";
@@ -149,7 +150,7 @@ export async function getRspackConfig(
         entryOnly: true,
         test: /\.m?js$/,
       }),
-      nitro.options.wasm !== false && unwasmRspack(nitro.options.wasm || {}),
+      nitro.options.wasm !== false && unwasmRspack(unwasmOptions(nitro)),
       Object.keys(base.env.inject).length > 0 &&
         new rspack.ProvidePlugin(base.env.inject as Record<string, string | string[]>),
       // Rspack skips `resolve.alias` for URI schemes (`cloudflare:*` stubs of the prerenderer)

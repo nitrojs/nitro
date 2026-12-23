@@ -2,6 +2,7 @@ import type { UnwasmPluginOptions } from "unwasm/plugin";
 import type { Plugin as VitePlugin } from "vite";
 import type { NitroPluginContext } from "./types.ts";
 import { unwasm } from "unwasm/plugin";
+import { unwasmOptions } from "../../dev/workerd-wasm.ts";
 
 // `.wasm` imports with a query handled by Vite (`?url`, `?init`, ...) are left to it
 const WASM_RE = /\.wasm(?:\?module)?$/i;
@@ -24,14 +25,14 @@ export function nitroServiceWasm(ctx: NitroPluginContext): VitePlugin {
       if (!ctx.nitro || ctx.nitro.options.wasm === false) {
         return false;
       }
-      const { dev, wasm } = ctx.nitro.options;
+      const { dev } = ctx.nitro.options;
       if (env.name === "nitro") {
         return !dev && resolveServiceWasm();
       }
       if (!ctx.services[env.name]) {
         return false;
       }
-      return dev ? devUnwasm(wasm || {}) : externalizeWasm();
+      return dev ? devUnwasm(unwasmOptions(ctx.nitro)) : externalizeWasm();
     },
   };
 }

@@ -169,7 +169,7 @@
     "unctx": "^3.0.1",
     "unenv": "^2.0.0-rc.25",
     "unstorage": "^2.0.0-beta.0",
-    "unwasm": "^0.6.4",
+    "unwasm": "^0.6.5",
     "vite": "^8.4.5",
     "vite7": "npm:vite@^7.3.8",
     "vitest": "^5.1.2",

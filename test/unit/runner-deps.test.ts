@@ -57,4 +57,20 @@ describe("resolveRunnerDeps (miniflare)", () => {
       },
     });
   });
+
+  it("resolves wasm exports with their `unwasm` bindings", async () => {
+    const { nitro } = createNitro();
+    nitro.options.exportConditions = ["custom", "development", "wasm", "unwasm", "node"];
+    const deps = await resolveRunnerDeps(nitro, "miniflare");
+    expect(deps.exportConditions).toEqual(["workerd", "worker", "custom", "unwasm"]);
+    expect(deps.plugins).toMatchObject([{ name: "nitro:workerd-wasm" }]);
+  });
+
+  it("has no wasm plugin with `wasm: false`", async () => {
+    const { nitro } = createNitro();
+    nitro.options.wasm = false;
+    const deps = await resolveRunnerDeps(nitro, "miniflare");
+    expect(deps.exportConditions).toEqual(["workerd", "worker"]);
+    expect(deps.plugins).toBeUndefined();
+  });
 });
