@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "pathe";
 import { afterAll, describe, expect, it, vi } from "vitest";
@@ -10,6 +10,7 @@ import {
   moveCFRedirects,
   writeCFHeaders,
   writeCFPagesRedirects,
+  writeCFWorkersRedirects,
 } from "../../src/presets/cloudflare/utils.ts";
 import { writeEdgeOneConfig } from "../../src/presets/edgeone/utils.ts";
 import { isSplatExpressible, sortRoutes } from "../../src/presets/_utils/routes.ts";
@@ -346,7 +347,7 @@ describe("cloudflare pages _redirects and _headers", () => {
     });
     await writeCFPagesRedirects(nitro);
     const redirects = await readFile(join(dir, "_redirects"), "utf8");
-    expect(redirectSources(redirects)).toEqual(["/a/b", "/a/:id", "/a/*"]);
+    expect(redirectSources(redirects)).toEqual(["/a/b", "/a/:id", "/a", "/a/*"]);
   });
 
   it("interpolates the splat into redirect targets", async () => {
@@ -362,7 +363,7 @@ describe("cloudflare pages _redirects and _headers", () => {
     await writeCFPagesRedirects(nitro);
     await writeCFHeaders(nitro, "output");
     expect(await readFile(join(dir, "_redirects"), "utf8")).toBe(
-      "/base/cdn/*\t//cdn.nitro.build/:splat\t302\n/base/ext/*\thttps://nitro.build/:splat\t302\n/base/old/*\t/new/:splat\t301\n"
+      "/base/cdn\t//cdn.nitro.build\t302\n/base/cdn/*\t//cdn.nitro.build/:splat\t302\n/base/ext\thttps://nitro.build\t302\n/base/ext/*\thttps://nitro.build/:splat\t302\n/base/old\t/new\t301\n/base/old/*\t/new/:splat\t301\n"
     );
     expect(await readFile(join(dir, "_headers"), "utf8")).toBe("/base/hdr/*\n  x-hdr: 1");
   });
@@ -413,7 +414,9 @@ describe("cloudflare pages _redirects and _headers", () => {
     });
     await writeCFPagesRedirects(nitro);
     await writeCFHeaders(nitro, "output");
-    expect(await readFile(join(dir, "_redirects"), "utf8")).toBe("/plain/*\t/other/:splat\t302\n");
+    expect(await readFile(join(dir, "_redirects"), "utf8")).toBe(
+      "/plain\t/other\t302\n/plain/*\t/other/:splat\t302\n"
+    );
     expect(await readFile(join(dir, "_headers"), "utf8")).toBe("/hdr/*\n  x-hdr: 1");
     expect(nitro.logger.warn).toHaveBeenCalledTimes(2);
     expect(nitro.logger.warn).toHaveBeenCalledWith(
@@ -437,7 +440,7 @@ describe("cloudflare pages _redirects and _headers", () => {
     });
     await writeCFPagesRedirects(nitro);
     const redirects = await readFile(join(dir, "_redirects"), "utf8");
-    expect(redirectSources(redirects).sort()).toEqual(["/keep/*", "/old/specific"]);
+    expect(redirectSources(redirects).sort()).toEqual(["/keep", "/keep/*", "/old/specific"]);
     expect(nitro.logger.warn).toHaveBeenCalledTimes(4);
     expect(nitro.logger.warn).toHaveBeenCalledWith(
       expect.stringMatching(/`\/old\/\*\*`.*`GET \/old\/\*\*`/)
@@ -446,6 +449,26 @@ describe("cloudflare pages _redirects and _headers", () => {
       expect.stringMatching(/`\/s\/\*\*`.*`GET \/s\/a`/)
     );
   });
+
+  it("skips a redirect that would shadow a destination-skipped redirect", async () => {
+    const { dir, nitro } = await createNitro({
+      routeRules: {
+        "/files/special": { redirect: { to: "/download?v=2", status: 302 } },
+        "/files/**": { redirect: { to: "/archive/**", status: 302 } },
+        "/ok": { redirect: { to: "/new", status: 301 } },
+      },
+    });
+    await writeCFPagesRedirects(nitro);
+    expect(await readFile(join(dir, "_redirects"), "utf8")).toBe("/ok\t/new\t301\n");
+    expect(nitro.logger.warn).toHaveBeenCalledTimes(2);
+    expect(nitro.logger.warn).toHaveBeenCalledWith(
+      expect.stringMatching(/`\/files\/special`.*`_redirects`.*query/)
+    );
+    expect(nitro.logger.warn).toHaveBeenCalledWith(
+      expect.stringMatching(/`\/files\/\*\*`.*`\/files\/special`/)
+    );
+  });
+
   it("skips route rules the splat syntax cannot express", async () => {
     const { dir, nitro } = await createNitro({
       routeRules: {
@@ -478,7 +501,7 @@ describe("cloudflare pages _redirects and _headers", () => {
     const { dir, nitro } = await createNitro({ routeRules: optOutRules });
     await writeCFPagesRedirects(nitro);
     expect(await readFile(join(dir, "_redirects"), "utf8")).toBe(
-      "/blog/keep\t/blog/keep\t200\n/blog/keep/*\t/blog/keep/:splat\t200\n/blog/feed.xml\t/blog/feed.xml\t200\n/blog/*\thttps://example.com/:splat\t302\n"
+      "/blog/keep\t/blog/keep\t200\n/blog/keep/*\t/blog/keep/:splat\t200\n/blog/feed.xml\t/blog/feed.xml\t200\n/blog\thttps://example.com\t302\n/blog/*\thttps://example.com/:splat\t302\n"
     );
   });
 
@@ -490,7 +513,7 @@ describe("cloudflare pages _redirects and _headers", () => {
     });
     await writeCFPagesRedirects(nitro);
     expect(await readFile(join(dir, "_redirects"), "utf8")).toBe(
-      "/base/blog/keep\t/base/blog/keep\t200\n/base/blog/keep/*\t/base/blog/keep/:splat\t200\n/base/blog/feed.xml\t/base/blog/feed.xml\t200\n/base/blog/*\thttps://example.com/:splat\t302\n"
+      "/base/blog/keep\t/base/blog/keep\t200\n/base/blog/keep/*\t/base/blog/keep/:splat\t200\n/base/blog/feed.xml\t/base/blog/feed.xml\t200\n/base/blog\thttps://example.com\t302\n/base/blog/*\thttps://example.com/:splat\t302\n"
     );
   });
 
@@ -508,7 +531,9 @@ describe("cloudflare pages _redirects and _headers", () => {
       },
     });
     await writeCFPagesRedirects(nitro);
-    expect(await readFile(join(dir, "_redirects"), "utf8")).toBe("/blog/*\t/new/:splat\t302\n");
+    expect(await readFile(join(dir, "_redirects"), "utf8")).toBe(
+      "/blog\t/new\t302\n/blog/*\t/new/:splat\t302\n"
+    );
     expect(nitro.logger.warn).toHaveBeenCalledTimes(1);
     expect(nitro.logger.warn).toHaveBeenCalledWith(expect.stringMatching(/`GET \/api\/\*\*`/));
   });
@@ -557,6 +582,168 @@ describe("cloudflare workers _headers and _redirects", () => {
     await moveCFRedirects(nitro);
     expect(await readFile(join(dir, "public/_headers"), "utf8")).toBe("/hdr/*\n  x-hdr: 1");
     expect(await readFile(join(dir, "public/_redirects"), "utf8")).toBe("/user /other 302");
+  });
+
+  it("generates redirects in the assets `_redirects` from route rules", async () => {
+    const { dir, nitro } = await createNitro({
+      baseURL: "/base/",
+      routeRules: {
+        "/z3-built.wasm": {
+          redirect: { to: "https://cdn.nitro.build/z3-built.wasm", status: 302 },
+        },
+        "/old/**": { redirect: { to: "/new/**", status: 301 } },
+        "GET /method/**": { redirect: { to: "/m", status: 302 } },
+      },
+    });
+    nitro.options.output.publicDir = join(dir, "public/base") + "/";
+    await mkdir(nitro.options.output.publicDir);
+    await writeCFWorkersRedirects(nitro);
+    expect(await readFile(join(dir, "public/_redirects"), "utf8")).toBe(
+      "/base/old\t/new\t301\n/base/old/*\t/new/:splat\t301\n/base/z3-built.wasm\thttps://cdn.nitro.build/z3-built.wasm\t302"
+    );
+    expect(nitro.logger.warn).toHaveBeenCalledTimes(1);
+    expect(nitro.logger.warn).toHaveBeenCalledWith(
+      expect.stringMatching(/`GET \/method\/\*\*`.*`_redirects`/)
+    );
+  });
+
+  it("writes an exact base rule for a catch-all route", async () => {
+    const { dir, nitro } = await createNitro({
+      routeRules: { "/legacy/**:path": { redirect: { to: "/dest", status: 302 } } },
+    });
+    await writeCFWorkersRedirects(nitro);
+    expect(await readFile(join(dir, "public/_redirects"), "utf8")).toBe(
+      "/legacy\t/dest\t302\n/legacy/*\t/dest\t302"
+    );
+  });
+
+  it("skips redirects whose destination would match their own generated rule", async () => {
+    const { dir, nitro } = await createNitro({
+      routeRules: {
+        "/docs/**": { redirect: { to: "/docs/v2/**", status: 302 } },
+        "/cdn/**": { redirect: { to: "https://cdn.example/**", status: 302 } },
+        "/keep/**": { redirect: { to: "/new/**", status: 301 } },
+      },
+    });
+    await writeCFWorkersRedirects(nitro);
+    expect(await readFile(join(dir, "public/_redirects"), "utf8")).toBe(
+      "/keep\t/new\t301\n/keep/*\t/new/:splat\t301\n/cdn\thttps://cdn.example\t302\n/cdn/*\thttps://cdn.example/:splat\t302"
+    );
+    expect(nitro.logger.warn).toHaveBeenCalledTimes(1);
+    expect(nitro.logger.warn).toHaveBeenCalledWith(
+      expect.stringMatching(/`\/docs\/\*\*`.*`_redirects`.*destination/)
+    );
+  });
+
+  it("skips redirects that interpolate the splat into a destination query", async () => {
+    const { dir, nitro } = await createNitro({
+      routeRules: {
+        "/files/**": { redirect: { to: "/download?file=**", status: 302 } },
+        "/ok": { redirect: { to: "/new", status: 301 } },
+      },
+    });
+    await writeCFWorkersRedirects(nitro);
+    expect(await readFile(join(dir, "public/_redirects"), "utf8")).toBe("/ok\t/new\t301");
+    expect(nitro.logger.warn).toHaveBeenCalledTimes(1);
+    expect(nitro.logger.warn).toHaveBeenCalledWith(
+      expect.stringMatching(/`\/files\/\*\*`.*`_redirects`.*query/)
+    );
+  });
+
+  it("skips redirects whose destination has a query", async () => {
+    const { dir, nitro } = await createNitro({
+      routeRules: {
+        "/asset.js": { redirect: { to: "https://cdn.example/asset.js?v=2", status: 302 } },
+        "/ok": { redirect: { to: "/new", status: 301 } },
+      },
+    });
+    await writeCFWorkersRedirects(nitro);
+    expect(await readFile(join(dir, "public/_redirects"), "utf8")).toBe("/ok\t/new\t301");
+    expect(nitro.logger.warn).toHaveBeenCalledTimes(1);
+    expect(nitro.logger.warn).toHaveBeenCalledWith(
+      expect.stringMatching(/`\/asset\.js`.*`_redirects`.*query/)
+    );
+  });
+
+  it("skips a redirect that would shadow a destination-skipped redirect", async () => {
+    const { dir, nitro } = await createNitro({
+      routeRules: {
+        "/files/special": { redirect: { to: "/download?v=2", status: 302 } },
+        "/files/**": { redirect: { to: "/archive/**", status: 302 } },
+        "/ok": { redirect: { to: "/new", status: 301 } },
+      },
+    });
+    await writeCFWorkersRedirects(nitro);
+    expect(await readFile(join(dir, "public/_redirects"), "utf8")).toBe("/ok\t/new\t301");
+    expect(nitro.logger.warn).toHaveBeenCalledTimes(2);
+    expect(nitro.logger.warn).toHaveBeenCalledWith(
+      expect.stringMatching(/`\/files\/special`.*`_redirects`.*query/)
+    );
+    expect(nitro.logger.warn).toHaveBeenCalledWith(
+      expect.stringMatching(/`\/files\/\*\*`.*`\/files\/special`/)
+    );
+  });
+
+  it("keeps the user `_redirects` first and appends the generated rules", async () => {
+    const { dir, nitro } = await createNitro({
+      baseURL: "/base/",
+      routeRules: { "/old/**": { redirect: { to: "/new/**", status: 301 } } },
+    });
+    nitro.options.output.publicDir = join(dir, "public/base") + "/";
+    await mkdir(nitro.options.output.publicDir);
+    await writeFile(join(nitro.options.output.publicDir, "_redirects"), "/user /other 302");
+    await moveCFRedirects(nitro);
+    await writeCFWorkersRedirects(nitro);
+    expect(await readFile(join(dir, "public/_redirects"), "utf8")).toBe(
+      "/user /other 302\n/base/old\t/new\t301\n/base/old/*\t/new/:splat\t301"
+    );
+  });
+
+  it.each([
+    [
+      "opt-out first",
+      {
+        "/api/**": { redirect: false as const },
+        "/**": { redirect: { to: "https://example.com/**", status: 302 } },
+        "/keep": { redirect: { to: "/kept", status: 301 } },
+      },
+    ],
+    [
+      "redirect first",
+      {
+        "/**": { redirect: { to: "https://example.com/**", status: 302 } },
+        "/api/**": { redirect: false as const },
+        "/keep": { redirect: { to: "/kept", status: 301 } },
+      },
+    ],
+  ])("skips a redirect that would shadow an opt-out (%s)", async (_name, routeRules) => {
+    const { dir, nitro } = await createNitro({ routeRules });
+    await writeCFWorkersRedirects(nitro);
+    expect(await readFile(join(dir, "public/_redirects"), "utf8")).toBe("/keep\t/kept\t301");
+    expect(nitro.logger.warn).toHaveBeenCalledTimes(1);
+    expect(nitro.logger.warn).toHaveBeenCalledWith(
+      expect.stringMatching(/`\/\*\*`.*`\/api\/\*\*`/)
+    );
+  });
+
+  it("leaves the user `_redirects` untouched when no redirect rules are generated", async () => {
+    const { dir, nitro } = await createNitro({
+      routeRules: { "/hdr/**": { headers: { "x-hdr": "1" } } },
+    });
+    const redirectsPath = join(dir, "public/_redirects");
+    await writeFile(redirectsPath, "/user /other 302");
+    const past = new Date("2001-01-01T00:00:00Z");
+    await utimes(redirectsPath, past, past);
+    await moveCFRedirects(nitro);
+    await writeCFWorkersRedirects(nitro);
+    expect(await readFile(redirectsPath, "utf8")).toBe("/user /other 302");
+    expect((await stat(redirectsPath)).mtime.getTime()).toBe(past.getTime());
+  });
+
+  it("creates no `_redirects` when no redirect rules are generated and no user file exists", async () => {
+    const { dir, nitro } = await createNitro({ routeRules: {} });
+    await writeCFWorkersRedirects(nitro);
+    expect(existsSync(join(dir, "public/_redirects"))).toBe(false);
   });
 });
 
