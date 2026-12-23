@@ -461,7 +461,7 @@ describe("cloudflare pages _redirects and _headers", () => {
     await writeCFHeaders(nitro, "output");
     expect(await readFile(join(dir, "_redirects"), "utf8")).toBe("/ok/:id\t/id\t302\n");
     expect(await readFile(join(dir, "_headers"), "utf8")).toBe(
-      "/a/:id/*.png\n  x-png: 1\n/ok/*\n  x-ok: 1"
+      "/ok/*\n  x-ok: 1\n/a/:id/*.png\n  x-png: 1"
     );
     expect(nitro.logger.warn).toHaveBeenCalledTimes(3);
   });

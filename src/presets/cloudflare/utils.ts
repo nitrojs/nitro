@@ -7,6 +7,7 @@ import { parseTOML, parseJSONC } from "confbox";
 import { readGitConfig, readPackageJSON } from "pkg-types";
 import { createDefu, defu } from "defu";
 import { glob } from "tinyglobby";
+import { compareRoutes } from "rou3";
 import { dirname, extname, join, relative, resolve } from "pathe";
 import {
   joinURL,
@@ -33,6 +34,9 @@ import { findWranglerConfig, hasParentWranglerConfig } from "../../utils/wrangle
 // https://github.com/nitrojs/nitro/issues/4527
 const NODEJS_COMPAT_SUPPORTED_FROM_DATE = "2024-09-23";
 const NODEJS_COMPAT_DEFAULT_ON_DATE = "2026-08-04";
+
+// `:splat` or `:name` in a `_headers` value, replaced with what the path of the rule matched
+const HEADER_PLACEHOLDER_RE = /:[A-Za-z]\w*/;
 
 export async function writeCFRoutes(nitro: Nitro) {
   const _cfPagesConfig = nitro.options.cloudflare?.pages || {};
@@ -111,6 +115,72 @@ function comparePaths(a: string, b: string) {
 }
 
 /**
+ * `_headers` lines for the route rules, where the most specific rule wins like at runtime.
+ *
+ * Cloudflare joins the values of every rule that matches a path, so rules are written from the least
+ * to the most specific, and a header that an earlier rule may set is detached (`! name`) first. It is
+ * left out when every path of the rule already gets the same value.
+ */
+function getRouteRulesHeaders(nitro: Nitro): string[] {
+  const { baseURL, routeRules } = nitro.options;
+  const contents: string[] = [];
+  // Most specific first
+  const dynamicRules: { path: string; headers: Record<string, string> }[] = [];
+
+  for (const route of sortRoutes(Object.keys(routeRules)).reverse()) {
+    if (
+      !hasHeaders(routeRules[route]) ||
+      skipUnsupportedRoute(nitro, { route, file: "_headers" })
+    ) {
+      continue;
+    }
+    const path = routeToSplat(route);
+    const headers = Object.fromEntries(
+      Object.entries({ ...routeRules[route].headers }).map(([name, value]) => [
+        name.toLowerCase(),
+        value,
+      ])
+    );
+    const overlapping = dynamicRules.filter(
+      (rule) => compareRoutes(rule.path, path) !== "disjoint"
+    );
+    const lines = Object.entries(headers).flatMap(([name, value]) => {
+      const rules = overlapping.filter((rule) => Object.hasOwn(rule.headers, name));
+      if (rules.length === 0) {
+        return [`  ${name}: ${value}`];
+      }
+      const covering = rules.findIndex((rule) => splatCovers(rule.path, path));
+      const isInherited =
+        covering !== -1 &&
+        !HEADER_PLACEHOLDER_RE.test(value) &&
+        rules.slice(0, covering + 1).every((rule) => rule.headers[name] === value);
+      return isInherited ? [] : [`  ! ${name}`, `  ${name}: ${value}`];
+    });
+    if (lines.length > 0) {
+      contents.push(joinURL(baseURL, path), ...lines);
+    }
+    if (/[*:]/.test(path)) {
+      dynamicRules.unshift({ path, headers });
+    }
+  }
+
+  return contents;
+}
+
+/**
+ * Whether a `/*` rule applies to every path of `path`. Unlike in rou3, `/foo/*` does not match `/foo`
+ * in `_headers`.
+ */
+function splatCovers(splat: string, path: string): boolean {
+  if (!splat.endsWith("/*")) {
+    return false;
+  }
+  const [a, b] = [splat, path].map((p) => p.replace(/(.)\/\*$/, "$1/**:_"));
+  const comparison = compareRoutes(a!, b!);
+  return comparison === "equal" || comparison === "superset";
+}
+
+/**
  * Write `_headers` to `public` (the public dir), `output` (the output dir) or `assets`: the root of
  * the static assets directory, where Cloudflare reads it on Workers. With a baseURL, the user's own
  * `_headers` is copied under it in the public dir, so it is moved from there.
@@ -126,22 +196,8 @@ export async function writeCFHeaders(nitro: Nitro, outdir: "public" | "output" |
   );
   const userHeadersPath =
     outdir === "assets" ? join(nitro.options.output.publicDir, "_headers") : headersPath;
-  const contents = [];
 
-  for (const path of sortRoutes(Object.keys(nitro.options.routeRules))) {
-    const routeRules = nitro.options.routeRules[path];
-    if (!hasHeaders(routeRules) || skipUnsupportedRoute(nitro, { route: path, file: "_headers" })) {
-      continue;
-    }
-    const headers = [
-      joinURL(nitro.options.baseURL, routeToSplat(path)),
-      ...Object.entries({ ...routeRules.headers }).map(
-        ([header, value]) => `  ${header}: ${value}`
-      ),
-    ].join("\n");
-
-    contents.push(headers);
-  }
+  const contents = getRouteRulesHeaders(nitro);
 
   const headersFile = existsSync(userHeadersPath)
     ? await readFile(userHeadersPath, "utf8")
