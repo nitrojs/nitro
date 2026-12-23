@@ -12,6 +12,7 @@ import { writeBuildInfo } from "../info.ts";
 import { readFile, rm } from "node:fs/promises";
 import { isTest, isCI } from "std-env";
 import { readBuiltServiceEntry } from "./services.ts";
+import { markBuiltInProcess } from "./_state.ts";
 import { writeAssetsManifest } from "./_assets-build.ts";
 import type { RolldownOutput } from "rolldown";
 
@@ -130,6 +131,7 @@ export async function buildEnvironments(ctx: NitroPluginContext, builder: ViteBu
 
   // Write build info
   await writeBuildInfo(nitro, output);
+  markBuiltInProcess();
 
   // Show deploy and preview commands
   if (!isTest && !isCI && nitro.options.logLevel > 2) console.log();
