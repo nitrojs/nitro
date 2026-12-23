@@ -398,7 +398,7 @@ describe("cloudflare pages _redirects and _headers", () => {
     await writeFile(join(dir, "_headers"), userHeaders);
     await writeCFHeaders(nitro, "output");
     expect(await readFile(join(dir, "_headers"), "utf8")).toBe(
-      userHeaders + "\n/build/*\n  access-control-expose-headers: *"
+      "/build/*\n  access-control-expose-headers: *\n" + userHeaders
     );
   });
 
@@ -461,7 +461,7 @@ describe("cloudflare pages _redirects and _headers", () => {
     await writeCFHeaders(nitro, "output");
     expect(await readFile(join(dir, "_redirects"), "utf8")).toBe("/ok/:id\t/id\t302\n");
     expect(await readFile(join(dir, "_headers"), "utf8")).toBe(
-      "/a/:id/*.png\n  x-png: 1\n/ok/*\n  x-ok: 1"
+      "/ok/*\n  x-ok: 1\n/a/:id/*.png\n  x-png: 1"
     );
     expect(nitro.logger.warn).toHaveBeenCalledTimes(3);
   });
@@ -512,6 +512,71 @@ describe("cloudflare pages _redirects and _headers", () => {
     expect(nitro.logger.warn).toHaveBeenCalledTimes(1);
     expect(nitro.logger.warn).toHaveBeenCalledWith(expect.stringMatching(/`GET \/api\/\*\*`/));
   });
+
+  // The runtime does not redirect a request that is already at the target
+  it("rewrites a redirect target that the redirect also matches to itself", async () => {
+    const { dir, nitro } = await createNitro({
+      routeRules: {
+        "/docs/**": { redirect: { to: "/docs/v2/**", status: 302 } },
+        "/guide/**": { redirect: { to: "/guide/v2/**?ref=old", status: 301 } },
+        "/**": { redirect: { to: "/maintenance", status: 307 } },
+      },
+    });
+    await writeCFPagesRedirects(nitro);
+    expect(await readFile(join(dir, "_redirects"), "utf8")).toBe(
+      "/guide/v2\t/guide/v2\t200\n/guide/v2/*\t/guide/v2/:splat\t200\n/guide/*\t/guide/v2/:splat?ref=old\t301\n/docs/v2\t/docs/v2\t200\n/docs/v2/*\t/docs/v2/:splat\t200\n/docs/*\t/docs/v2/:splat\t302\n/maintenance\t/maintenance\t200\n/*\t/maintenance\t307\n"
+    );
+  });
+
+  it("does not rewrite redirect targets that the redirect does not fully match", async () => {
+    const { dir, nitro } = await createNitro({
+      routeRules: {
+        "/old/**": { redirect: { to: "/new/**", status: 302 } },
+        // Nothing loops when the target is broader than the redirect
+        "/docs/v2/old/**": { redirect: { to: "/docs/v2/**", status: 302 } },
+        "/:lang/docs/**": { redirect: { to: "/en/**", status: 302 } },
+        "/blog/**": { redirect: { to: "https://blog.example.com/**", status: 302 } },
+        "/shop/**": { redirect: { to: "//shop.example.com/**", status: 302 } },
+        "/u/**": { redirect: { to: "/u/:id/profile", status: 302 } },
+        // The runtime redirects these again too
+        "/**": { redirect: { to: "/**?utm=x", status: 302 } },
+      },
+    });
+    await writeCFPagesRedirects(nitro);
+    expect(await readFile(join(dir, "_redirects"), "utf8")).toBe(
+      "/u/*\t/u/:id/profile\t302\n/shop/*\t//shop.example.com/:splat\t302\n/blog/*\thttps://blog.example.com/:splat\t302\n/docs/v2/old/*\t/docs/v2/:splat\t302\n/old/*\t/new/:splat\t302\n/:lang/docs/*\t/en/:splat\t302\n/*\t/:splat?utm=x\t302\n"
+    );
+  });
+
+  it("rewrites redirect targets under the baseURL in static builds", async () => {
+    const { dir, nitro } = await createNitro({
+      static: true,
+      baseURL: "/base/",
+      routeRules: {
+        "/docs/**": { redirect: { to: "/base/docs/v2/**", status: 302 } },
+        // Targets are not prefixed with the baseURL: this one is outside of it
+        "/api/**": { redirect: { to: "/api/v2/**", status: 302 } },
+      },
+    });
+    await writeCFPagesRedirects(nitro);
+    expect(await readFile(join(dir, "_redirects"), "utf8")).toBe(
+      "/base/api/*\t/api/v2/:splat\t302\n/base/docs/v2\t/base/docs/v2\t200\n/base/docs/v2/*\t/base/docs/v2/:splat\t200\n/base/docs/*\t/base/docs/v2/:splat\t302\n"
+    );
+  });
+
+  it("writes each rewrite once", async () => {
+    const { dir, nitro } = await createNitro({
+      routeRules: {
+        "/docs/**": { redirect: { to: "/docs/v2/**", status: 302 } },
+        "/docs/v2/**": { redirect: false },
+        "/**": { redirect: { to: "/docs/v2", status: 307 } },
+      },
+    });
+    await writeCFPagesRedirects(nitro);
+    expect(await readFile(join(dir, "_redirects"), "utf8")).toBe(
+      "/docs/v2\t/docs/v2\t200\n/docs/v2/*\t/docs/v2/:splat\t200\n/docs/*\t/docs/v2/:splat\t302\n/*\t/docs/v2\t307\n"
+    );
+  });
 });
 
 describe("cloudflare workers _headers and _redirects", () => {
@@ -528,7 +593,7 @@ describe("cloudflare workers _headers and _redirects", () => {
     await writeCFHeaders(nitro, "assets");
     await moveCFRedirects(nitro);
     expect(await readFile(join(dir, "public/_headers"), "utf8")).toBe(
-      "/user\n  x-user: 1\n/base/hdr/*\n  x-hdr: 1"
+      "/base/hdr/*\n  x-hdr: 1\n/user\n  x-user: 1"
     );
     expect(await readFile(join(dir, "public/_redirects"), "utf8")).toBe("/user /other 302");
     expect(existsSync(join(dir, "public/base/_headers"))).toBe(false);
@@ -557,6 +622,160 @@ describe("cloudflare workers _headers and _redirects", () => {
     await moveCFRedirects(nitro);
     expect(await readFile(join(dir, "public/_headers"), "utf8")).toBe("/hdr/*\n  x-hdr: 1");
     expect(await readFile(join(dir, "public/_redirects"), "utf8")).toBe("/user /other 302");
+  });
+
+  it.each([
+    [
+      "a param rule",
+      { "/**": "none", "/p/:id": "all", "/p/0": "none" },
+      { "/p/0": ["none, all", "none"], "/p/1": ["none, all", "none, all"] },
+    ],
+    ["a root splat", { "/**": "all", "/": "none" }, { "/": ["none, all", "none"] }],
+    [
+      "several rules",
+      { "/**": "a", "/p/:id": "b", "/p/:id/**": "c", "/p/0/x": "d" },
+      { "/p/0/x": ["d, c", "d"], "/p/z": ["b", "b"], "/p/z/y": ["a, c", "a, c"] },
+    ],
+  ])("does not detach the header of a more specific rule (%s)", async (_name, values, expected) => {
+    const { dir, nitro } = await createNitro({ routeRules: headerRules(values) });
+    await writeCFHeaders(nitro, "assets");
+    const file = await readFile(join(dir, "public/_headers"), "utf8");
+    for (const [path, [deployed, local]] of Object.entries(expected)) {
+      expect(resolveHeader(file, path, { byteOrder: true }), `${path} deployed`).toBe(deployed);
+      expect(resolveHeader(file, path), `${path} local`).toBe(local);
+    }
+  });
+
+  it("does not detach a header of the user `_headers`", async () => {
+    const { dir, nitro } = await createNitro({
+      routeRules: headerRules({ "/**": "a", "/admin/**": "b", "/other/**": "c" }),
+    });
+    await writeFile(join(dir, "public/_headers"), "/admin/x\n  X-Test: user");
+    await writeCFHeaders(nitro, "assets");
+    const file = await readFile(join(dir, "public/_headers"), "utf8");
+    expect(resolveHeader(file, "/admin/x")).toContain("user");
+    expect(resolveHeader(file, "/admin/x", { byteOrder: true })).toContain("user");
+    expect(resolveHeader(file, "/other/x", { byteOrder: true })).toBe("c");
+  });
+
+  // Browsers ignore a joined `Cross-Origin-Resource-Policy`
+  it.each(["assets", "output"] as const)(
+    "joins user `_headers` values only for the files they match (%s)",
+    async (outdir) => {
+      const { dir, nitro } = await createNitro({
+        routeRules: headerRules({ "/**": "cross-origin", "/private/**": "same-origin" }),
+      });
+      const headersPath = join(dir, outdir === "assets" ? "public/_headers" : "_headers");
+      await writeFile(
+        headersPath,
+        "/private\n  X-Test: base\n/private/public.png\n  X-Test: cross-origin"
+      );
+      await writeCFHeaders(nitro, outdir);
+      const file = await readFile(headersPath, "utf8");
+      for (const byteOrder of outdir === "assets" ? [true, false] : [false]) {
+        expect(resolveHeader(file, "/private/other.png", { byteOrder })).toBe("same-origin");
+        expect(resolveHeader(file, "/private/public.png", { byteOrder })).toBe(
+          "same-origin, cross-origin"
+        );
+      }
+      expect(nitro.logger.warn).not.toHaveBeenCalled();
+    }
+  );
+
+  it.each([
+    ["user `_headers`", {}, "/p/0\n  Cross-Origin-Resource-Policy: cross-origin"],
+    ["route rule", { "/p/0": "cross-origin" }, undefined],
+  ])("never joins single value headers (%s)", async (_name, rules, headersFile) => {
+    const header = "Cross-Origin-Resource-Policy";
+    const { dir, nitro } = await createNitro({
+      routeRules: headerRules({ "/**": "cross-origin", "/p/:id": "same-origin", ...rules }, header),
+    });
+    if (headersFile) {
+      await writeFile(join(dir, "public/_headers"), headersFile);
+    }
+    await writeCFHeaders(nitro, "assets");
+    const file = await readFile(join(dir, "public/_headers"), "utf8");
+    const opts = { byteOrder: true, header };
+    expect(resolveHeader(file, "/p/1", opts)).toBe("same-origin");
+    expect(resolveHeader(file, "/p/0", opts)).toBe("same-origin");
+    expect(resolveHeader(file, "/other", opts)).toBe("cross-origin");
+    expect(nitro.logger.warn).toHaveBeenCalledTimes(1);
+    expect(nitro.logger.warn).toHaveBeenCalledWith(expect.stringMatching(/runs last is used/));
+  });
+
+  it("does not join a single value header of `/` with `/**`", async () => {
+    const header = "Cross-Origin-Resource-Policy";
+    const { dir, nitro } = await createNitro({
+      routeRules: headerRules({ "/**": "cross-origin", "/": "same-origin" }, header),
+    });
+    await writeCFHeaders(nitro, "assets");
+    const file = await readFile(join(dir, "public/_headers"), "utf8");
+    expect(resolveHeader(file, "/", { byteOrder: true, header })).toBe("cross-origin");
+    expect(resolveHeader(file, "/", { header })).toBe("same-origin");
+    expect(nitro.logger.warn).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not join a single value header with an earlier user rule alone", async () => {
+    const header = "Cross-Origin-Resource-Policy";
+    const { dir, nitro } = await createNitro({
+      routeRules: headerRules({ "/p/:id": "same-origin" }, header),
+    });
+    await writeFile(join(dir, "public/_headers"), `/p/0\n  ${header}: cross-origin`);
+    await writeCFHeaders(nitro, "assets");
+    const file = await readFile(join(dir, "public/_headers"), "utf8");
+    expect(resolveHeader(file, "/p/0", { byteOrder: true, header })).toBe("same-origin");
+    expect(nitro.logger.warn).toHaveBeenCalledTimes(1);
+  });
+
+  it("warns when a user `_headers` rule that Workers runs first sets the same header", async () => {
+    const { dir, nitro } = await createNitro({
+      routeRules: headerRules({ "/**": "a", "/p/:id": "b" }),
+    });
+    await writeFile(join(dir, "public/_headers"), "/p/0\n  X-Test: user");
+    await writeCFHeaders(nitro, "assets");
+    const file = await readFile(join(dir, "public/_headers"), "utf8");
+    expect(resolveHeader(file, "/p/0", { byteOrder: true })).toBe("a, user, b");
+    expect(nitro.logger.warn).toHaveBeenCalledTimes(1);
+    expect(nitro.logger.warn).toHaveBeenCalledWith(expect.stringMatching(/`\/p\/:id`.*joined/));
+  });
+
+  // Deployed Workers run the rules in byte order of their path, unlike Miniflare
+  it("warns about header overrides that Workers runs before the rule they override", async () => {
+    const { nitro } = await createNitro({
+      routeRules: {
+        "/**": { headers: { "x-root": "0", "x-same": "0" } },
+        "/": { headers: { "x-root": "1", "x-same": "0" } },
+        "/p/:id": { headers: { "x-p": "0" } },
+        "/p/0.txt": { headers: { "x-p": "1" } },
+      },
+    });
+    await writeCFHeaders(nitro, "assets");
+    expect(nitro.logger.warn).toHaveBeenCalledTimes(2);
+    expect(nitro.logger.warn).toHaveBeenCalledWith(
+      expect.stringMatching(/`x-root`.*`\/`.*`\/\*\*`/)
+    );
+    expect(nitro.logger.warn).toHaveBeenCalledWith(
+      expect.stringMatching(/`x-p`.*`\/p\/0\.txt`.*`\/p\/:id`/)
+    );
+  });
+
+  it.each([
+    ["the override runs later", "assets", { "/a/**": "0", "/a/b": "1", "/a/b/**": "2" }],
+    ["a splat does not match its base", "assets", { "/foo/**": "0", "/foo": "1" }],
+    [
+      "the overlapping header is not written",
+      "assets",
+      { "/**": "0", "/:z/**": "0", "/:a/b/**": "1" },
+    ],
+    ["on Pages", "output", { "/**": "0", "/": "1" }],
+  ] as const)("does not warn about header overrides when %s", async (_name, outdir, values) => {
+    const { nitro } = await createNitro({
+      routeRules: Object.fromEntries(
+        Object.entries(values).map(([route, value]) => [route, { headers: { "x-test": value } }])
+      ),
+    });
+    await writeCFHeaders(nitro, outdir);
+    expect(nitro.logger.warn).not.toHaveBeenCalled();
   });
 });
 
@@ -728,3 +947,45 @@ describe("sortRoutes", () => {
     expect(sortRoutes(["HEAD /a", "/a", "GET /a"])).toEqual(["HEAD /a", "GET /a", "/a"]);
   });
 });
+
+function headerRules(values: Record<string, string>, header = "x-test") {
+  return Object.fromEntries(
+    Object.entries(values).map(([route, value]) => [route, { headers: { [header]: value } }])
+  );
+}
+
+/** The value of a header (`x-test`) that Cloudflare gives to a file: in file order, or in byte order once deployed. */
+function resolveHeader(
+  file: string,
+  path: string,
+  opts: { byteOrder?: boolean; header?: string } = {}
+) {
+  const header = (opts.header || "x-test").toLowerCase();
+  const rules: { path: string; lines: string[] }[] = [];
+  for (const line of file.split("\n")) {
+    if (line.startsWith(" ")) {
+      rules.at(-1)!.lines.push(line.trim().toLowerCase());
+    } else {
+      rules.push({ path: line, lines: [] });
+    }
+  }
+  if (opts.byteOrder) {
+    rules.sort((a, b) => Buffer.compare(Buffer.from(a.path), Buffer.from(b.path)));
+  }
+  let values: string[] = [];
+  for (const rule of rules) {
+    const pattern = rule.path.replace("*", ".*").replace(/:[A-Za-z]\w*/g, "[^/]+");
+    if (!new RegExp(`^${pattern}$`).test(path)) {
+      continue;
+    }
+    if (rule.lines.includes(`! ${header}`)) {
+      values = [];
+    }
+    values.push(
+      ...rule.lines
+        .filter((line) => line.startsWith(`${header}: `))
+        .map((line) => line.slice(header.length + 2))
+    );
+  }
+  return values.join(", ");
+}

@@ -5,7 +5,7 @@ import type { Nitro } from "nitro/types";
 import { pathToFileURL } from "node:url";
 import { resolveModulePath } from "exsolve";
 import { resolve } from "pathe";
-import { findNearestFile } from "pkg-types";
+import { findWranglerConfig } from "../utils/wrangler.ts";
 import { ensureDep } from "../utils/dep.ts";
 
 type MiniflareRunnerDeps = Pick<
@@ -55,9 +55,7 @@ async function resolveMiniflareDeps(nitro: Nitro): Promise<MiniflareRunnerDeps> 
     deps: nitro.options.deps,
   });
   const inline = nitro.options.cloudflare?.wrangler;
-  const configPath = await findNearestFile(["wrangler.json", "wrangler.jsonc", "wrangler.toml"], {
-    startingFrom: rootDir,
-  }).catch(() => undefined);
+  const configPath = await findWranglerConfig(rootDir);
   return {
     miniflare: miniflare ? pathToFileURL(miniflare) : undefined,
     // Optional: without it, a built-in minimal reader handles plain JSON
@@ -70,6 +68,7 @@ async function resolveMiniflareDeps(nitro: Nitro): Promise<MiniflareRunnerDeps> 
     compatibilityDate: "latest",
     miniflareOptions: {
       defaultPersistRoot: resolve(rootDir, ".wrangler/state/v3"),
+      ...nitro.options.cloudflare?.miniflareOptions,
     },
     // WebSocket upgrades go to the same Durable Object as with the `cloudflare-module` entry
     // when its binding is declared (`presets/cloudflare/runtime/_durable.ts`)
