@@ -422,6 +422,16 @@ describe("setupWranglerCommands", () => {
     );
   });
 
+  // Commands are split on spaces
+  it("keeps the `--cwd` commands when the config path has a space", async () => {
+    const { root, nitro } = createNestedProjectWithParentConfig();
+    nitro.options.output.serverDir = join(root, ".output/custom server");
+
+    await setupWranglerCommands(nitro);
+
+    expect(nitro.options.commands).toEqual(moduleCommands);
+  });
+
   it("keeps the `--cwd` commands when `deployConfig` is disabled", async () => {
     const { nitro } = createNestedProjectWithParentConfig();
     nitro.options.cloudflare.deployConfig = false;

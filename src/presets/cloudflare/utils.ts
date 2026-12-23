@@ -204,10 +204,8 @@ function getRouteRulesHeaders(
             (rule) => rule.written.has(name) && path <= rule.path && !isSplatBase(rule.path, path)
           )
         : [];
-      if (isJoinable) {
-        for (const rule of later) {
-          rule.written.get(name)!.detach = false;
-        }
+      for (const rule of later) {
+        rule.written.get(name)!.detach = !isJoinable;
       }
       if (later.length > 0) {
         nitro.logger.warn(
@@ -603,22 +601,23 @@ export async function setupWranglerCommands(nitro: Nitro) {
     return;
   }
   const wranglerConfigPath = join(nitro.options.output.serverDir, "wrangler.json");
+  // Commands are split on spaces, so a path with one keeps the default command
+  const deployPath = relative(nitro.options.output.dir, wranglerConfigPath);
+  const previewPath = relative(nitro.options.rootDir, wranglerConfigPath);
   // `./` resolves to `output.dir` when deploy commands run
-  if (nitro.options.commands.deploy === CLOUDFLARE_MODULE_COMMANDS.deploy) {
-    nitro.options.commands.deploy = `npx wrangler deploy --config ./${relative(
-      nitro.options.output.dir,
-      wranglerConfigPath
-    )}`;
+  if (
+    nitro.options.commands.deploy === CLOUDFLARE_MODULE_COMMANDS.deploy &&
+    !/\s/.test(deployPath)
+  ) {
+    nitro.options.commands.deploy = `npx wrangler deploy --config ./${deployPath}`;
   }
   if (
     nitro.options.commands.preview === CLOUDFLARE_MODULE_COMMANDS.preview &&
+    !/\s/.test(previewPath) &&
     !(await findWranglerConfig(nitro.options.rootDir)) &&
     (await hasParentWranglerConfig(nitro.options.rootDir))
   ) {
-    nitro.options.commands.preview = `npx wrangler dev --config ${relative(
-      nitro.options.rootDir,
-      wranglerConfigPath
-    )} --persist-to .wrangler/state`;
+    nitro.options.commands.preview = `npx wrangler dev --config ${previewPath} --persist-to .wrangler/state`;
   }
 }
 

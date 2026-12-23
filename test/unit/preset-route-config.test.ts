@@ -703,6 +703,18 @@ describe("cloudflare workers _headers and _redirects", () => {
     expect(nitro.logger.warn).toHaveBeenCalledWith(expect.stringMatching(/runs last is used/));
   });
 
+  it("does not join a single value header of `/` with `/**`", async () => {
+    const header = "Cross-Origin-Resource-Policy";
+    const { dir, nitro } = await createNitro({
+      routeRules: headerRules({ "/**": "cross-origin", "/": "same-origin" }, header),
+    });
+    await writeCFHeaders(nitro, "assets");
+    const file = await readFile(join(dir, "public/_headers"), "utf8");
+    expect(resolveHeader(file, "/", { byteOrder: true, header })).toBe("cross-origin");
+    expect(resolveHeader(file, "/", { header })).toBe("same-origin");
+    expect(nitro.logger.warn).toHaveBeenCalledTimes(1);
+  });
+
   it("does not join a single value header with an earlier user rule alone", async () => {
     const header = "Cross-Origin-Resource-Policy";
     const { dir, nitro } = await createNitro({
