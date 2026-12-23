@@ -624,6 +624,40 @@ describe("cloudflare workers _headers and _redirects", () => {
     expect(await readFile(join(dir, "public/_redirects"), "utf8")).toBe("/user /other 302");
   });
 
+  it.each([
+    [
+      "a param rule",
+      { "/**": "none", "/p/:id": "all", "/p/0": "none" },
+      { "/p/0": ["none, all", "none"], "/p/1": ["none, all", "none, all"] },
+    ],
+    ["a root splat", { "/**": "all", "/": "none" }, { "/": ["none, all", "none"] }],
+    [
+      "several rules",
+      { "/**": "a", "/p/:id": "b", "/p/:id/**": "c", "/p/0/x": "d" },
+      { "/p/0/x": ["d, c", "d"], "/p/z": ["b", "b"], "/p/z/y": ["a, c", "a, c"] },
+    ],
+  ])("does not detach the header of a more specific rule (%s)", async (_name, values, expected) => {
+    const { dir, nitro } = await createNitro({ routeRules: headerRules(values) });
+    await writeCFHeaders(nitro, "assets");
+    const file = await readFile(join(dir, "public/_headers"), "utf8");
+    for (const [path, [deployed, local]] of Object.entries(expected)) {
+      expect(resolveHeader(file, path, { byteOrder: true }), `${path} deployed`).toBe(deployed);
+      expect(resolveHeader(file, path), `${path} local`).toBe(local);
+    }
+  });
+
+  it("does not detach a header of the user `_headers`", async () => {
+    const { dir, nitro } = await createNitro({
+      routeRules: headerRules({ "/**": "a", "/admin/**": "b", "/other/**": "c" }),
+    });
+    await writeFile(join(dir, "public/_headers"), "/admin/x\n  X-Test: user");
+    await writeCFHeaders(nitro, "assets");
+    const file = await readFile(join(dir, "public/_headers"), "utf8");
+    expect(resolveHeader(file, "/admin/x")).toContain("user");
+    expect(resolveHeader(file, "/admin/x", { byteOrder: true })).toContain("user");
+    expect(resolveHeader(file, "/other/x", { byteOrder: true })).toBe("c");
+  });
+
   // Deployed Workers run the rules in byte order of their path, unlike Miniflare
   it("warns about header overrides that Workers runs before the rule they override", async () => {
     const { nitro } = await createNitro({
@@ -832,3 +866,38 @@ describe("sortRoutes", () => {
     expect(sortRoutes(["HEAD /a", "/a", "GET /a"])).toEqual(["HEAD /a", "GET /a", "/a"]);
   });
 });
+
+function headerRules(values: Record<string, string>) {
+  return Object.fromEntries(
+    Object.entries(values).map(([route, value]) => [route, { headers: { "x-test": value } }])
+  );
+}
+
+/** The `x-test` value that Cloudflare gives to a file: in file order, or in byte order once deployed. */
+function resolveHeader(file: string, path: string, opts: { byteOrder?: boolean } = {}) {
+  const rules: { path: string; lines: string[] }[] = [];
+  for (const line of file.split("\n")) {
+    if (line.startsWith(" ")) {
+      rules.at(-1)!.lines.push(line.trim().toLowerCase());
+    } else {
+      rules.push({ path: line, lines: [] });
+    }
+  }
+  if (opts.byteOrder) {
+    rules.sort((a, b) => Buffer.compare(Buffer.from(a.path), Buffer.from(b.path)));
+  }
+  let values: string[] = [];
+  for (const rule of rules) {
+    const pattern = rule.path.replace("*", ".*").replace(/:[A-Za-z]\w*/g, "[^/]+");
+    if (!new RegExp(`^${pattern}$`).test(path)) {
+      continue;
+    }
+    if (rule.lines.includes("! x-test")) {
+      values = [];
+    }
+    values.push(
+      ...rule.lines.filter((line) => line.startsWith("x-test: ")).map((line) => line.slice(8))
+    );
+  }
+  return values.join(", ");
+}

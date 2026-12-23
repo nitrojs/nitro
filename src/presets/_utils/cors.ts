@@ -147,7 +147,7 @@ function getStaticCorsHeaders(
  * for paths that may match `pattern`. A path that cannot be compared is
  * assumed to match.
  */
-function getFileHeaders(contents: string, pattern: string): string[] {
+export function getFileHeaders(contents: string, pattern: string): string[] {
   const headers: string[] = [];
   let matches = false;
   for (const line of contents.split("\n")) {

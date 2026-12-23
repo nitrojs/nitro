@@ -17,7 +17,7 @@ import {
   withoutTrailingSlash,
 } from "ufo";
 import { unenvCfNodeCompat } from "./unenv/preset.ts";
-import { getPublicAssetCorsHeaders } from "../_utils/cors.ts";
+import { getFileHeaders, getPublicAssetCorsHeaders } from "../_utils/cors.ts";
 import {
   findSelfRedirectTarget,
   findShadowedRoute,
@@ -114,6 +114,14 @@ function comparePaths(a: string, b: string) {
   return a.split("/").length - b.split("/").length || a.localeCompare(b);
 }
 
+type HeaderBlock = {
+  route: string;
+  path: string;
+  headers: Record<string, string>;
+  /** Written headers, and whether each one is detached first */
+  written: Map<string, { detach: boolean }>;
+};
+
 /**
  * `_headers` lines for the route rules, where the most specific rule wins like at runtime.
  *
@@ -121,21 +129,19 @@ function comparePaths(a: string, b: string) {
  * to the most specific, and a header that an earlier rule may set is detached (`! name`) first. It is
  * left out when every path of the rule already gets the same value.
  *
- * With `byteOrder`, warns about overrides that Workers cannot apply: when deployed, it runs the rules
- * in byte order of their path instead of file order (Miniflare uses the file order), so `/` runs
- * before `/*`, and `/p/0` before `/p/:id`.
- * https://developers.cloudflare.com/workers/static-assets/headers/#detach-a-header
+ * A detach must never remove the value of a more specific rule (it can be a security policy), so values
+ * are joined instead, when:
+ * - The user's own `headersFile` sets the header for some of the same paths.
+ * - With `byteOrder`, the more specific rule runs first: deployed Workers run rules in byte order of
+ *   their path (Miniflare uses the file order), so `/` before `/*`, and `/p/0` before `/p/:id`.
+ *   https://developers.cloudflare.com/workers/static-assets/headers/#detach-a-header
  */
-function getRouteRulesHeaders(nitro: Nitro, opts: { byteOrder?: boolean } = {}): string[] {
+function getRouteRulesHeaders(
+  nitro: Nitro,
+  opts: { byteOrder?: boolean; headersFile?: string } = {}
+): string[] {
   const { baseURL, routeRules } = nitro.options;
-  const contents: string[] = [];
-  // Most specific first
-  const dynamicRules: {
-    route: string;
-    path: string;
-    headers: Record<string, string>;
-    written: Set<string>;
-  }[] = [];
+  const blocks: HeaderBlock[] = [];
 
   for (const route of sortRoutes(Object.keys(routeRules)).reverse()) {
     if (
@@ -151,46 +157,51 @@ function getRouteRulesHeaders(nitro: Nitro, opts: { byteOrder?: boolean } = {}):
         value,
       ])
     );
-    const overlapping = dynamicRules.filter(
-      (rule) => compareRoutes(rule.path, path) !== "disjoint"
+    const written: HeaderBlock["written"] = new Map();
+    // Most specific first
+    const overlapping = blocks
+      .filter((rule) => /[*:]/.test(rule.path) && compareRoutes(rule.path, path) !== "disjoint")
+      .reverse();
+    const userHeaders = new Set(
+      getFileHeaders(opts.headersFile || "", joinURL(baseURL, path.replace(/\*$/, "**")))
     );
-    const written = new Set<string>();
-    const lines = Object.entries(headers).flatMap(([name, value]) => {
+    for (const [name, value] of Object.entries(headers)) {
       const rules = overlapping.filter((rule) => Object.hasOwn(rule.headers, name));
-      if (rules.length === 0) {
-        written.add(name);
-        return [`  ${name}: ${value}`];
-      }
       const covering = rules.findIndex((rule) => splatCovers(rule.path, path));
-      const isInherited =
+      if (
         covering !== -1 &&
         !HEADER_PLACEHOLDER_RE.test(value) &&
-        rules.slice(0, covering + 1).every((rule) => rule.headers[name] === value);
-      if (isInherited) {
-        return [];
+        rules.slice(0, covering + 1).every((rule) => rule.headers[name] === value)
+      ) {
+        continue;
       }
-      written.add(name);
-      const later =
-        opts.byteOrder &&
-        rules.find(
-          (rule) => rule.written.has(name) && path <= rule.path && !isSplatBase(rule.path, path)
-        );
-      if (later) {
+      written.set(name, { detach: rules.length > 0 && !userHeaders.has(name) });
+      const later = opts.byteOrder
+        ? rules.filter(
+            (rule) => rule.written.has(name) && path <= rule.path && !isSplatBase(rule.path, path)
+          )
+        : [];
+      for (const rule of later) {
+        rule.written.get(name)!.detach = false;
+      }
+      if (later.length > 0) {
         nitro.logger.warn(
-          `The \`${name}\` header of route rule \`${route}\` cannot replace the one of \`${later.route}\` for static assets, as Cloudflare Workers applies \`_headers\` rules in alphabetical order. The Nitro runtime is not affected.`
+          `The \`${name}\` header of route rule \`${route}\` cannot replace the one of \`${later[0]!.route}\` for static assets, as Cloudflare Workers applies \`_headers\` rules in alphabetical order. Their values are joined instead. The Nitro runtime is not affected.`
         );
       }
-      return [`  ! ${name}`, `  ${name}: ${value}`];
-    });
-    if (lines.length > 0) {
-      contents.push(joinURL(baseURL, path), ...lines);
     }
-    if (/[*:]/.test(path)) {
-      dynamicRules.unshift({ route, path, headers, written });
-    }
+    blocks.push({ route, path, headers, written });
   }
 
-  return contents;
+  return blocks
+    .filter(({ written }) => written.size > 0)
+    .flatMap(({ path, headers, written }) => [
+      joinURL(baseURL, path),
+      ...[...written].flatMap(([name, { detach }]) => [
+        ...(detach ? [`  ! ${name}`] : []),
+        `  ${name}: ${headers[name]}`,
+      ]),
+    ]);
 }
 
 /**
@@ -233,11 +244,10 @@ export async function writeCFHeaders(nitro: Nitro, outdir: "public" | "output" |
   const userHeadersPath =
     outdir === "assets" ? join(nitro.options.output.publicDir, "_headers") : headersPath;
 
-  const contents = getRouteRulesHeaders(nitro, { byteOrder: outdir === "assets" });
-
   const headersFile = existsSync(userHeadersPath)
     ? await readFile(userHeadersPath, "utf8")
     : undefined;
+  const contents = getRouteRulesHeaders(nitro, { byteOrder: outdir === "assets", headersFile });
   for (const { base, headers } of getPublicAssetCorsHeaders(nitro, { headersFile })) {
     contents.push(
       [

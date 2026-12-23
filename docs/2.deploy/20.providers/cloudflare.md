@@ -50,7 +50,7 @@ Nitro only reads a Wrangler config file (`wrangler.json`, `wrangler.jsonc` or `w
 
 Headers from [`routeRules`](/docs/routing#route-rules) are also written to a `_headers` file for static assets. Cloudflare joins the values of all rules that match a file, so a more specific rule detaches (`! name`) a header before it sets another value.
 
-When deployed, Workers applies the rules in alphabetical order of their path. A rule that sorts before the broader one, such as `/` with `/**`, or `/p/0.txt` with `/p/:name`, cannot replace its headers for static assets. Nitro warns about it during the build.
+When deployed, Workers applies the rules in alphabetical order of their path. A rule that sorts before the broader one, such as `/` with `/**`, or `/p/0.txt` with `/p/:name`, cannot replace its headers for static assets: files matching both rules get the joined values, and so do other files of the broader rule when an even broader one sets the same header. Nitro warns about it during the build. Values are also joined with the ones from your own `_headers` file.
 
 ### Runtime Hooks
 
