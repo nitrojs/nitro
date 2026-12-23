@@ -622,17 +622,16 @@ export async function setupWranglerCommands(nitro: Nitro) {
 }
 
 // Wrangler rejects two bindings with the same name, so binding lists are merged by
-// `binding` (or `name`, for Durable Objects) instead of concatenated: the first source's entry
-// wins and the others fill its missing fields.
+// `binding` (or `name` inside `bindings`, for Durable Objects) instead of concatenated: the
+// first source's entry wins and the others fill its missing fields.
 export const mergeWranglerConfig = createDefu((target, key, value) => {
   const current = target[key];
   if (!Array.isArray(value) || !Array.isArray(current)) {
     return false;
   }
   const entries = [...value, ...current];
-  const idKey = ["binding", "name"].find((id) =>
-    entries.every((entry) => typeof entry?.[id] === "string")
-  );
+  const idKeys = key === "bindings" ? ["binding", "name"] : ["binding"];
+  const idKey = idKeys.find((id) => entries.every((entry) => typeof entry?.[id] === "string"));
   if (!idKey) {
     return false;
   }

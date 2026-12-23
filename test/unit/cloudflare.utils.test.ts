@@ -3,7 +3,11 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "pathe";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { NitroConfig, NitroHooks } from "nitro/types";
-import { setupWranglerCommands, writeWranglerConfig } from "../../src/presets/cloudflare/utils.ts";
+import {
+  mergeWranglerConfig,
+  setupWranglerCommands,
+  writeWranglerConfig,
+} from "../../src/presets/cloudflare/utils.ts";
 import cloudflarePresets from "../../src/presets/cloudflare/preset.ts";
 import { resolveRunnerDeps } from "../../src/dev/runner-deps.ts";
 
@@ -501,6 +505,17 @@ describe("resolveRunnerDeps (miniflare)", () => {
     const withLocal = await resolveRunnerDeps(nitro, "miniflare");
     expect(withLocal.wranglerConfigPath).toBe(localConfig);
     expect(withLocal.wrangler).toBe(true);
+  });
+
+  it("keeps ordinary JSON arrays with the same name when merging configs", () => {
+    const config = mergeWranglerConfig(
+      { vars: { ITEMS: [{ name: "same", id: 1 }] } },
+      { vars: { ITEMS: [{ name: "same", id: 2 }] } }
+    ) as Record<string, any>;
+    expect(config.vars.ITEMS).toEqual([
+      { name: "same", id: 1 },
+      { name: "same", id: 2 },
+    ]);
   });
 
   // https://github.com/nitrojs/nitro/issues/5354
