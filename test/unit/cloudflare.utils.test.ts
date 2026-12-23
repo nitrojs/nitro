@@ -518,6 +518,50 @@ describe("resolveRunnerDeps (miniflare)", () => {
     ]);
   });
 
+  it("merges name-identified binding lists at config paths only", () => {
+    const config = mergeWranglerConfig(
+      {
+        send_email: [{ name: "MAIL", destination_address: "a@example.com" }],
+        ratelimits: [{ name: "RL", namespace_id: "1", simple: { limit: 10, period: 60 } }],
+        vars: { send_email: [{ name: "same", id: 1 }] },
+        env: { test: { send_email: [{ name: "MAIL", destination_address: "env@example.com" }] } },
+      },
+      {
+        send_email: [
+          {
+            name: "MAIL",
+            destination_address: "b@example.com",
+            allowed_destination_addresses: ["ok@example.com"],
+          },
+        ],
+        ratelimits: [
+          { name: "RL", namespace_id: "2" },
+          { name: "OTHER", namespace_id: "3" },
+        ],
+        vars: { send_email: [{ name: "same", id: 2 }] },
+        env: { test: { send_email: [{ name: "MAIL", destination_address: "env2@example.com" }] } },
+      }
+    ) as Record<string, any>;
+    expect(config.send_email).toEqual([
+      {
+        name: "MAIL",
+        destination_address: "a@example.com",
+        allowed_destination_addresses: ["ok@example.com"],
+      },
+    ]);
+    expect(config.ratelimits).toEqual([
+      { name: "RL", namespace_id: "1", simple: { limit: 10, period: 60 } },
+      { name: "OTHER", namespace_id: "3" },
+    ]);
+    expect(config.vars.send_email).toEqual([
+      { name: "same", id: 1 },
+      { name: "same", id: 2 },
+    ]);
+    expect(config.env.test.send_email).toEqual([
+      { name: "MAIL", destination_address: "env@example.com" },
+    ]);
+  });
+
   // https://github.com/nitrojs/nitro/issues/5354
   it("merges the raw wrangler configs when an environment is selected", async () => {
     const { root, nitro } = createNitroStub({

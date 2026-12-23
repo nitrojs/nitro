@@ -621,28 +621,68 @@ export async function setupWranglerCommands(nitro: Nitro) {
   }
 }
 
-// Wrangler rejects two bindings with the same name, so binding lists are merged by
-// `binding` (or `name` inside `bindings`, for Durable Objects) instead of concatenated: the
-// first source's entry wins and the others fill its missing fields.
-export const mergeWranglerConfig = createDefu((target, key, value) => {
+// Wrangler rejects duplicate binding names, so binding lists are merged instead of
+// concatenated: the first source's entry wins and the others fill its missing fields.
+const mergeWranglerConfigBase = createDefu((target, key, value) => {
   const current = target[key];
   if (!Array.isArray(value) || !Array.isArray(current)) {
     return false;
   }
   const entries = [...value, ...current];
-  const idKeys = key === "bindings" ? ["binding", "name"] : ["binding"];
-  const idKey = idKeys.find((id) => entries.every((entry) => typeof entry?.[id] === "string"));
-  if (!idKey) {
+  if (!entries.every((entry) => typeof entry?.binding === "string")) {
     return false;
   }
   const merged = new Map<string, Record<string, unknown>>();
   for (const entry of entries) {
-    const existing = merged.get(entry[idKey]);
-    merged.set(entry[idKey], existing ? defu(existing, entry) : entry);
+    const existing = merged.get(entry.binding);
+    merged.set(entry.binding, existing ? defu(existing, entry) : entry);
   }
   target[key] = [...merged.values()] as typeof current;
   return true;
 });
+
+const NAME_IDENTIFIED_LISTS = ["send_email", "ratelimits"] as const;
+
+function dedupeNameBindings(config: Record<string, any>) {
+  const mergeNamed = (entries: unknown[]) => {
+    if (!entries.every((entry: any) => typeof entry?.name === "string")) {
+      return entries;
+    }
+    const merged = new Map<string, Record<string, unknown>>();
+    for (const entry of entries as Record<string, unknown>[]) {
+      const id = entry.name as string;
+      const existing = merged.get(id);
+      merged.set(id, existing ? defu(existing, entry) : entry);
+    }
+    return [...merged.values()];
+  };
+  const visit = (cfg: Record<string, any>) => {
+    for (const key of NAME_IDENTIFIED_LISTS) {
+      if (Array.isArray(cfg[key])) {
+        cfg[key] = mergeNamed(cfg[key]);
+      }
+    }
+    if (Array.isArray(cfg.durable_objects?.bindings)) {
+      cfg.durable_objects.bindings = mergeNamed(cfg.durable_objects.bindings);
+    }
+    if (cfg.env && typeof cfg.env === "object" && !Array.isArray(cfg.env)) {
+      for (const envConfig of Object.values(cfg.env)) {
+        if (envConfig && typeof envConfig === "object" && !Array.isArray(envConfig)) {
+          visit(envConfig as Record<string, any>);
+        }
+      }
+    }
+  };
+  visit(config);
+}
+
+const mergeWranglerConfigRaw = mergeWranglerConfigBase as unknown as (...args: any[]) => any;
+
+export function mergeWranglerConfig<T extends Record<string, any>[]>(...configs: T): T[0] {
+  const merged = mergeWranglerConfigRaw(...configs) as T[0];
+  dedupeNameBindings(merged as Record<string, any>);
+  return merged;
+}
 
 async function generateWorkerName(nitro: Nitro) {
   const gitConfig = await readGitConfig(nitro.options.rootDir).catch(() => undefined);
