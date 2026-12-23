@@ -105,3 +105,9 @@ minimumReleaseAgeExclude:
   - unstorage
   - untyped
   - unwasm
+  - magic-string
+  - rolldown
+  - "@rolldown/binding-*"
+  - rollup
+  - "@rollup/rollup-*"
+  - wrangler
