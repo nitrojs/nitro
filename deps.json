@@ -1,7 +1,7 @@
 {
   "deps": {
     "rolldown": { "version": "^1.5.1", "reason": "the `rolldown` builder", "types": true },
-    "rollup": { "version": "^4 || ^5.2.0", "reason": "the `rollup` builder", "types": true },
+    "rollup": { "version": "^4 || ^5.2.1", "reason": "the `rollup` builder", "types": true },
     "vite": { "version": "^8.4.5", "reason": "the `vite` builder" },
     "@rspack/core": {
       "version": "^2.3.7",
@@ -37,7 +37,7 @@
       "version": "^0.6.2",
       "reason": "merging a custom `web.config` for the IIS preset"
     },
-    "zephyr-agent": { "version": "^1.11.0", "reason": "deploying to Zephyr" }
+    "zephyr-agent": { "version": "^1.11.1", "reason": "deploying to Zephyr" }
   },
   "shims": {
     "dotenv": { "version": "^16 || ^17 || ^18.0.10", "library": "c12" },
