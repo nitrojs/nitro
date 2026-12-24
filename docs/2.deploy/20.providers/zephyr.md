@@ -89,7 +89,7 @@ jobs:
       - run: npm run build
 ```
 
-CI tokens are supported on GitHub Actions, GitLab CI/CD and EAS Build. On GitHub and GitLab, deployments are attributed to the person who triggered the pipeline, who needs a [linked Git provider account](https://docs.zephyr-cloud.io/features/git-providers). On EAS Build, they are attributed to the author or committer email of the commit, which must belong to an active member of your Zephyr organization.
+CI tokens are supported on GitHub Actions, GitLab CI/CD and EAS Build. On GitHub and GitLab, deployments are attributed to the person who triggered the pipeline, who needs a [linked Git provider account](https://docs.zephyr-cloud.io/features/git-providers). Bot runs (such as Renovate) are authorized by the person who created the CI token, who must be an active member of your Zephyr organization. On EAS Build, deployments are attributed to the author or committer email of the commit, which must also belong to an active member.
 
 ::note
 Personal tokens (`ZE_SECRET_TOKEN`) and server tokens (`ZE_SERVER_TOKEN`) still work, but Zephyr plans to deprecate them for deployments. `ZE_SECRET_TOKEN` takes precedence over `ZE_CI_TOKEN`, so remove it when [migrating to CI tokens](https://docs.zephyr-cloud.io/migrations/ci-token-migration).
