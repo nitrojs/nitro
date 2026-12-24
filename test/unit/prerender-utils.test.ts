@@ -66,6 +66,16 @@ describe("prerender utils", () => {
     expect(links).toEqual(["/api/System.String"]);
   });
 
+  it("decodes character references in crawled links", async () => {
+    const links = await extractLinks(
+      `<a href="/tags/rock&#39;n&#39;roll">vue</a><a href="/l&#x27;atelier">react</a><a href="/a?b=1&amp;c=2">c</a>`,
+      "/",
+      new Response(),
+      true
+    );
+    expect(links).toEqual(["/tags/rock'n'roll", "/l'atelier", "/a?b=1&c=2"]);
+  });
+
   it("skips header links it cannot decode", async () => {
     const res = new Response(null, { headers: { "x-nitro-prerender": "/ignored%,/api/ok" } });
     expect(await extractLinks("", "/", res, false)).toEqual(["/api/ok"]);

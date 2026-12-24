@@ -16,8 +16,17 @@ const HTML_ENTITIES = {
   "&quot;": '"',
 } as Record<string, string>;
 
-function escapeHtml(text: string) {
-  return text.replace(/&(lt|gt|amp|apos|quot);/g, (ch) => HTML_ENTITIES[ch] || ch);
+function decodeHtml(text: string) {
+  return text.replace(
+    /&(?:lt|gt|amp|apos|quot|#(\d+)|#x([\da-f]+));/gi,
+    (ref, dec?: string, hex?: string) => {
+      if (!dec && !hex) {
+        return HTML_ENTITIES[ref] || ref;
+      }
+      const code = dec ? Number.parseInt(dec, 10) : Number.parseInt(hex!, 16);
+      return code <= 0x10_ff_ff ? String.fromCodePoint(code) : ref;
+    }
+  );
 }
 
 export async function extractLinks(
@@ -37,7 +46,7 @@ export async function extractLinks(
         return;
       }
 
-      const link = escapeHtml(node.attributes.href);
+      const link = decodeHtml(node.attributes.href);
       const decodedLink = tryDecodeURIComponent(link);
       if (
         decodedLink !== undefined &&
