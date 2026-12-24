@@ -680,6 +680,27 @@ describe("resolveRunnerDeps (miniflare)", () => {
     ]);
   });
 
+  it("merges containers by name", () => {
+    const config = mergeWranglerConfig(
+      { containers: [{ name: "app", max_instances: 5 }] },
+      { containers: [{ name: "app", class_name: "App", image: "./Dockerfile", max_instances: 1 }] }
+    ) as Record<string, any>;
+    expect(config.containers).toEqual([
+      { name: "app", class_name: "App", image: "./Dockerfile", max_instances: 5 },
+    ]);
+  });
+
+  it("keeps arrays in unsafe metadata when merging configs", () => {
+    const config = mergeWranglerConfig(
+      { unsafe: { metadata: { items: [{ name: "same", id: 1 }] } } },
+      { unsafe: { metadata: { items: [{ name: "same", id: 2 }] } } }
+    ) as Record<string, any>;
+    expect(config.unsafe.metadata.items).toEqual([
+      { name: "same", id: 1 },
+      { name: "same", id: 2 },
+    ]);
+  });
+
   it("does not change the input configs when merging", () => {
     const inline = {
       send_email: [{ name: "MAIL", destination_address: "a@example.com" }],

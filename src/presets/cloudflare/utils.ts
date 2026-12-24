@@ -5,7 +5,7 @@ import { readFile, rename } from "node:fs/promises";
 import { writeFile } from "../_utils/fs.ts";
 import { parseTOML, parseJSONC } from "confbox";
 import { readGitConfig, readPackageJSON } from "pkg-types";
-import { defu } from "defu";
+import { createDefu, defu } from "defu";
 import { glob } from "tinyglobby";
 import { compareRoutes } from "rou3";
 import { dirname, extname, join, relative, resolve } from "pathe";
@@ -621,104 +621,32 @@ export async function setupWranglerCommands(nitro: Nitro) {
   }
 }
 
-// Wrangler rejects duplicate binding names, so binding lists are merged instead of
-// concatenated: the first source's entry wins and the others fill its missing fields.
-// Other arrays, such as `vars` values and `rules`, keep the default concatenation.
-const BINDING_LIST_KEYS = [
-  "kv_namespaces",
-  "r2_buckets",
-  "d1_databases",
-  "vectorize",
-  "ai_search_namespaces",
-  "ai_search",
-  "agent_memory",
-  "hyperdrive",
-  "services",
-  "analytics_engine_datasets",
-  "workflows",
-  "mtls_certificates",
-  "dispatch_namespaces",
-  "pipelines",
-  "secrets_store_secrets",
-  "artifacts",
-  "unsafe_hello_world",
-  "flagship",
-  "realtimekit",
-  "worker_loaders",
-  "vpc_services",
-  "vpc_networks",
-  "oidc_tokens",
-  "k2",
-  "federated_credentials",
-] as const;
+// Free-form JSON values, whose arrays are concatenated even if entries have a `name` or `binding`.
+const WRANGLER_JSON_PATH_RE = /^(?:env\..+\.)?(?:previews\.)?(?:vars|unsafe\.metadata)(?:\.|$)/;
 
-const NAME_LIST_KEYS = ["send_email", "ratelimits"] as const;
-
-const NESTED_BINDING_LISTS = [
-  { parent: "durable_objects", child: "bindings", idKey: "name" },
-  { parent: "unsafe", child: "bindings", idKey: "name" },
-  { parent: "logfwdr", child: "bindings", idKey: "name" },
-  { parent: "queues", child: "producers", idKey: "binding" },
-] as const;
-
-function mergeListById(entries: unknown[], idKey: "binding" | "name") {
-  if (!entries.every((entry: any) => typeof entry?.[idKey] === "string")) {
-    return entries;
+// Wrangler rejects two bindings with the same name, so binding lists are merged by
+// `binding` (or `name`, such as for Durable Objects) instead of concatenated: the first source's entry
+// wins and the others fill its missing fields.
+export const mergeWranglerConfig = createDefu((target, key, value, namespace) => {
+  const current = target[key];
+  if (!Array.isArray(value) || !Array.isArray(current) || WRANGLER_JSON_PATH_RE.test(namespace)) {
+    return false;
   }
-  const merged = new Map<string, Record<string, any>>();
-  for (const entry of entries as Record<string, any>[]) {
-    const id = entry[idKey] as string;
-    const existing = merged.get(id);
-    merged.set(id, existing ? defu(existing, entry) : entry);
+  const entries = [...value, ...current];
+  const idKey = ["binding", "name"].find((id) =>
+    entries.every((entry) => typeof entry?.[id] === "string")
+  );
+  if (!idKey) {
+    return false;
   }
-  return [...merged.values()];
-}
-
-// Copies every visited container, so merging does not change the input configs.
-function mergeBindingLists(config: Record<string, any>): Record<string, any> {
-  const result: Record<string, any> = { ...config };
-  for (const key of BINDING_LIST_KEYS) {
-    if (Array.isArray(result[key])) {
-      result[key] = mergeListById(result[key], "binding");
-    }
+  const merged = new Map<string, Record<string, unknown>>();
+  for (const entry of entries) {
+    const existing = merged.get(entry[idKey]);
+    merged.set(entry[idKey], existing ? defu(existing, entry) : entry);
   }
-  for (const key of NAME_LIST_KEYS) {
-    if (Array.isArray(result[key])) {
-      result[key] = mergeListById(result[key], "name");
-    }
-  }
-  for (const { parent, child, idKey } of NESTED_BINDING_LISTS) {
-    const node = result[parent];
-    if (node && typeof node === "object" && !Array.isArray(node) && Array.isArray(node[child])) {
-      result[parent] = { ...node, [child]: mergeListById(node[child], idKey) };
-    }
-  }
-  // `previews` is a configuration section, not a map of named sections.
-  const previews = result.previews;
-  if (previews && typeof previews === "object" && !Array.isArray(previews)) {
-    result.previews = mergeBindingLists(previews as Record<string, any>);
-  }
-  const env = result.env;
-  if (env && typeof env === "object" && !Array.isArray(env)) {
-    result.env = Object.fromEntries(
-      Object.entries(env).map(([name, section]) => [
-        name,
-        section && typeof section === "object" && !Array.isArray(section)
-          ? mergeBindingLists(section as Record<string, any>)
-          : section,
-      ])
-    );
-  }
-  return result;
-}
-
-const mergeWranglerConfigRaw = defu as unknown as (
-  ...configs: Record<string, any>[]
-) => Record<string, any>;
-
-export function mergeWranglerConfig<T extends Record<string, any>[]>(...configs: T): T[0] {
-  return mergeBindingLists(mergeWranglerConfigRaw(...configs)) as T[0];
-}
+  target[key] = [...merged.values()] as typeof current;
+  return true;
+});
 
 async function generateWorkerName(nitro: Nitro) {
   const gitConfig = await readGitConfig(nitro.options.rootDir).catch(() => undefined);
