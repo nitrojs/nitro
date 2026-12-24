@@ -562,6 +562,71 @@ describe("resolveRunnerDeps (miniflare)", () => {
     ]);
   });
 
+  it("keeps ordinary JSON arrays with the same binding when merging configs", () => {
+    const config = mergeWranglerConfig(
+      { vars: { ITEMS: [{ binding: "A", v: 1 }] } },
+      { vars: { ITEMS: [{ binding: "A", v: 2 }] } }
+    ) as Record<string, any>;
+    expect(config.vars.ITEMS).toEqual([
+      { binding: "A", v: 1 },
+      { binding: "A", v: 2 },
+    ]);
+  });
+
+  it("merges binding lists in nested sections and previews", () => {
+    const config = mergeWranglerConfig(
+      {
+        unsafe: { bindings: [{ name: "LIMITER", type: "ratelimit", namespace_id: "1" }] },
+        logfwdr: { bindings: [{ name: "LOG", destination: "a" }] },
+        previews: { p1: { send_email: [{ name: "MAIL", destination_address: "a@example.com" }] } },
+        env: {
+          test: {
+            logfwdr: { bindings: [{ name: "LOG", destination: "env-a" }] },
+            previews: { p1: { ratelimits: [{ name: "RL", namespace_id: "1" }] } },
+          },
+        },
+      },
+      {
+        unsafe: { bindings: [{ name: "LIMITER", type: "ratelimit", namespace_id: "2" }] },
+        logfwdr: { bindings: [{ name: "LOG", destination: "b" }] },
+        previews: {
+          p1: { send_email: [{ name: "MAIL", destination_address: "b@example.com" }] },
+        },
+        env: {
+          test: {
+            logfwdr: { bindings: [{ name: "LOG", destination: "env-b" }] },
+            previews: { p1: { ratelimits: [{ name: "RL", namespace_id: "2" }] } },
+          },
+        },
+      }
+    ) as Record<string, any>;
+    expect(config.unsafe.bindings).toEqual([
+      { name: "LIMITER", type: "ratelimit", namespace_id: "1" },
+    ]);
+    expect(config.logfwdr.bindings).toEqual([{ name: "LOG", destination: "a" }]);
+    expect(config.previews.p1.send_email).toEqual([
+      { name: "MAIL", destination_address: "a@example.com" },
+    ]);
+    expect(config.env.test.logfwdr.bindings).toEqual([{ name: "LOG", destination: "env-a" }]);
+    expect(config.env.test.previews.p1.ratelimits).toEqual([{ name: "RL", namespace_id: "1" }]);
+  });
+
+  it("does not change the input configs when merging", () => {
+    const inline = {
+      send_email: [{ name: "MAIL", destination_address: "a@example.com" }],
+      env: { test: { ratelimits: [{ name: "RL", namespace_id: "1" }] } },
+    };
+    const file = {
+      send_email: [{ name: "MAIL", destination_address: "b@example.com" }],
+      env: { test: { ratelimits: [{ name: "RL", namespace_id: "2" }] } },
+    };
+    const inlineSnapshot = structuredClone(inline);
+    const fileSnapshot = structuredClone(file);
+    mergeWranglerConfig(inline, file);
+    expect(inline).toEqual(inlineSnapshot);
+    expect(file).toEqual(fileSnapshot);
+  });
+
   // https://github.com/nitrojs/nitro/issues/5354
   it("merges the raw wrangler configs when an environment is selected", async () => {
     const { root, nitro } = createNitroStub({

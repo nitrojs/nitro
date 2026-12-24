@@ -5,7 +5,7 @@ import { readFile, rename } from "node:fs/promises";
 import { writeFile } from "../_utils/fs.ts";
 import { parseTOML, parseJSONC } from "confbox";
 import { readGitConfig, readPackageJSON } from "pkg-types";
-import { createDefu, defu } from "defu";
+import { defu } from "defu";
 import { glob } from "tinyglobby";
 import { compareRoutes } from "rou3";
 import { dirname, extname, join, relative, resolve } from "pathe";
@@ -623,65 +623,96 @@ export async function setupWranglerCommands(nitro: Nitro) {
 
 // Wrangler rejects duplicate binding names, so binding lists are merged instead of
 // concatenated: the first source's entry wins and the others fill its missing fields.
-const mergeWranglerConfigBase = createDefu((target, key, value) => {
-  const current = target[key];
-  if (!Array.isArray(value) || !Array.isArray(current)) {
-    return false;
-  }
-  const entries = [...value, ...current];
-  if (!entries.every((entry) => typeof entry?.binding === "string")) {
-    return false;
-  }
-  const merged = new Map<string, Record<string, unknown>>();
-  for (const entry of entries) {
-    const existing = merged.get(entry.binding);
-    merged.set(entry.binding, existing ? defu(existing, entry) : entry);
-  }
-  target[key] = [...merged.values()] as typeof current;
-  return true;
-});
+// Other arrays, such as `vars` values and `rules`, keep the default concatenation.
+const BINDING_LIST_KEYS = [
+  "kv_namespaces",
+  "r2_buckets",
+  "d1_databases",
+  "vectorize",
+  "ai_search_namespaces",
+  "ai_search",
+  "agent_memory",
+  "hyperdrive",
+  "services",
+  "analytics_engine_datasets",
+  "workflows",
+  "mtls_certificates",
+  "dispatch_namespaces",
+  "pipelines",
+  "secrets_store_secrets",
+  "artifacts",
+  "unsafe_hello_world",
+  "flagship",
+  "realtimekit",
+  "worker_loaders",
+  "vpc_services",
+  "vpc_networks",
+  "oidc_tokens",
+] as const;
 
-const NAME_IDENTIFIED_LISTS = ["send_email", "ratelimits"] as const;
+const NAME_LIST_KEYS = ["send_email", "ratelimits"] as const;
 
-function dedupeNameBindings(config: Record<string, any>) {
-  const mergeNamed = (entries: unknown[]) => {
-    if (!entries.every((entry: any) => typeof entry?.name === "string")) {
-      return entries;
-    }
-    const merged = new Map<string, Record<string, unknown>>();
-    for (const entry of entries as Record<string, unknown>[]) {
-      const id = entry.name as string;
-      const existing = merged.get(id);
-      merged.set(id, existing ? defu(existing, entry) : entry);
-    }
-    return [...merged.values()];
-  };
-  const visit = (cfg: Record<string, any>) => {
-    for (const key of NAME_IDENTIFIED_LISTS) {
-      if (Array.isArray(cfg[key])) {
-        cfg[key] = mergeNamed(cfg[key]);
-      }
-    }
-    if (Array.isArray(cfg.durable_objects?.bindings)) {
-      cfg.durable_objects.bindings = mergeNamed(cfg.durable_objects.bindings);
-    }
-    if (cfg.env && typeof cfg.env === "object" && !Array.isArray(cfg.env)) {
-      for (const envConfig of Object.values(cfg.env)) {
-        if (envConfig && typeof envConfig === "object" && !Array.isArray(envConfig)) {
-          visit(envConfig as Record<string, any>);
-        }
-      }
-    }
-  };
-  visit(config);
+const NESTED_BINDING_LISTS = [
+  { parent: "durable_objects", child: "bindings", idKey: "name" },
+  { parent: "unsafe", child: "bindings", idKey: "name" },
+  { parent: "logfwdr", child: "bindings", idKey: "name" },
+  { parent: "queues", child: "producers", idKey: "binding" },
+] as const;
+
+function mergeListById(entries: unknown[], idKey: "binding" | "name") {
+  if (!entries.every((entry: any) => typeof entry?.[idKey] === "string")) {
+    return entries;
+  }
+  const merged = new Map<string, Record<string, any>>();
+  for (const entry of entries as Record<string, any>[]) {
+    const id = entry[idKey] as string;
+    const existing = merged.get(id);
+    merged.set(id, existing ? defu(existing, entry) : entry);
+  }
+  return [...merged.values()];
 }
 
-const mergeWranglerConfigRaw = mergeWranglerConfigBase as unknown as (...args: any[]) => any;
+// Copies every visited container, so merging does not change the input configs.
+function mergeBindingLists(config: Record<string, any>): Record<string, any> {
+  const result: Record<string, any> = { ...config };
+  for (const key of BINDING_LIST_KEYS) {
+    if (Array.isArray(result[key])) {
+      result[key] = mergeListById(result[key], "binding");
+    }
+  }
+  for (const key of NAME_LIST_KEYS) {
+    if (Array.isArray(result[key])) {
+      result[key] = mergeListById(result[key], "name");
+    }
+  }
+  for (const { parent, child, idKey } of NESTED_BINDING_LISTS) {
+    const node = result[parent];
+    if (node && typeof node === "object" && !Array.isArray(node) && Array.isArray(node[child])) {
+      result[parent] = { ...node, [child]: mergeListById(node[child], idKey) };
+    }
+  }
+  for (const key of ["env", "previews"] as const) {
+    const sections = result[key];
+    if (sections && typeof sections === "object" && !Array.isArray(sections)) {
+      result[key] = Object.fromEntries(
+        Object.entries(sections).map(([name, section]) => [
+          name,
+          section && typeof section === "object" && !Array.isArray(section)
+            ? mergeBindingLists(section as Record<string, any>)
+            : section,
+        ])
+      );
+    }
+  }
+  return result;
+}
+
+const mergeWranglerConfigRaw = defu as unknown as (
+  ...configs: Record<string, any>[]
+) => Record<string, any>;
 
 export function mergeWranglerConfig<T extends Record<string, any>[]>(...configs: T): T[0] {
-  const merged = mergeWranglerConfigRaw(...configs) as T[0];
-  dedupeNameBindings(merged as Record<string, any>);
-  return merged;
+  return mergeBindingLists(mergeWranglerConfigRaw(...configs)) as T[0];
 }
 
 async function generateWorkerName(nitro: Nitro) {
