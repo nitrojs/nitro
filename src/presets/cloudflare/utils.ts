@@ -649,6 +649,7 @@ const BINDING_LIST_KEYS = [
   "vpc_networks",
   "oidc_tokens",
   "k2",
+  "federated_credentials",
 ] as const;
 
 const NAME_LIST_KEYS = ["send_email", "ratelimits"] as const;
@@ -692,18 +693,21 @@ function mergeBindingLists(config: Record<string, any>): Record<string, any> {
       result[parent] = { ...node, [child]: mergeListById(node[child], idKey) };
     }
   }
-  for (const key of ["env", "previews"] as const) {
-    const sections = result[key];
-    if (sections && typeof sections === "object" && !Array.isArray(sections)) {
-      result[key] = Object.fromEntries(
-        Object.entries(sections).map(([name, section]) => [
-          name,
-          section && typeof section === "object" && !Array.isArray(section)
-            ? mergeBindingLists(section as Record<string, any>)
-            : section,
-        ])
-      );
-    }
+  // `previews` is a configuration section, not a map of named sections.
+  const previews = result.previews;
+  if (previews && typeof previews === "object" && !Array.isArray(previews)) {
+    result.previews = mergeBindingLists(previews as Record<string, any>);
+  }
+  const env = result.env;
+  if (env && typeof env === "object" && !Array.isArray(env)) {
+    result.env = Object.fromEntries(
+      Object.entries(env).map(([name, section]) => [
+        name,
+        section && typeof section === "object" && !Array.isArray(section)
+          ? mergeBindingLists(section as Record<string, any>)
+          : section,
+      ])
+    );
   }
   return result;
 }

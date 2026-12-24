@@ -565,11 +565,51 @@ describe("resolveRunnerDeps (miniflare)", () => {
   it("merges binding lists by binding with first-source precedence", () => {
     const config = mergeWranglerConfig(
       { k2: [{ binding: "STREAM", stream: "from-config" }] },
-      { k2: [{ binding: "STREAM" }, { binding: "OTHER", stream: "other" }] }
+      {
+        k2: [
+          { binding: "STREAM", stream: "from-file", remote: true },
+          { binding: "OTHER", stream: "other" },
+        ],
+      }
     ) as Record<string, any>;
     expect(config.k2).toEqual([
-      { binding: "STREAM", stream: "from-config" },
+      { binding: "STREAM", stream: "from-config", remote: true },
       { binding: "OTHER", stream: "other" },
+    ]);
+  });
+
+  it("merges federated credential bindings by binding", () => {
+    const config = mergeWranglerConfig(
+      {
+        federated_credentials: [
+          {
+            binding: "AWS",
+            provider: "aws",
+            role_arn: "a",
+            region: "us-east-1",
+          },
+        ],
+      },
+      {
+        federated_credentials: [
+          {
+            binding: "AWS",
+            provider: "aws",
+            role_arn: "b",
+            region: "eu-west-1",
+            audience: "orders",
+          },
+        ],
+      }
+    ) as Record<string, any>;
+    expect(config.federated_credentials).toEqual([
+      {
+        binding: "AWS",
+        provider: "aws",
+        role_arn: "a",
+        region: "us-east-1",
+        audience: "orders",
+      },
     ]);
   });
 
@@ -589,11 +629,17 @@ describe("resolveRunnerDeps (miniflare)", () => {
       {
         unsafe: { bindings: [{ name: "LIMITER", type: "ratelimit", namespace_id: "1" }] },
         logfwdr: { bindings: [{ name: "LOG", destination: "a" }] },
-        previews: { p1: { send_email: [{ name: "MAIL", destination_address: "a@example.com" }] } },
+        previews: {
+          send_email: [{ name: "MAIL", destination_address: "a@example.com" }],
+          vars: { ITEMS: [{ name: "same", id: 1 }] },
+        },
         env: {
           test: {
             logfwdr: { bindings: [{ name: "LOG", destination: "env-a" }] },
-            previews: { p1: { ratelimits: [{ name: "RL", namespace_id: "1" }] } },
+            previews: {
+              ratelimits: [{ name: "RL", namespace_id: "1" }],
+              vars: { ITEMS: [{ name: "same", id: 1 }] },
+            },
           },
         },
       },
@@ -601,12 +647,16 @@ describe("resolveRunnerDeps (miniflare)", () => {
         unsafe: { bindings: [{ name: "LIMITER", type: "ratelimit", namespace_id: "2" }] },
         logfwdr: { bindings: [{ name: "LOG", destination: "b" }] },
         previews: {
-          p1: { send_email: [{ name: "MAIL", destination_address: "b@example.com" }] },
+          send_email: [{ name: "MAIL", destination_address: "b@example.com" }],
+          vars: { ITEMS: [{ name: "same", id: 2 }] },
         },
         env: {
           test: {
             logfwdr: { bindings: [{ name: "LOG", destination: "env-b" }] },
-            previews: { p1: { ratelimits: [{ name: "RL", namespace_id: "2" }] } },
+            previews: {
+              ratelimits: [{ name: "RL", namespace_id: "2" }],
+              vars: { ITEMS: [{ name: "same", id: 2 }] },
+            },
           },
         },
       }
@@ -615,11 +665,19 @@ describe("resolveRunnerDeps (miniflare)", () => {
       { name: "LIMITER", type: "ratelimit", namespace_id: "1" },
     ]);
     expect(config.logfwdr.bindings).toEqual([{ name: "LOG", destination: "a" }]);
-    expect(config.previews.p1.send_email).toEqual([
+    expect(config.previews.send_email).toEqual([
       { name: "MAIL", destination_address: "a@example.com" },
     ]);
+    expect(config.previews.vars.ITEMS).toEqual([
+      { name: "same", id: 1 },
+      { name: "same", id: 2 },
+    ]);
     expect(config.env.test.logfwdr.bindings).toEqual([{ name: "LOG", destination: "env-a" }]);
-    expect(config.env.test.previews.p1.ratelimits).toEqual([{ name: "RL", namespace_id: "1" }]);
+    expect(config.env.test.previews.ratelimits).toEqual([{ name: "RL", namespace_id: "1" }]);
+    expect(config.env.test.previews.vars.ITEMS).toEqual([
+      { name: "same", id: 1 },
+      { name: "same", id: 2 },
+    ]);
   });
 
   it("does not change the input configs when merging", () => {
