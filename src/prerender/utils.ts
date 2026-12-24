@@ -95,11 +95,11 @@ function tryDecodeURIComponent(value: string): string | undefined {
   }
 }
 
-const EXT_REGEX = /\.[\da-z]+$/;
+const EXT_REGEX = /\.(?:[\da-z]+|[\dA-Z]+)$/;
 
 function getExtension(link: string): string {
   const pathname = parseURL(link).pathname;
-  return (pathname.match(EXT_REGEX) || [])[0] || "";
+  return (pathname.match(EXT_REGEX) || [])[0]?.toLowerCase() || "";
 }
 
 export function getLinkParents(route: string): string[] {
@@ -154,7 +154,7 @@ export function matchesIgnorePattern(path: string, pattern: IgnorePattern) {
   }
 
   if (pattern instanceof RegExp) {
-    return pattern.test(path);
+    return path.search(pattern) !== -1;
   }
 
   return false;

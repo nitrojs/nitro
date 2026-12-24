@@ -206,6 +206,28 @@ When the proxy rule uses any of the following `ProxyOptions`, Nitro keeps it as 
 Response headers defined on the route rule via the `headers` option are still applied to CDN-level rewrites. Only request-level `ProxyOptions.headers` (sent to the upstream) require a runtime proxy.
 ::
 
+## Response headers
+
+Nitro writes the `headers` of route rules to the Vercel config, so that static files and CDN rewrites get them too. Paths that reset them with `headers: false` are kept out of the broader rule:
+
+```ts [nitro.config.ts]
+import { defineConfig } from "nitro";
+
+export default defineConfig({
+  routeRules: {
+    "/blog/**": { headers: { "cache-control": "public, s-maxage=3600" } },
+    // Does not get the `cache-control` header of `/blog/**`
+    "/blog/drafts/**": { headers: false },
+  },
+});
+```
+
+When a `headers: false` path overlaps a rule without being nested in it (for example `/api/*/private` with `/api/v1/**`), the paths that match both are kept out of the rule as well. Static files and CDN rewrites there don't get its headers. Prefer nested paths if they need a header such as `content-security-policy`.
+
+::warning
+Vercel matches the raw request path, so other spellings of a reset path (such as `/blog/%64rafts` for `/blog/drafts`) still get the headers of the broader rule. Don't rely on `headers: false` alone to keep private responses out of the CDN cache: set a public `cache-control` only on paths that are public for everyone, never on `/**`, and send `cache-control: private, no-store` from handlers that return user data.
+::
+
 ## Scheduled tasks (Cron Jobs)
 
 :read-more{title="Vercel Cron Jobs" to="https://vercel.com/docs/cron-jobs"}
@@ -358,6 +380,31 @@ If your hook throws, the message is retried locally. Retries honor `retryAfterSe
 ## Custom build output configuration
 
 You can provide additional [build output configuration](https://vercel.com/docs/build-output-api/v3) using the `vercel.config` key inside `nitro.config`. It will be merged with the built-in auto-generated config.
+
+## Static 404 page
+
+By default, a request that matches no file or route invokes the server function, which renders the 404 response. If your site is mostly prerendered, you can serve a static `404.html` instead:
+
+```ts [nitro.config.ts]
+import { defineConfig } from "nitro";
+
+export default defineConfig({
+  vercel: {
+    staticNotFound: true,
+  },
+  prerender: {
+    routes: ["/404.html"],
+  },
+});
+```
+
+The `404.html` file can be prerendered, as above, or come from your public directory. Files, routes, and route rules still take precedence.
+
+::important
+Unmatched requests no longer reach the server, so middleware does not run for them. If your renderer serves pages that are not prerendered, list them in [`ssrRoutes`](/config/features#ssrroutes), otherwise they return the static 404 page.
+::
+
+The option is ignored, with a warning, if there is no `404.html` or if your app has a [server entry](/docs/server-entry), which handles all unmatched requests. It also has no effect with an `isr` route rule for `/**`.
 
 ## Public asset caching
 

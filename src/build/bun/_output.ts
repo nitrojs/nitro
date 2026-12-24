@@ -171,6 +171,8 @@ function toChunk(
     isDynamicEntry: !opts.isEntry && !!facadeModuleId,
     isImplicitEntry: false,
     facadeModuleId,
+    facadeModuleRawId: facadeModuleId,
+    facadeModuleAttributes: {},
     moduleIds: Object.keys(meta?.inputs || {}).map((input) => container.moduleId(input)),
     modules: {},
     exports: meta?.exports || [],

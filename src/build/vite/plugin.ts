@@ -33,11 +33,13 @@ import { nitroAssetsImport } from "./_assets.ts";
 import { defu } from "defu";
 import { nitroAPI } from "./_api.ts";
 import type { Nitro, NitroConfig, NitroModule } from "nitro/types";
-import { nitroDevServiceProxy, SERVICE_MANIFEST_FILE, viteServiceLoader } from "./services.ts";
+import { nitroDevServiceProxy, nitroServiceEntry, viteServiceLoader } from "./services.ts";
 import { checkServerEntry, findSSREntry, useSSRServiceRenderer } from "../services.ts";
 import { resolveServiceEntry, resolveServices } from "../../config/resolvers/services.ts";
 import { nitroRequireExternals } from "./_require-externals.ts";
 import { nitroServerAliases } from "./_server-aliases.ts";
+import { nitroServiceWasm } from "./_service-wasm.ts";
+import { resolveNitroFsDeny } from "./_fs-deny.ts";
 import { importVite, setRunningVite, viteImportOptions } from "./_import.ts";
 import { isVitest, nitroVitest } from "./vitest.ts";
 
@@ -61,6 +63,8 @@ export function nitro(pluginConfig: NitroPluginConfig = {}): VitePlugin[] {
     nitroRootOutDir(),
     nitroServerAliases(ctx),
     nitroMain(ctx),
+    nitroServiceEntry(ctx),
+    nitroServiceWasm(ctx),
     nitroPrepare(ctx),
     nitroDevServiceProxy(ctx),
     nitroRequireExternals(),
@@ -89,7 +93,8 @@ function nitroInit(ctx: NitroPluginContext): VitePlugin {
     async configResolved(config) {
       setRunningVite(useNitro(ctx), config);
       // Inline plugins are reused on `server.restart()`
-      if (config.command === "serve" && !ctx._viteVersionChecked) {
+      const canCheckVite = config.command === "serve" || !!viteImportOptions(useNitro(ctx)).path;
+      if (canCheckVite && !ctx._viteVersionChecked) {
         ctx._viteVersionChecked = true;
         await checkViteVersion(ctx, this.meta.viteVersion);
       }
@@ -289,8 +294,9 @@ function nitroMain(ctx: NitroPluginContext): VitePlugin {
         (scopeSelfAliases && /^nitro(\/|$)/.test(find)) ||
         (hostAliases.has(find) && hostAliases.get(find) !== replacement);
       ctx._nitroEnvAliases = aliases.filter(isScoped).map(([find]) => find);
+      const nitro = useNitro(ctx);
       // Client assets are served under the base URL of Nitro
-      const baseURL = useNitro(ctx).options.baseURL;
+      const baseURL = nitro.options.baseURL;
       return {
         ...(userConfig.base === undefined && baseURL !== "/" && { base: baseURL }),
         appType: userConfig.appType || "custom",
@@ -308,9 +314,13 @@ function nitroMain(ctx: NitroPluginContext): VitePlugin {
         server: {
           port:
             Number.parseInt(process.env.PORT || "") ||
-            (userConfig.server?.port ?? useNitro(ctx).options.devServer?.port ?? 3000),
+            (userConfig.server?.port ?? nitro.options.devServer?.port ?? 3000),
           // #3673, disable Vite's `cors` by default as Nitro handles all requests
           ...(userConfig.server?.cors === undefined && { cors: false }),
+          ...(nitro.options.dev &&
+            !ctx._isVitest && {
+              fs: { deny: resolveNitroFsDeny(nitro, { userDeny: userConfig.server?.fs?.deny }) },
+            }),
         },
       };
     },
@@ -340,49 +350,6 @@ function nitroMain(ctx: NitroPluginContext): VitePlugin {
       handler(builder) {
         debug("[main] Building environments");
         return buildEnvironments(ctx, builder);
-      },
-    },
-
-    generateBundle: {
-      handler(_options, bundle) {
-        const environment = this.environment;
-        debug("[main] Generating manifest and entry points for environment:", environment.name);
-        const serviceNames = Object.keys(ctx.services);
-        const isRegisteredService = serviceNames.includes(environment.name);
-
-        // Find entry point of this service
-        let entryFile: string | undefined;
-        const serviceEntry =
-          isRegisteredService && ctx.services[environment.name]?.entry
-            ? resolve(ctx.services[environment.name].entry)
-            : undefined;
-        for (const [_name, file] of Object.entries(bundle)) {
-          if (file.type === "chunk" && isRegisteredService && file.isEntry) {
-            if (
-              serviceEntry &&
-              file.facadeModuleId &&
-              resolve(file.facadeModuleId) === serviceEntry
-            ) {
-              entryFile = file.fileName;
-              break;
-            }
-            // Fallback: use first entry chunk if no facadeModuleId match
-            if (entryFile === undefined) {
-              entryFile = file.fileName;
-            }
-          }
-        }
-        if (isRegisteredService) {
-          if (entryFile === undefined) {
-            this.error(`No entry point found for service "${this.environment.name}".`);
-          }
-          ctx._entryPoints![this.environment.name] = entryFile!;
-          this.emitFile({
-            type: "asset",
-            fileName: SERVICE_MANIFEST_FILE,
-            source: JSON.stringify({ entry: entryFile }),
-          });
-        }
       },
     },
 
@@ -601,12 +568,15 @@ async function setupNitroContext(
   // Determine default Vite dist directory
   const publicDistDir = (ctx._publicDistDir =
     userConfig.build?.outDir || resolve(ctx.nitro.options.buildDir, "vite/public"));
-  ctx.nitro.options.publicAssets.push({
-    dir: publicDistDir,
-    maxAge: 0,
-    baseURL: "/",
-    fallthrough: true,
-  });
+  // Not built in dev: it may hold the output of an earlier build (including server bundles)
+  if (!ctx.nitro.options.dev) {
+    ctx.nitro.options.publicAssets.push({
+      dir: publicDistDir,
+      maxAge: 0,
+      baseURL: "/",
+      fallthrough: true,
+    });
+  }
 
   // Vitest runs test files in its own Node.js workers, so hooks must not set up another runner
   if (ctx._isVitest) {

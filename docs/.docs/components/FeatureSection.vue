@@ -23,11 +23,11 @@ defineProps<{
             v-if="eyebrow"
             class="flex items-center gap-2 font-mono text-label-12 uppercase tracking-[0.2em] text-muted-foreground"
           >
-            <span class="size-1.5 rounded-full bg-brand" />
+            <span class="size-2 bg-brand" />
             {{ eyebrow }}
           </p>
 
-          <h2 class="mt-5 text-heading-24 sm:text-heading-32 text-foreground text-balance">
+          <h2 class="mt-5 pixel-heading text-foreground text-balance">
             <slot name="title" />
           </h2>
 

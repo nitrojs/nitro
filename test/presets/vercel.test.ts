@@ -80,6 +80,40 @@ describe("nitro:preset:vercel:web", async () => {
     process.env.VERCEL_HASH_SALT = prevHashSalt;
   }
 
+  const staticNotFoundCtx = await setupTest("vercel", {
+    outDirSuffix: "-static-not-found",
+    config: {
+      handlers: [
+        {
+          route: "/404.html",
+          handler: resolve(presetFixturesDir, "vercel-static-404.ts"),
+        },
+      ],
+      prerender: { routes: ["/404.html"] },
+      serverEntry: false,
+      vercel: { staticNotFound: true },
+    },
+  });
+
+  it("routes unmatched paths to a prerendered 404 when enabled", async () => {
+    const config = await fsp
+      .readFile(resolve(staticNotFoundCtx.outDir, "config.json"), "utf8")
+      .then((r) => JSON.parse(r));
+    const notFoundRoute = config.routes.at(-1);
+
+    expect(notFoundRoute).toEqual({
+      src: "/(.*)",
+      status: 404,
+      dest: "/404.html",
+    });
+    expect(
+      config.routes.findIndex((route: { handle?: string }) => route.handle === "filesystem")
+    ).toBeLessThan(config.routes.indexOf(notFoundRoute));
+    await expect(
+      fsp.readFile(resolve(staticNotFoundCtx.outDir, "static/404.html"), "utf8")
+    ).resolves.toContain("Static not found");
+  });
+
   testNitro(
     ctx,
     async () => {
@@ -225,9 +259,6 @@ describe("nitro:preset:vercel:web", async () => {
               },
               {
                 "dest": "https://cdn.jsdelivr.net/$1",
-                "headers": {
-                  "x-cdn": "cdn",
-                },
                 "src": "^(?!(?:\\/rules\\/cdn-optout\\/keep(?:\\/(?:(?:[\\s\\S]*[^/])?\\/*?))??\\/?)$)\\/rules\\/cdn-optout(?:\\/(?<_0>(?:[\\s\\S]*[^/])?\\/*?))??\\/?$",
               },
               {
@@ -254,7 +285,6 @@ describe("nitro:preset:vercel:web", async () => {
               {
                 "headers": {
                   "Location": "/base",
-                  "x-test": "test",
                 },
                 "src": "^(?!(?:\\/rules\\/nested\\/keep\\/?)$)\\/rules\\/nested(?:\\/(?<_0>(?:[\\s\\S]*[^/])?\\/*?))??\\/?$",
                 "status": 307,
@@ -557,6 +587,10 @@ describe("nitro:preset:vercel:web", async () => {
                 "src": "^\\/api\\/storage\\/item\\/?$",
               },
               {
+                "dest": "/api/storage/env",
+                "src": "^\\/api\\/storage\\/env\\/?$",
+              },
+              {
                 "dest": "/api/param/[test_id]",
                 "src": "^\\/api\\/param\\/(?<test_id>[^/]+)\\/?$",
               },
@@ -785,7 +819,6 @@ describe("nitro:preset:vercel:web", async () => {
 
         expect(firstMatch("/rules/cdn-optout/a")).toMatchObject({
           dest: "https://cdn.jsdelivr.net/$1",
-          headers: { "x-cdn": "cdn" },
         });
         expect(firstMatch("/rules/cdn-optout/keep/a")).toMatchObject({ dest: "/rules/[...slug]" });
 
@@ -891,6 +924,7 @@ describe("nitro:preset:vercel:web", async () => {
             "functions/api/methods/search.func (symlink)",
             "functions/api/middleware-order.func (symlink)",
             "functions/api/param/[test_id].func (symlink)",
+            "functions/api/storage/env.func (symlink)",
             "functions/api/storage/item.func (symlink)",
             "functions/api/storage/legacy.func (symlink)",
             "functions/api/test/[...]/foo.func (symlink)",

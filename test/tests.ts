@@ -135,7 +135,7 @@ export async function setupTest(
   if (ctx.isDev) {
     // Setup development server
     const devServer = createDevServer(ctx.nitro);
-    const server = await devServer.listen({ port: 0 });
+    const server = await devServer.listen({ port: 0, hostname: "127.0.0.1" }).ready();
     ctx.server = {
       url: server.url!,
       close: () => server.close(),
@@ -824,6 +824,11 @@ export function testNitro(
     );
   });
 
+  it("expands env placeholders in kv mount options at runtime", async () => {
+    const { data } = await callHandler({ url: "/api/storage/env" });
+    expect(data).toEqual({ base: "https://test.com", fallback: "fallback" });
+  });
+
   if (additionalTests) {
     additionalTests(ctx, callHandler);
   }
@@ -1266,6 +1271,7 @@ export function testNitro(
       // Source files imported as text keep their contents (attribute syntax is not rewritten)
       source: { verbatim: true, rewritten: false },
       commented: { isString: true, text: textAsset },
+      commentedScript: { isSource: true, evaluated: false },
     });
   });
 

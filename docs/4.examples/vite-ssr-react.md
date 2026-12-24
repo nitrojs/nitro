@@ -21,9 +21,9 @@ icon: i-logos-react
     "dev": "vite dev"
   },
   "devDependencies": {
-    "@types/react": "^19.3.3",
+    "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
-    "@vitejs/plugin-react": "^6.3.1",
+    "@vitejs/plugin-react": "^6.4.0",
     "nitro": "latest",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

@@ -42,6 +42,18 @@ Then you can deploy the application with:
 
 :pm-x{command="wrangler deploy"}
 
+::note
+Nitro only reads a Wrangler config file (`wrangler.json`, `wrangler.jsonc` or `wrangler.toml`) from the project root, not from parent directories. In a monorepo where a parent directory has the config of another Worker, `wrangler deploy` refuses to run: use `nitro deploy`, or `wrangler deploy --config .output/server/wrangler.json`. `nitro preview` works too, but only loads `.dev.vars` when the project root has its own Wrangler config file.
+::
+
+### Static Asset Headers
+
+Headers from [`routeRules`](/docs/routing#route-rules) are also written to a `_headers` file for static assets. Cloudflare joins the values of all rules that match a file, so a more specific rule detaches (`! name`) a header before it sets another value.
+
+When deployed, Workers applies the rules in alphabetical order of their path. A rule that sorts before the broader one, such as `/` with `/**`, or `/p/0.txt` with `/p/:name`, cannot replace its headers for static assets: files matching both rules get the joined values, and so do other files of the broader rule when an even broader one sets the same header. Browsers ignore `Cross-Origin-Resource-Policy`, `Cross-Origin-Opener-Policy` and `Cross-Origin-Embedder-Policy` headers with several values, so for these the rule that runs last (the broader one) wins instead. This also applies when the rule that sorts first is in your own `_headers` file. Nitro warns about it during the build.
+
+Your own `_headers` rules are written after the generated ones, and their values are joined for the files they match. To replace a generated value instead, detach the header (`! name`) in your rule.
+
 ### Runtime Hooks
 
 You can use the [runtime hooks](/docs/plugins#nitro-runtime-hooks) below to extend [Worker handlers](https://developers.cloudflare.com/workers/runtime-apis/handlers/).
@@ -257,6 +269,8 @@ export default defineConfig({
 Nitro automatically generates a `_routes.json` file that controls which routes get served from files and which are served from the Worker script. The auto-generated routes file can be overridden with the config option `cloudflare.pages.routes` ([read more](https://developers.cloudflare.com/pages/platform/functions/routing/#functions-invocation-routes)).
 
 Route rule redirects are also written to a `_redirects` file, which Cloudflare applies to files (requests served by the Worker get redirected by the Nitro runtime instead). A path that a more specific route rule opts out of with `redirect: false` is written as a rewrite to itself before the redirect, so that files under it are served instead of redirected. This needs a rule without a method, in a path that `_redirects` can express: an opt-out with a method (`GET /blog/feed.xml`), a regex param or a single-segment `*` is not written, and the broader redirect still applies to its files.
+
+The runtime does not redirect a request that is already at the target. When a redirect matches all of its own target (`/docs/**` to `/docs/v2/**`, or `/**` to `/maintenance`), the target is written as a rewrite to itself before the redirect, so that its files are served instead of redirected in a loop. This needs a target on the same site that is a plain path, optionally ending with `/**`: a target with params, a target the redirect only partly matches, and a `/**` target are not written.
 
 ### Local Preview
 
@@ -565,8 +579,32 @@ A few things differ from `wrangler dev`:
 
 - Local data of the bindings (KV, D1, R2, ...) is persisted in `.wrangler/state/v3`, shared with `wrangler dev`.
 - The newest compatibility date supported by the installed `miniflare` is used, regardless of `compatibility_date`.
-- Static assets are served by Nitro. Local Durable Objects, Workflows and `WorkerEntrypoint`s exported from [`server.ts`](#durable-objects) are available; bindings to other workers (`services`, `tail_consumers`, external Durable Objects and Workflows) and queue consumers are not available.
+- Static assets are served by Nitro. Local Durable Objects, Workflows and `WorkerEntrypoint`s exported from [`server.ts`](#durable-objects) are available; bindings to other workers (`services`, `tail_consumers`, external Durable Objects and Workflows) and queue consumers are not available. Use [`cloudflare.miniflareOptions`](#miniflare-options) to set them up.
 - When `cloudflare.wrangler` is set, it is merged with the nearest Wrangler config file.
+
+#### Miniflare options
+
+Use the `cloudflare.miniflareOptions` option to pass [Miniflare options](https://github.com/cloudflare/workers-sdk/tree/main/packages/miniflare#readme) to the dev server. They take precedence over the Wrangler config, and are not used in production.
+
+For example, to use a Durable Object of another Worker that runs with `wrangler dev`, share a dev registry directory between them:
+
+```ts [nitro.config.ts]
+import { defineConfig } from "nitro";
+
+export default defineConfig({
+  preset: "cloudflare_module",
+  cloudflare: {
+    miniflareOptions: {
+      unsafeDevRegistryPath: ".wrangler/registry",
+      durableObjects: {
+        ROOM: { className: "RoomObject", scriptName: "realtime-worker" },
+      },
+    },
+  },
+})
+```
+
+Then start the other Worker with the `WRANGLER_REGISTRY_PATH` environment variable set to the absolute path of the same directory. Without `unsafeDevRegistryPath`, the dev server fails to start, as it cannot find the other Worker.
 
 #### Wrangler environments
 

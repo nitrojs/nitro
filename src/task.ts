@@ -1,12 +1,16 @@
 import http from "node:http";
+import https from "node:https";
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { resolve } from "pathe";
-import { withBase, withQuery } from "ufo";
+import { networkInterfaces } from "node:os";
+import { dirname, join, resolve } from "pathe";
+import { joinURL, withBase, withQuery } from "ufo";
 
 import type { QueryObject } from "ufo";
 import type { RequestOptions } from "node:http";
 import type { NitroBuildInfo, TaskEvent, TaskMeta, TaskRunnerOptions } from "nitro/types";
+import { TOKEN_HEADER } from "./dev/access/_request.ts";
+import { createLocalToken } from "./dev/access/_store.ts";
 
 /** @experimental */
 export async function runTask(
@@ -14,7 +18,7 @@ export async function runTask(
   opts?: TaskRunnerOptions
 ): Promise<{ result: unknown }> {
   const ctx = await _getTasksContext(opts);
-  const result = await ctx.devFetch(`/_nitro/tasks/${taskEvent.name}`, {
+  const result = await ctx.devFetch(`_nitro/tasks/${taskEvent.name}`, {
     method: "POST",
     body: taskEvent,
   });
@@ -24,7 +28,7 @@ export async function runTask(
 /** @experimental */
 export async function listTasks(opts?: TaskRunnerOptions) {
   const ctx = await _getTasksContext(opts, { defaultTimeout: 30_000 });
-  const res = (await ctx.devFetch("/_nitro/tasks")) as {
+  const res = (await ctx.devFetch("_nitro/tasks")) as {
     tasks: Record<string, { meta: TaskMeta }>;
   };
   return res.tasks;
@@ -39,28 +43,36 @@ async function _getTasksContext(
   internalOpts?: { defaultTimeout?: number }
 ) {
   const cwd = resolve(process.cwd(), opts?.cwd || ".");
-  const buildDir = resolve(cwd, opts?.buildDir || "node_modules/.nitro");
   const timeout = opts?.timeout ?? internalOpts?.defaultTimeout;
 
-  const buildInfoPath = resolve(buildDir, "nitro.dev.json");
-  if (!existsSync(buildInfoPath)) {
-    throw new Error(`Missing info file: \`${buildInfoPath}\` ${_devHint}`);
+  // The dev server writes it to `<rootDir>/node_modules/.nitro`, whatever `buildDir` is
+  const candidates = [
+    resolve(cwd, opts?.buildDir || "node_modules/.nitro", "nitro.dev.json"),
+    resolve(cwd, "node_modules/.nitro/nitro.dev.json"),
+  ];
+  const buildInfoPath = candidates.find((path) => existsSync(path));
+  if (!buildInfoPath) {
+    throw new Error(`Missing info file: \`${candidates[0]}\` ${_devHint}`);
   }
 
   const buildInfo = JSON.parse(await readFile(buildInfoPath, "utf8")) as NitroBuildInfo;
+  const dev = buildInfo.dev;
+  // The dev server, or its loopback listener for `nitro task` when it does not listen itself
+  const devURL = [dev?.url, dev?.tasksURL].find((url) => url && URL.canParse(url));
 
-  if (!buildInfo.dev?.pid || !buildInfo.dev?.workerAddress) {
+  if (!dev?.pid || !devURL) {
     throw new Error(`Missing dev server info in: \`${buildInfoPath}\` ${_devHint}`);
   }
 
-  if (!_pidIsRunning(buildInfo.dev.pid)) {
-    throw new Error(`Dev server is not running (pid: ${buildInfo.dev.pid})`);
+  if (!_pidIsRunning(dev.pid)) {
+    throw new Error(`Dev server is not running (pid: ${dev.pid})`);
   }
 
-  const baseURL = `http://${buildInfo.dev.workerAddress.host || "localhost"}:${buildInfo.dev.workerAddress.port || "3000"}`;
-  const socketPath = buildInfo.dev.workerAddress.socketPath;
+  // The dev server trusts a short-lived local token, written next to the dev info
+  const accessDir = join(dirname(buildInfoPath), "dev-access");
+  const target = _devServerTarget(new URL(devURL));
 
-  const devFetch = <T = any>(
+  const devFetch = async <T = any>(
     path: string,
     options?: {
       method?: RequestOptions["method"];
@@ -68,27 +80,41 @@ async function _getTasksContext(
       body?: unknown;
     }
   ) => {
+    const local = await createLocalToken(accessDir).catch((error) => {
+      throw new Error(
+        `Cannot write a local token to \`${accessDir}\` (${error?.code || error?.message}): run the command as a user who can write to the project.`
+      );
+    });
     return new Promise<T>((resolve, reject) => {
-      let url = withBase(path, baseURL);
+      let url = withBase(joinURL(dev.baseURL || "/", path), target.baseURL);
       if (options?.query) {
         url = withQuery(url, options.query);
       }
 
-      const request = http.request(
+      const request = (target.https ? https : http).request(
         url,
         {
-          socketPath,
           method: options?.method,
+          // Only for the dev server on this machine (often with a self-signed certificate)
+          ...(target.https ? { rejectUnauthorized: !target.own } : {}),
           // Omit when unset: the default agent still emits `timeout` after its own 5s idle timeout
           ...(timeout ? { timeout } : {}),
           headers: {
             Accept: "application/json",
             "Content-Type": "application/json",
+            [TOKEN_HEADER]: local.token,
           },
         },
         (response) => {
-          if (!response.statusCode || (response.statusCode >= 400 && response.statusCode < 600)) {
-            reject(new Error(response.statusMessage));
+          if (!response.statusCode || response.statusCode < 200 || response.statusCode >= 300) {
+            response.resume();
+            reject(
+              new Error(
+                response.statusCode === 403
+                  ? `The dev server refused the request (403 ${response.statusMessage}): run the command on the machine of the dev server, from its project directory.`
+                  : `Request to \`${path}\` failed with status ${response.statusCode} ${response.statusMessage || ""}`.trim()
+              )
+            );
             return;
           }
 
@@ -96,7 +122,17 @@ async function _getTasksContext(
           response
             .on("data", (chunk) => (data += chunk))
             // Response of tasks is always JSON
-            .on("end", () => resolve(JSON.parse(data)))
+            .on("end", () => {
+              try {
+                resolve(JSON.parse(data));
+              } catch {
+                reject(
+                  new Error(
+                    `\`${url}\` answered ${response.statusCode} with a body that is not JSON.`
+                  )
+                );
+              }
+            })
             .on("error", (e) => reject(e));
         }
       );
@@ -112,13 +148,39 @@ async function _getTasksContext(
         request.write(JSON.stringify(options.body));
       }
       request.end();
-    });
+    }).finally(local.release);
   };
 
   return {
     buildInfo,
     devFetch,
   };
+}
+
+interface _Target {
+  baseURL: string;
+  https?: boolean;
+  /** The dev server is on this machine (its TLS certificate is not checked). */
+  own?: boolean;
+}
+
+function _devServerTarget(url: URL): _Target {
+  const hostname = url.hostname.replace(/^\[(.*)\]$/, "$1");
+  // Listening on all addresses (not connectable on Windows)
+  if (hostname === "::" || hostname === "0.0.0.0") {
+    url.hostname = "localhost";
+  }
+  const own = url.hostname === "localhost" || _isOwnAddress(hostname);
+  return { baseURL: url.origin, https: url.protocol === "https:", own };
+}
+
+function _isOwnAddress(address: string) {
+  if (address === "::1" || address.startsWith("127.")) {
+    return true;
+  }
+  return Object.values(networkInterfaces()).some((list) =>
+    list?.some((i) => i.address === address)
+  );
 }
 
 function _pidIsRunning(pid: number) {

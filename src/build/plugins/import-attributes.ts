@@ -2,6 +2,7 @@ import type { Nitro } from "nitro/types";
 import type { Plugin } from "rollup";
 import type { Plugin as VitePlugin } from "vite";
 import type * as ESTree from "oxbox";
+import type { BaseBuildConfig } from "../config.ts";
 import MagicString from "magic-string";
 import { viteDepPaths } from "../vite/_import.ts";
 import { importOXC, walkAST } from "../../utils/oxc.ts";
@@ -16,6 +17,9 @@ const TYPES = ["bytes", "text"] as const;
 type ImportType = (typeof TYPES)[number];
 
 const ATTR_RE = /["']?type["']?\s*:\s*["'](bytes|text)["']/;
+// `type: "text"` alone is common in UI code, so modules are only parsed with a `with` (or `assert`)
+// keyword or option followed by `{`. Comments and escaped keys are left to the parser.
+const CLAUSE_RE = /(?:with|assert)["']?\s*(?::\s*)?[{/]|\\[ux]/;
 const JS_ID_RE = /\.[cm]?[jt]sx?(\?.*)?$/;
 
 // A module specifier with a `bytes` or `text` type attribute
@@ -29,7 +33,8 @@ type TypedImport = {
 type Comment = { start: number; end: number };
 
 export async function importAttributes(
-  nitro: Nitro
+  nitro: Nitro,
+  base: Pick<BaseBuildConfig, "transformSourcemaps">
 ): Promise<Plugin & Pick<VitePlugin, "perEnvironmentStartEndDuringDev">> {
   let oxc = await importOXC({ dir: nitro.options.rootDir, paths: viteDepPaths(nitro) });
 
@@ -53,6 +58,9 @@ export async function importAttributes(
         if (!JS_ID_RE.test(id) || RAW_RE.test(id) || !ATTR_RE.test(code)) {
           return; // In case the builder does not support filters
         }
+        if (!CLAUSE_RE.test(code)) {
+          return;
+        }
         const filename = id.split("?")[0]!;
         const { program, comments, errors } = oxc.parseSync(filename, code);
         if (errors.length > 0) {
@@ -75,7 +83,9 @@ export async function importAttributes(
 
         return {
           code: s.toString(),
-          map: s.generateMap({ hires: true, source: filename }).toString(),
+          map: base.transformSourcemaps
+            ? s.generateMap({ hires: true, source: filename }).toString()
+            : undefined,
         };
       },
     },

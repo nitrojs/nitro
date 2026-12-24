@@ -81,7 +81,7 @@ function parse(value: string, from = 0) {
       <Reveal>
         <div class="grid grid-cols-2 gap-y-8 py-10 sm:grid-cols-4 sm:divide-x sm:divide-border">
           <div v-for="(stat, i) in stats" :key="stat.label" class="px-2 text-center sm:px-4">
-            <div class="inline-grid font-mono text-heading-24 tabular-nums text-foreground">
+            <div class="inline-grid pixel-number text-foreground">
               <!-- Invisible sizer holds the widest frame so counting never shifts the layout. -->
               <span aria-hidden="true" class="invisible col-start-1 row-start-1">
                 {{ parsed[i]!.widest }}
@@ -90,7 +90,7 @@ function parse(value: string, from = 0) {
                 {{ shown[i] }}
               </span>
             </div>
-            <div class="mt-1.5 text-label-12 uppercase tracking-[0.14em] text-muted-foreground">
+            <div class="mt-3 text-label-12 uppercase tracking-[0.14em] text-muted-foreground">
               {{ stat.label }}
             </div>
           </div>

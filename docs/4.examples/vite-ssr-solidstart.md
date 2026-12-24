@@ -25,7 +25,7 @@ icon: i-logos-solidjs-icon
     "@solidjs/router": "^1.0.3",
     "@solidjs/start": "^2.2.5",
     "nitro": "latest",
-    "solid-js": "^1.9.18",
+    "solid-js": "^1.9.21",
     "vite": "latest"
   },
   "engines": {

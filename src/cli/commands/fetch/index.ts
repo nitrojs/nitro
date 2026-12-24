@@ -6,7 +6,7 @@ import { defineCommand } from "citty";
 import { LogLevels, consola } from "consola";
 import { resolve } from "pathe";
 import { startUnbundledServer } from "../../../build/unbundled/serve.ts";
-import { fetchDevServer, findDevServer } from "./_dev.ts";
+import { displayDevServerURL, fetchDevServer, findDevServer } from "./_dev.ts";
 import { type FetchOptions, createFetchRequest, fetchArgs, parseFetchArgs } from "./_request.ts";
 
 export default defineCommand({
@@ -48,7 +48,9 @@ export default defineCommand({
       opts.dev === false ? undefined : await findDevServer(rootDir, { envName: opts.envName });
     consola.level = opts.silent ? LogLevels.silent : 3;
     if (dev) {
-      consola.info(`Using the running dev server at \`${dev.url}\` (pid: ${dev.pid})`);
+      consola.info(
+        `Using the running dev server at \`${displayDevServerURL(dev.url)}\` (pid: ${dev.pid})`
+      );
     }
     consola.level = opts.silent ? LogLevels.silent : opts.verbose ? 3 : 1;
 
@@ -58,7 +60,7 @@ export default defineCommand({
           rootDir,
           envName: opts.envName,
           // Listen (on a random port), so that requests go through the server middleware
-          listen: { port: 0, hostname: "127.0.0.1", silent: true },
+          listen: { port: 0, hostname: "127.0.0.1", silent: true, entryOptions: false },
         });
 
     let outputError: Error | undefined;

@@ -1,4 +1,4 @@
-import { defu } from "defu";
+import { existsSync } from "node:fs";
 import type {
   Nitro,
   NormalizedRouteRules,
@@ -6,11 +6,14 @@ import type {
   PublicAssetDir,
   RedirectRuleOptions,
 } from "nitro/types";
+import { join } from "pathe";
 import { routeToRegExp } from "rou3";
 import { joinURL, withLeadingSlash } from "ufo";
 import { escapeRegExp } from "../../utils/regex.ts";
+import { isPrefixedPublicAssetDir } from "../../config/resolvers/assets.ts";
 import { getPublicAssetCorsHeaders } from "../_utils/cors.ts";
-import { catchAllRef, hasHeaders, parseRouteKey, sortRoutes } from "../_utils/routes.ts";
+import { type OptOut, excludePaths, getOptOutPaths, getOptOuts } from "../_utils/redirects.ts";
+import { hasHeaders, parseRouteKey, resolveCatchAllTarget, sortRoutes } from "../_utils/routes.ts";
 import {
   FALLBACK_ROUTE,
   ISR_SUFFIX,
@@ -18,7 +21,7 @@ import {
   getFunctionRules,
   normalizeRouteDest,
 } from "./functions.ts";
-import { type OptOut, excludePaths, getOptOutPaths, getOptOuts } from "./redirects.ts";
+import { getHeaderScopes } from "./headers.ts";
 import { ISR_URL_PARAM } from "./runtime/isr.ts";
 
 // h3 ProxyOptions that Vercel CDN rewrites cannot handle at the edge.
@@ -137,73 +140,74 @@ function hasQueryWildcard(to: string): boolean {
 // --- header, redirect and proxy rules ---
 
 /**
- * Header-only rules, and the headers of CDN redirects and rewrites for the paths
- * they skip (static files there are served without the server function), from the
- * least to the most specific.
+ * Headers of every rule, from the least to the most specific, without the paths that
+ * reset them (`headers: false`). Those of CDN redirects and rewrites are not set on
+ * their own route, which runs last and would override the headers of narrower rules.
  */
-export function getHeaderRoutes(ctx: RouteContext) {
-  const { rules, routeSrc, cdnProxyPaths, cdnRedirectPaths } = ctx;
+export function getHeaderRoutes({ rules, routeSrc }: RouteContext) {
   return rules
-    .filter(
-      ([path, routeRules]) =>
-        hasHeaders(routeRules) &&
-        cdnProxyPaths.get(path)?.length !== 0 &&
-        cdnRedirectPaths.get(path)?.length !== 0
-    )
+    .filter(([_, routeRules]) => hasHeaders(routeRules))
     .reverse()
-    .map(([path, routeRules]) => {
-      const { path: route, methods } = parseRouteKey(path);
-      return {
-        src: routeSrc(route).source,
+    .flatMap(([key, routeRules]) => {
+      const src = routeSrc(parseRouteKey(key).path);
+      return getHeaderScopes(key, rules, routeSrc).map(({ methods, excluded }) => ({
+        src: excludePaths(src, excluded),
         ...(methods && { methods }),
         headers: routeRules.headers,
         continue: true,
-      };
+      }));
     });
 }
+
+type RedirectOrProxyRoute = {
+  src: string;
+  methods?: string[];
+  dest?: string;
+  status?: number;
+  headers?: { Location: string };
+};
 
 /**
  * Redirect and proxy rules, from the most to the least specific: CDN rewrites
  * and redirects, and a route without `dest` for those left to the server function.
  */
-export function getRedirectAndProxyRoutes(ctx: RouteContext) {
+export function getRedirectAndProxyRoutes(ctx: RouteContext): RedirectOrProxyRoute[] {
   const { rules, routeSrc, cdnProxyPaths, cdnRedirectPaths } = ctx;
   return rules.flatMap(([path, routeRules]) => {
     const { path: pattern, methods } = parseRouteKey(path);
     const src = routeSrc(pattern);
     const proxyOptOutPaths = cdnProxyPaths.get(path);
     if (proxyOptOutPaths) {
-      const route: Record<string, any> = {
-        src: excludePaths(
-          src,
-          proxyOptOutPaths.map((optOut) => optOut.src)
-        ),
-        ...(methods && { methods }),
-        dest: (routeRules.proxy as ProxyRuleOptions).to.replaceAll("**", catchAllRef(src)),
-      };
-      if (hasHeaders(routeRules)) {
-        route.headers = routeRules.headers;
-      }
-      return [route];
+      const { to } = routeRules.proxy as ProxyRuleOptions;
+      const target = resolveCatchAllTarget(to, { route: pattern, src });
+      return [
+        {
+          src: excludePaths(
+            target.src,
+            proxyOptOutPaths.map((optOut) => optOut.src)
+          ),
+          ...(methods && { methods }),
+          dest: target.to,
+        },
+      ];
     }
     const optOutPaths = cdnRedirectPaths.get(path);
     if (optOutPaths) {
       const redirect = routeRules.redirect as RedirectRuleOptions;
-      let route = {
-        src: excludePaths(
-          src,
-          optOutPaths.map((optOut) => optOut.src)
-        ),
-        ...(methods && { methods }),
-        status: redirect.status,
-        headers: {
-          Location: redirect.to.replaceAll("**", catchAllRef(src)),
+      const target = resolveCatchAllTarget(redirect.to, { route: pattern, src });
+      return [
+        {
+          src: excludePaths(
+            target.src,
+            optOutPaths.map((optOut) => optOut.src)
+          ),
+          ...(methods && { methods }),
+          status: redirect.status,
+          headers: {
+            Location: target.to,
+          },
         },
-      };
-      if (hasHeaders(routeRules)) {
-        route = defu(route, { headers: routeRules.headers });
-      }
-      return [route];
+      ];
     }
     return routeRules.redirect || routeRules.proxy
       ? [{ src: src.source, ...(methods && { methods }) }]
@@ -226,7 +230,7 @@ export type PublicAssetRoute = { src: string; cacheControl?: string };
  * filesystem instead of falling through to the server function.
  *
  * The root base is excluded to mirror the runtime, which never treats `/` as a
- * public asset base (see `publicAssetBases`): a `/(.*)` source would otherwise
+ * public asset base (see `isPublicAssetBaseURL`): a `/(.*)` source would otherwise
  * cache-control every response and, worse, 404 every dynamic route.
  *
  * Sources are joined with a slash (`/build/(.*)`, not `/build(.*)`) so a
@@ -234,10 +238,10 @@ export type PublicAssetRoute = { src: string; cacheControl?: string };
  * containing regular expression characters stays literal.
  *
  * `cacheControl` is unset when a route rule already sets the header for the
- * base, which is the case for any directory with a positive `maxAge` (see
- * `resolveAssetsOptions`). Emitting it again would duplicate the rule that is
- * generated from route rules earlier in the routes array, and setting it here
- * would have no effect anyway: the first match wins.
+ * base (or resets it with `headers: false`), which is the case for any directory
+ * with a positive `maxAge` (see `resolveAssetsOptions`). Emitting it again would
+ * duplicate the rule that is generated from route rules earlier in the routes
+ * array, and setting it here would have no effect anyway: the first match wins.
  *
  * It is also unset for an explicit `maxAge: 0`, which opts the directory out of
  * the one-year default. Only a directory that never set a `maxAge` gets it.
@@ -248,10 +252,10 @@ export function getPublicAssetRoutes(
 ): PublicAssetRoute[] {
   const routes: PublicAssetRoute[] = [];
   for (const asset of publicAssets) {
-    const assetBase = asset.baseURL || "/";
-    if (asset.fallthrough || assetBase === "/") {
+    if (!isPrefixedPublicAssetDir(asset)) {
       continue;
     }
+    const assetBase = asset.baseURL;
     const maxAge = asset.maxAge ?? DEFAULT_PUBLIC_ASSET_MAX_AGE;
     routes.push({
       src: joinURL(escapeRegExp(joinURL(opts.baseURL, assetBase)), "(.*)"),
@@ -296,8 +300,11 @@ export function getPublicAsset404Routes(publicAssetRoutes: PublicAssetRoute[]) {
 }
 
 function hasCacheControl(routeRules: NormalizedRouteRules | undefined): boolean {
-  return Object.keys(routeRules?.headers || {}).some(
-    (header) => header.toLowerCase() === "cache-control"
+  return (
+    routeRules?.headers === false ||
+    Object.keys(routeRules?.headers || {}).some(
+      (header) => header.toLowerCase() === "cache-control"
+    )
   );
 }
 
@@ -345,15 +352,53 @@ export function getObservabilityFunctionRoutes(
   }));
 }
 
-export function getFallbackRoutes(nitro: Nitro) {
+export function getFallbackRoutes(
+  nitro: Nitro,
+  ctx: RouteContext,
+  opts: { staticNotFound: boolean }
+) {
   // If we are using an ISR function as a fallback
   // then we do not need to output the below fallback route as well
-  return nitro.options.routeRules["/**"]?.isr
-    ? []
-    : [
-        {
-          src: "/(.*)",
-          dest: FALLBACK_ROUTE,
-        },
-      ];
+  if (nitro.options.routeRules["/**"]?.isr) {
+    return [];
+  }
+  if (!opts.staticNotFound) {
+    return [{ src: "/(.*)", dest: FALLBACK_ROUTE }];
+  }
+  return [
+    // Only the fallback function serves these, so they have to come before the static 404
+    ...getRedirectAndProxyRoutes(ctx)
+      .filter((route) => !route.dest && !route.status)
+      .map((route) => ({ ...route, dest: FALLBACK_ROUTE })),
+    ...Object.keys(nitro.options.routes).map((route) => ({
+      src: ctx.routeSrc(route).source,
+      dest: FALLBACK_ROUTE,
+    })),
+    {
+      src: "/(.*)",
+      status: 404,
+      dest: joinURL(nitro.options.baseURL, "404.html"),
+    },
+  ];
+}
+
+/**
+ * Whether unmatched requests are served the static `404.html` (`vercel.staticNotFound`)
+ * instead of the fallback function.
+ */
+export function hasStaticNotFound(nitro: Nitro): boolean {
+  const { vercel, routeRules, serverEntry, output } = nitro.options;
+  if (!vercel?.staticNotFound || nitro.options.static || routeRules["/**"]?.isr) {
+    return false;
+  }
+  const reason =
+    serverEntry && serverEntry.handler
+      ? "the server entry handles all unmatched requests"
+      : !existsSync(join(output.publicDir, "404.html")) &&
+        "there is no `404.html` in the public output (prerender `/404.html` or add it to the public directory)";
+  if (reason) {
+    nitro.logger.warn(`[vercel] Ignoring \`staticNotFound\`, as ${reason}.`);
+    return false;
+  }
+  return true;
 }

@@ -17,6 +17,7 @@ import { unenv } from "./plugins/unenv.ts";
 import { runtimeDeps } from "./plugins/runtime-deps.ts";
 import { tsconfigPaths } from "./plugins/tsconfig-paths.ts";
 import { requireExternal } from "./plugins/require-external.ts";
+import { unwasmOptions } from "../dev/workerd-wasm.ts";
 
 export async function baseBuildPlugins(nitro: Nitro, base: BaseBuildConfig) {
   const plugins: Plugin[] = [];
@@ -40,14 +41,14 @@ export async function baseBuildPlugins(nitro: Nitro, base: BaseBuildConfig) {
 
   // WASM loader
   if (nitro.options.wasm !== false) {
-    plugins.push(unwasm(nitro.options.wasm || {}));
+    plugins.push(unwasm(unwasmOptions(nitro)));
   }
 
   // Inject globalThis.__server_main__
   plugins.push(serverMain(nitro));
 
   // Raw Imports
-  plugins.push(await importAttributes(nitro), raw());
+  plugins.push(await importAttributes(nitro, base), raw());
 
   // Route meta
   if (nitro.options.experimental.openAPI) {
@@ -55,7 +56,7 @@ export async function baseBuildPlugins(nitro: Nitro, base: BaseBuildConfig) {
   }
 
   // Replace
-  plugins.push(replace(base.replacements));
+  plugins.push(replace(base.replacements, base));
 
   // Externals (require Node.js compatible resolution)
   if (nitro.options.node && nitro.options.noExternals !== true) {

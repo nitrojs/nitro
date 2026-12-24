@@ -91,6 +91,15 @@ describe("getPublicAssetRoutes", () => {
     ).toEqual([{ src: "/build/(.*)", cacheControl: ONE_YEAR }]);
   });
 
+  it("does not cache a base that resets its headers", () => {
+    expect(
+      getPublicAssetRoutes([asset({ baseURL: "/build", fallthrough: false, maxAge: 3600 })], {
+        baseURL: "/",
+        routeRules: { "/build/**": { headers: false } },
+      })
+    ).toEqual([{ src: "/build/(.*)", cacheControl: undefined }]);
+  });
+
   // Hardcoding a year would override the documented `maxAge` behavior
   it("uses the configured maxAge without a route rule", () => {
     expect(

@@ -27,6 +27,9 @@ export default {
     ? ({ resolve: resolveWebsocketHooks } as AppEntry["websocket"])
     : undefined,
   ipc: {
+    onOpen: ({ sendMessage }) => {
+      sendMessage({ event: "server-options", port: serverEntryOptions.port });
+    },
     onClose: () => nitroHooks.callHook("close"),
   },
 } satisfies AppEntry;

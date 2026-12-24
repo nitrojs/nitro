@@ -1,6 +1,7 @@
 import { defineCommand } from "citty";
 import { resolve } from "pathe";
 import { commonArgs } from "../common.ts";
+import { resolveEntryPort } from "../_port.ts";
 import { applyPreviewDotEnv, startPreview } from "../../preview.ts";
 import { serve } from "srvx";
 import { loggerMiddleware } from "srvx/log";
@@ -27,7 +28,7 @@ export default defineCommand({
       },
       middleware: [loggerMiddleware()],
       gracefulShutdown: false,
-      port: args.port,
+      port: args.port || process.env.NITRO_PORT || process.env.PORT || 3000,
       hostname: args.host,
       // Listen once the build output is loaded
       manual: true,
@@ -37,6 +38,13 @@ export default defineCommand({
       rootDir,
       loader: { srvxServer: server },
     });
+
+    // The server is created before the build output is loaded (which attaches to it)
+    const { serveOptions } = server as { serveOptions?: { port?: number | string } };
+    const port = args.port ? undefined : resolveEntryPort(preview.port);
+    if (port !== undefined && serveOptions) {
+      serveOptions.port = port;
+    }
     await server.serve();
 
     if (preview.upgrade) {

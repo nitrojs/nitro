@@ -169,7 +169,7 @@ describe("unenv plugin", () => {
 
     vi.mocked(dep.ensureDep).mockResolvedValueOnce(undefined);
     await expect(handler.call(ctx, "node:inspector", "/app/server.ts", {})).rejects.toThrow(
-      "`npx nypm add -D unenv@^2.0.0-rc.24`"
+      `npx nypm add -D unenv@${getDepMeta("unenv")!.version}`
     );
 
     // e.g. installed manually while `nitro dev` is running

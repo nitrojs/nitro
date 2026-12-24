@@ -39,8 +39,8 @@ const NON_HOOK_KEYS = new Set(["name", "enforce", "apply", "api"]);
 export function nitroAssetsImport(ctx: NitroPluginContext): VitePlugin[] {
   const enabled = () => ctx.nitro?.options.vite?.assetsImport !== false;
   const state: AssetsImportState = (ctx._assetsImport = { imports: {}, bundles: {} });
-  return [assetsImportPlugin(state), ...nitroAssetsDevPatches()].map((plugin) =>
-    _withCondition(plugin, enabled)
+  return [assetsImportPlugin(state), assetsBundlesPlugin(state), ...nitroAssetsDevPatches()].map(
+    (plugin) => _withCondition(plugin, enabled)
   );
 }
 
@@ -137,13 +137,25 @@ function assetsImportPlugin(state: AssetsImportState): VitePlugin {
         }
       }
     },
-    renderChunk(code, chunk) {
-      if (code.includes(ASSETS_MANIFEST_ID)) {
-        let path = relative(dirname(chunk.fileName), ASSETS_MANIFEST_FILE);
-        path = path.startsWith(".") ? path : `./${path}`;
-        return { code: code.replaceAll(ASSETS_MANIFEST_ID, () => path) };
-      }
+    renderChunk: {
+      filter: { code: ASSETS_MANIFEST_ID },
+      handler(code, chunk) {
+        if (code.includes(ASSETS_MANIFEST_ID)) {
+          let path = relative(dirname(chunk.fileName), ASSETS_MANIFEST_FILE);
+          path = path.startsWith(".") ? path : `./${path}`;
+          return { code: code.replaceAll(ASSETS_MANIFEST_ID, () => path) };
+        }
+      },
     },
+  };
+}
+
+// The manifest is written before the nitro environment is built
+function assetsBundlesPlugin(state: AssetsImportState): VitePlugin {
+  return {
+    name: "nitro:assets-import:bundles",
+    sharedDuringBuild: true,
+    applyToEnvironment: (env) => env.name !== "nitro",
     writeBundle(_options, bundle) {
       state.bundles[this.environment.name] = bundle;
     },

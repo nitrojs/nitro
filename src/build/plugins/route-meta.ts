@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { isAbsolute } from "pathe";
 import type { Expression, Literal } from "estree";
 import type { Nitro, NitroEventHandler } from "nitro/types";
-import type { Plugin } from "rollup";
+import type { Plugin, RollupLog } from "rollup";
 import type { Plugin as VitePlugin } from "vite";
 import { viteDepPaths } from "../vite/_import.ts";
 import { importOXC } from "../../utils/oxc.ts";
@@ -62,7 +62,7 @@ export async function routeMeta(nitro: Nitro) {
           const transformRes = transformSync(id, code, { tsconfig: false });
           if (transformRes.errors?.length > 0) {
             for (const error of transformRes.errors) {
-              this.warn(error);
+              this.warn(error as unknown as RollupLog);
             }
             return {
               code: `export default {};`,

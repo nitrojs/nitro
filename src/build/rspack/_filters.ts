@@ -1,5 +1,6 @@
 import type { RuleSetRule, RuleSetUseItem } from "@rspack/core";
-import type { Filter, Hook } from "./_hooks.ts";
+import type { Filter } from "../_hook-filter.ts";
+import type { Hook } from "./_hooks.ts";
 import type { RollupPluginsHost } from "./_plugin.ts";
 import { isWindows } from "std-env";
 import { escapeRegExp } from "../../utils/regex.ts";

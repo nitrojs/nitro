@@ -7,6 +7,7 @@ import type { Socket } from "node:net";
 import { IncomingMessage, ServerResponse } from "node:http";
 import type { Http2ServerResponse } from "node:http2";
 import { statSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { NodeRequest, sendNodeResponse } from "srvx/node";
 import { createViteHotChannel } from "env-runner/vite";
 import { isAbsolute, join, relative } from "pathe";
@@ -14,6 +15,7 @@ import { debounce } from "perfect-debounce";
 import { withBase, withoutBase } from "ufo";
 import { withDevErrorRecovery } from "../../dev/_error-recovery.ts";
 import { DevReloadSignal } from "../../dev/_reload-signal.ts";
+import { parseWasmModuleImport } from "../../dev/workerd-wasm.ts";
 import { writeDevBuildInfo } from "../info.ts";
 import { rescanHandlers, watchScanDirs } from "./_scan-watch.ts";
 import { importVite, _resolveFromPath, type ViteImportOptions } from "./_import.ts";
@@ -22,6 +24,7 @@ import { setupDevPageTemplate } from "./_page-template-dev.ts";
 import { ASSET_EXT_RE } from "../../utils/regex.ts";
 import { isViteRoute } from "./_middleware-route.ts";
 import { matchNitroRoute } from "../../routing.ts";
+import { checkNodeRequest, checkNodeUpgrade } from "../../dev/access/_server.ts";
 
 // https://vite.dev/guide/api-environment-runtimes.html#modulerunner
 
@@ -137,6 +140,12 @@ function _defineFetchableDevEnvironment({
       if (this.#workerd && WORKERD_BUILTIN_RE.test(id)) {
         return { externalize: id, type: "builtin" };
       }
+      const wasmURL = this.#workerd && parseWasmModuleImport(id);
+      if (wasmURL) {
+        // workerd caches modules by URL
+        const { mtimeMs } = statSync(fileURLToPath(wasmURL));
+        return { externalize: `${wasmURL}&t=${mtimeMs}`, type: "module" };
+      }
       return super.fetchModule(id, importer, options);
     }
 
@@ -173,6 +182,12 @@ export async function configureViteDevServer(ctx: NitroPluginContext, server: Vi
 
   const viteBase = server.config.base || "/";
 
+  // Requests Nitro answers go through the access guard. Protection is opt-in when Vite is
+  // embedded in another server (middleware mode)
+  const access = ctx.devApp!.access;
+  const accessMode = server.config.server.middlewareMode ? "embedded" : "listener";
+  access.start();
+
   // One reload state per server: inline plugins (and their dev app) are reused on
   // `server.restart()`, which creates the new server before it closes the old one. Closing it
   // answers waiting error pages, which would otherwise hold a middleware mode host server open.
@@ -208,17 +223,24 @@ export async function configureViteDevServer(ctx: NitroPluginContext, server: Vi
   );
   if (websocket || wsProxy) {
     const viteHmrBase = _getViteHmrBase(server);
-    server.httpServer?.on("upgrade", (req, socket, head) => {
+    server.httpServer?.on("upgrade", async (req, socket, head) => {
       // Vite HMR WebSocket connection. Other `vite-*` upgrades (e.g. the HMR socket of a proxied
       // upstream Vite on another path) are never claimed by Vite and must reach Nitro.
       if (viteHmrBase && _isViteHmrUpgrade(req, viteHmrBase)) {
         return;
       }
-      if (ctx.devApp?.proxyUpgrade(req, socket as Socket, head)) {
-        return;
-      }
-      if (websocket) {
-        nitroEnv.devServer.upgrade?.({ node: { req, socket, head } });
+      try {
+        if (!(await checkNodeUpgrade(access, req, socket, accessMode))) {
+          return;
+        }
+        if (ctx.devApp?.proxyUpgrade(req, socket as Socket, head)) {
+          return;
+        }
+        if (websocket) {
+          await nitroEnv.devServer.upgrade?.({ node: { req, socket, head } });
+        }
+      } catch {
+        socket.destroy();
       }
     });
   }
@@ -274,6 +296,12 @@ export async function configureViteDevServer(ctx: NitroPluginContext, server: Vi
     const viteURL = nodeReq.url;
     nodeReq.url = withBase(nodeReq._nitroURL || nodeReq.url, nitro.options.baseURL || "/");
     try {
+      // Only trusted clients reach what Nitro answers
+      const refused = await checkNodeRequest(access, nodeReq, nodeRes, accessMode);
+      if (refused) {
+        return await sendNodeResponse(nodeRes, refused);
+      }
+
       // Create web API compat request
       const req = new NodeRequest({ req: nodeReq, res: nodeRes });
 

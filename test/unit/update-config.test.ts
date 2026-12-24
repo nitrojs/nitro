@@ -86,7 +86,6 @@ describe("nitro.updateConfig", () => {
   it("keeps the derived runtime config keys when updating `runtimeConfig`", async () => {
     const nitro = await setup({
       baseURL: "/base/",
-      experimental: { envExpansion: true },
       routeRules: { "/foo": { headers: { "x-foo": "1" } } },
       runtimeConfig: { foo: "bar" },
     });

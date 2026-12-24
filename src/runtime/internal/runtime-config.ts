@@ -1,6 +1,7 @@
 import type { NitroRuntimeConfig } from "nitro/types";
 import { snakeCase } from "scule";
 import { runtimeConfig } from "#nitro/virtual/runtime-config";
+import { expandEnv } from "./env-expansion.ts";
 
 export function useRuntimeConfig(): NitroRuntimeConfig {
   return ((useRuntimeConfig as any)._cached ||= getRuntimeConfig());
@@ -11,11 +12,13 @@ function getRuntimeConfig() {
   applyEnv(runtimeConfig, {
     prefix: "NITRO_",
     altPrefix: runtimeConfig.nitro?.envPrefix ?? env?.NITRO_ENV_PREFIX ?? "_",
-    envExpansion: Boolean(
-      runtimeConfig.nitro?.envExpansion ?? _toBoolean(env?.NITRO_ENV_EXPANSION)
-    ),
   });
-  return runtimeConfig;
+  // The `nitro` namespace is internal config (route rules, OpenAPI meta) and is not expanded
+  const { nitro: _, ...userConfig } = runtimeConfig;
+  return Object.assign(
+    runtimeConfig,
+    expandEnv(userConfig, "runtime config", { warn: import.meta.prerender })
+  );
 }
 
 // ---- utils ----
@@ -23,7 +26,6 @@ function getRuntimeConfig() {
 type EnvOptions = {
   prefix?: string;
   altPrefix?: string;
-  envExpansion?: boolean;
 };
 
 export function applyEnv(
@@ -57,20 +59,8 @@ export function applyEnv(
     } else {
       obj[key] = envValue ?? obj[key];
     }
-    // Experimental env expansion
-    if (opts.envExpansion && typeof obj[key] === "string") {
-      obj[key] = _expandFromEnv(obj[key]);
-    }
   }
   return obj;
-}
-
-const envExpandRx = /\{\{([^{}]*)\}\}/g;
-
-function _expandFromEnv(value: string) {
-  return value.replace(envExpandRx, (match, key) => {
-    return process.env[key] || match;
-  });
 }
 
 function getEnv(key: string, opts: EnvOptions) {
@@ -80,8 +70,4 @@ function getEnv(key: string, opts: EnvOptions) {
 
 function _isObject(input: unknown) {
   return input !== null && typeof input === "object" && !Array.isArray(input);
-}
-
-function _toBoolean(value: string | undefined) {
-  return !!value && value !== "false" && value !== "0";
 }

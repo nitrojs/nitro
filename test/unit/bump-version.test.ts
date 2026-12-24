@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { valid as semverValid } from "semver";
+import { gt, prerelease, valid as semverValid } from "semver";
 
 vi.mock("node:fs", () => ({
   promises: {
@@ -37,48 +37,36 @@ describe("resolveVersion", async () => {
   const { resolveVersion } = await import("../../scripts/bump-version.ts");
 
   const cases = [
-    { name: "no existing versions", existing: [], expected: "3.0.260311-beta" },
-    { name: "one existing version", existing: ["3.0.260311-beta"], expected: "3.0.260311-beta.2" },
+    { name: "no existing versions", existing: [], expected: "3.0.26031100" },
+    { name: "one existing version", existing: ["3.0.26031100"], expected: "3.0.26031101" },
     {
       name: "multiple existing versions",
-      existing: ["3.0.260311-beta", "3.0.260311-beta.2"],
-      expected: "3.0.260311-beta.3",
+      existing: ["3.0.26031100", "3.0.26031109"],
+      expected: "3.0.26031110",
     },
+    { name: "other dates only", existing: ["3.0.26031000"], expected: "3.0.26031100" },
     {
-      name: "other dates only",
-      existing: ["3.0.260310-beta", "3.0.260310-beta.3"],
-      expected: "3.0.260311-beta",
-    },
-    {
-      name: "without prerelease tag",
-      existing: ["3.0.260311-1", "3.0.260311-2"],
-      expected: "3.0.260311-3",
-      prerelease: "",
-    },
-    {
-      name: "without prerelease, no existing",
-      existing: [],
-      expected: "3.0.260311",
-      prerelease: "",
-    },
-    {
-      name: "rc channel",
-      existing: ["3.0.260311-beta", "3.0.260311-rc"],
-      expected: "3.0.260311-rc.2",
-      prerelease: "rc",
+      name: "same-day prereleases",
+      existing: ["3.0.260311-beta", "3.0.260311-rc.2"],
+      expected: "3.0.26031100",
     },
   ];
 
-  for (const { name, existing, expected, prerelease } of cases) {
+  for (const { name, existing, expected } of cases) {
     it(`${name}: ${existing.join(", ") || "(none)"} → ${expected}`, async () => {
       mockRegistry(existing);
-      const version = await resolveVersion(
-        "nitro",
-        "260311",
-        ...(prerelease !== undefined ? [prerelease] : [])
-      );
+      const version = await resolveVersion("nitro", "260311");
       expect(version).toBe(expected);
       expect(semverValid(version)).toBe(version);
+      expect(prerelease(version)).toBeNull();
+      for (const v of existing) {
+        expect(gt(version, v)).toBe(true);
+      }
     });
   }
+
+  it("throws when the release numbers of the day are used up", async () => {
+    mockRegistry(["3.0.26031199"]);
+    await expect(resolveVersion("nitro", "260311")).rejects.toThrow("No release numbers left");
+  });
 });

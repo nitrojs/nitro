@@ -4,6 +4,9 @@ import { queryPage } from 'undocs/src/app/composables/useContent'
 import { useAsyncData } from 'undocs/src/app/composables/useAsyncData'
 import { usePageSEO } from 'undocs/src/app/composables/usePageSEO'
 import MarkdownRenderer from 'undocs/src/app/content/MarkdownRenderer'
+import { useWaitingLogo } from '../utils/headerLogo'
+
+useWaitingLogo()
 
 // Overrides the built-in landing: `docs/index.md` already ships its own hero.
 const { data: page } = await useAsyncData('index', () => queryPage('/'))
@@ -19,12 +22,12 @@ usePageSEO({
 })
 
 // The landing reveals on scroll, which server-renders as inline `opacity: 0` /
-// `width: 0%` that only motion-v can clear — without JS everything below the
+// `clip-path` that only motion-v can clear — without JS everything below the
 // hero would stay invisible. This has to reach the template as a STRING: Vue's
 // compiler rejects a `<style>` tag written in a template, `<noscript>` included.
 const noscriptCss = `<style>
   .landing .reveal { opacity: 1 !important; transform: none !important; }
-  .landing .reveal-bar { width: 100% !important; }
+  .landing .reveal-bar { clip-path: none !important; }
 </style>`
 </script>
 
@@ -37,14 +40,26 @@ const noscriptCss = `<style>
 </template>
 
 <style>
-@font-face {
-  font-family: "Geist Pixels";
-  src: url("../assets/fonts/GeistPixel-Square.woff2") format("woff2");
-  font-weight: 500;
-  font-display: swap;
+.landing h1 {
+  font-size: var(--text-pixel-2);
+  line-height: 1;
 }
 
-.landing h1 {
-  font-family: "Geist Pixels", var(--font-sans);
+@media (min-width: 40rem) {
+  .landing h1 {
+    font-size: var(--text-pixel-3);
+  }
+}
+
+@media (min-width: 80rem) {
+  .landing h1 {
+    font-size: var(--text-pixel-4);
+  }
+}
+
+/* The cubes are the backdrop here; undocs' drifting ashes and grain would
+ * compete with them. */
+#root:has(.landing) .ashes {
+  display: none;
 }
 </style>
