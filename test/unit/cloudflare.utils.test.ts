@@ -562,6 +562,17 @@ describe("resolveRunnerDeps (miniflare)", () => {
     ]);
   });
 
+  it("merges binding lists by binding with first-source precedence", () => {
+    const config = mergeWranglerConfig(
+      { k2: [{ binding: "STREAM", stream: "from-config" }] },
+      { k2: [{ binding: "STREAM" }, { binding: "OTHER", stream: "other" }] }
+    ) as Record<string, any>;
+    expect(config.k2).toEqual([
+      { binding: "STREAM", stream: "from-config" },
+      { binding: "OTHER", stream: "other" },
+    ]);
+  });
+
   it("keeps ordinary JSON arrays with the same binding when merging configs", () => {
     const config = mergeWranglerConfig(
       { vars: { ITEMS: [{ binding: "A", v: 1 }] } },

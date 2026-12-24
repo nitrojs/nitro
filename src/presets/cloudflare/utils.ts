@@ -648,6 +648,7 @@ const BINDING_LIST_KEYS = [
   "vpc_services",
   "vpc_networks",
   "oidc_tokens",
+  "k2",
 ] as const;
 
 const NAME_LIST_KEYS = ["send_email", "ratelimits"] as const;
