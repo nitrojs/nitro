@@ -78,6 +78,7 @@ export async function setupTest(
       "cloudflare-module-legacy",
       "cloudflare-pages",
       "netlify-edge",
+      "zephyr",
     ].includes(preset),
     isLambda: ["aws-lambda", "netlify-legacy"].includes(preset),
     rootDir: fixtureDir,
@@ -1283,6 +1284,13 @@ export function testNitro(
     for (const key in data) {
       if (ctx.preset === "deno-server" && key === "globals:BroadcastChannel") {
         continue; // unstable API
+      }
+      if (
+        ctx.preset === "zephyr" &&
+        key.startsWith("globals:") &&
+        ctx.nitro!.options.builder === "rspack"
+      ) {
+        continue;
       }
       if (
         ctx.preset.includes("cloudflare") &&

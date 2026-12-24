@@ -1,6 +1,12 @@
 import { defineNitroPreset } from "../_utils/preset.ts";
 import type { Nitro } from "nitro/types";
-import { unenvCfExternals, unenvCfNodeCompat } from "../cloudflare/unenv/preset.ts";
+import {
+  unenvCfExternals,
+  unenvCfNodeCompat,
+  unenvCfPrerender,
+} from "../cloudflare/unenv/preset.ts";
+import { cloudflareOutputRewrites } from "../cloudflare/output-plugins.ts";
+import { getCFAssetsDir } from "../cloudflare/utils.ts";
 import { extendEnv } from "../../build/env.ts";
 import { resolve } from "pathe";
 import { importDep } from "../../utils/dep.ts";
@@ -14,7 +20,7 @@ const zephyr = defineNitroPreset(
     output: {
       publicDir: "{{ output.dir }}/client/{{ baseURL }}",
     },
-    exportConditions: ["node"],
+    exportConditions: ["workerd", "worker"],
     minify: false,
     rollupConfig: {
       output: {
@@ -22,6 +28,7 @@ const zephyr = defineNitroPreset(
         exports: "named",
         inlineDynamicImports: false,
       },
+      plugins: [cloudflareOutputRewrites()],
     },
     wasm: {
       lazy: false,
@@ -34,6 +41,9 @@ const zephyr = defineNitroPreset(
       "build:before": (nitro: Nitro) => {
         extendEnv(nitro, unenvCfExternals);
         extendEnv(nitro, unenvCfNodeCompat);
+      },
+      "prerender:init": (prerenderer) => {
+        extendEnv(prerenderer, unenvCfPrerender);
       },
       compiled: async (nitro: Nitro) => {
         if (!nitro.options.zephyr?.deployOnBuild) {
@@ -69,11 +79,14 @@ async function deployToZephyr(nitro: Nitro): Promise<void> {
       deps: nitro.options.deps,
     });
 
+    const { output, rootDir, baseURL } = nitro.options;
     const { deploymentUrl } = await zephyrAgent.uploadOutputToZephyr({
-      rootDir: nitro.options.rootDir,
-      outputDir: nitro.options.output.dir,
-      baseURL: nitro.options.baseURL,
-      publicDir: resolve(nitro.options.output.dir, nitro.options.output.publicDir),
+      rootDir,
+      baseURL,
+      // Zephyr serves the assets of static (non SSR) deployments from the snapshot root
+      ...(nitro.options.static
+        ? { outputDir: resolve(output.dir, getCFAssetsDir(nitro)), ssr: false }
+        : { outputDir: output.dir, publicDir: resolve(output.dir, output.publicDir) }),
     });
     if (deploymentUrl) {
       nitro.logger.success(`[${LOGGER_TAG}] Zephyr deployment succeeded: ${deploymentUrl}`);

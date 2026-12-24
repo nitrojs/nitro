@@ -63,6 +63,54 @@ describe("zephyr preset", () => {
     expect(nitro.logger.success).not.toHaveBeenCalled();
   });
 
+  it("resolves workerd entries of dependencies", async () => {
+    const preset = await getZephyrPreset();
+    expect(preset.exportConditions).toEqual(["workerd", "worker"]);
+  });
+
+  it("stubs `cloudflare:*` modules while prerendering", async () => {
+    const preset = await getZephyrPreset();
+    const prerenderer = {
+      options: { alias: {}, inject: {}, polyfills: [], builtinModules: [], unenv: [] },
+    } as any;
+
+    await preset.hooks!["prerender:init"]?.(prerenderer);
+    const { resolveBuildEnv } = await import("../../src/build/env.ts");
+    const env = await resolveBuildEnv(prerenderer);
+    expect(env.alias["cloudflare:workers"]).toMatch(/_prerender\/workers$/);
+  });
+
+  it("deploys static builds from the public root without a server entry", async () => {
+    const uploadOutputToZephyr = vi.fn().mockResolvedValue({ deploymentUrl: null });
+    importDepMock.mockResolvedValue({ uploadOutputToZephyr });
+
+    const preset = await getZephyrPreset();
+    const nitro = {
+      options: {
+        static: true,
+        rootDir: "/tmp/project",
+        baseURL: "/docs/",
+        output: {
+          dir: "/tmp/zephyr-output",
+          publicDir: "/tmp/zephyr-output/client/docs",
+        },
+      },
+      logger: {
+        info: vi.fn(),
+        success: vi.fn(),
+      },
+    } as any;
+
+    await (preset.commands!.deploy as (nitro: any) => Promise<void>)(nitro);
+
+    expect(uploadOutputToZephyr).toHaveBeenCalledWith({
+      rootDir: "/tmp/project",
+      baseURL: "/docs/",
+      outputDir: "/tmp/zephyr-output/client",
+      ssr: false,
+    });
+  });
+
   it("deploys with the deploy command", async () => {
     const uploadOutputToZephyr = vi.fn().mockResolvedValue({
       deploymentUrl: "https://example.zephyr-cloud.io",
