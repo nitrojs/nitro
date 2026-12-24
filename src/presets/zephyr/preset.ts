@@ -1,3 +1,4 @@
+import { cp, rm } from "node:fs/promises";
 import { defineNitroPreset } from "../_utils/preset.ts";
 import type { Nitro } from "nitro/types";
 import {
@@ -6,9 +7,8 @@ import {
   unenvCfPrerender,
 } from "../cloudflare/unenv/preset.ts";
 import { cloudflareOutputRewrites } from "../cloudflare/output-plugins.ts";
-import { getCFAssetsDir } from "../cloudflare/utils.ts";
 import { extendEnv } from "../../build/env.ts";
-import { resolve } from "pathe";
+import { join, resolve } from "pathe";
 import { importDep } from "../../utils/dep.ts";
 
 export type { ZephyrOptions as PresetOptions } from "./types.ts";
@@ -80,13 +80,14 @@ async function deployToZephyr(nitro: Nitro): Promise<void> {
     });
 
     const { output, rootDir, baseURL } = nitro.options;
+    const publicDir = resolve(output.dir, output.publicDir);
     const { deploymentUrl } = await zephyrAgent.uploadOutputToZephyr({
       rootDir,
       baseURL,
       // Zephyr serves the assets of static (non SSR) deployments from the snapshot root
       ...(nitro.options.static
-        ? { outputDir: resolve(output.dir, getCFAssetsDir(nitro)), ssr: false }
-        : { outputDir: output.dir, publicDir: resolve(output.dir, output.publicDir) }),
+        ? { outputDir: await prepareStaticDir(nitro, publicDir), ssr: false }
+        : { outputDir: output.dir, publicDir }),
     });
     if (deploymentUrl) {
       nitro.logger.success(`[${LOGGER_TAG}] Zephyr deployment succeeded: ${deploymentUrl}`);
@@ -100,4 +101,19 @@ async function deployToZephyr(nitro: Nitro): Promise<void> {
     }
     throw new TypeError(`[${LOGGER_TAG}] ${String(error)}`);
   }
+}
+
+/**
+ * Directory with the public assets under `baseURL`. They are copied when there is a base, as a
+ * parent of the public dir could hold files that must not be uploaded.
+ */
+async function prepareStaticDir(nitro: Nitro, publicDir: string): Promise<string> {
+  const { baseURL, buildDir } = nitro.options;
+  if (baseURL === "/") {
+    return publicDir;
+  }
+  const staticDir = resolve(buildDir, "zephyr");
+  await rm(staticDir, { recursive: true, force: true });
+  await cp(publicDir, join(staticDir, baseURL), { recursive: true });
+  return staticDir;
 }

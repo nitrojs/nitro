@@ -66,7 +66,7 @@ ZEPHYR   https://my-app.zephyrcloud.app
 
 ## CI authentication
 
-Zephyr requires a token for non-interactive deployments. Create an organization-scoped [CI token](https://docs.zephyr-cloud.io/features/ci-tokens) in Zephyr Cloud (**Settings → Tokens → CI Tokens**), store it as a secret in your CI provider and expose it as `ZE_CI_TOKEN`. The example below uses it together with `zephyr.deployOnBuild`.
+Zephyr requires a token for non-interactive deployments. Create an organization-scoped [CI token](https://docs.zephyr-cloud.io/features/ci-tokens) in Zephyr Cloud (**Settings → Tokens → CI Tokens**), store it as a secret named `ZEPHYR_CI_TOKEN` in your CI provider and expose it as the `ZE_CI_TOKEN` environment variable. The example below uses it together with `zephyr.deployOnBuild`.
 
 ```yaml [.github/workflows/deploy.yml]
 name: Deploy with Zephyr
@@ -89,7 +89,7 @@ jobs:
       - run: npm run build
 ```
 
-CI tokens are supported on GitHub Actions, GitLab CI/CD and EAS Build. Deployments are attributed to the person who triggered the pipeline, who needs a [linked Git provider account](https://docs.zephyr-cloud.io/features/git-providers) on GitHub and GitLab.
+CI tokens are supported on GitHub Actions, GitLab CI/CD and EAS Build. On GitHub and GitLab, deployments are attributed to the person who triggered the pipeline, who needs a [linked Git provider account](https://docs.zephyr-cloud.io/features/git-providers). On EAS Build, they are attributed to the author or committer email of the commit, which must belong to an active member of your Zephyr organization.
 
 ::note
 Personal tokens (`ZE_SECRET_TOKEN`) and server tokens (`ZE_SERVER_TOKEN`) still work, but Zephyr plans to deprecate them for deployments. `ZE_SECRET_TOKEN` takes precedence over `ZE_CI_TOKEN`, so remove it when [migrating to CI tokens](https://docs.zephyr-cloud.io/migrations/ci-token-migration).

@@ -1,4 +1,7 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, relative } from "pathe";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 const ZEPHYR_PRESET_PATH = "../../src/presets/zephyr/preset.ts";
 
@@ -80,36 +83,69 @@ describe("zephyr preset", () => {
     expect(env.alias["cloudflare:workers"]).toMatch(/_prerender\/workers$/);
   });
 
-  it("deploys static builds from the public root without a server entry", async () => {
-    const uploadOutputToZephyr = vi.fn().mockResolvedValue({ deploymentUrl: null });
-    importDepMock.mockResolvedValue({ uploadOutputToZephyr });
-
-    const preset = await getZephyrPreset();
-    const nitro = {
-      options: {
-        static: true,
-        rootDir: "/tmp/project",
-        baseURL: "/docs/",
-        output: {
-          dir: "/tmp/zephyr-output",
-          publicDir: "/tmp/zephyr-output/client/docs",
-        },
-      },
-      logger: {
-        info: vi.fn(),
-        success: vi.fn(),
-      },
-    } as any;
-
-    await (preset.commands!.deploy as (nitro: any) => Promise<void>)(nitro);
-
-    expect(uploadOutputToZephyr).toHaveBeenCalledWith({
-      rootDir: "/tmp/project",
+  it.each([
+    { layout: "default", baseURL: "/", publicDir: ".output/client", files: ["index.html"] },
+    {
+      layout: "default",
       baseURL: "/docs/",
-      outputDir: "/tmp/zephyr-output/client",
-      ssr: false,
-    });
-  });
+      publicDir: ".output/client/docs",
+      files: ["docs/index.html"],
+    },
+    {
+      layout: "custom",
+      baseURL: "/docs/",
+      publicDir: ".output/assets",
+      files: ["docs/index.html"],
+    },
+    // The parent of the public dir is the project root, which must not be uploaded
+    { layout: "project", baseURL: "/dist/", publicDir: "dist", files: ["dist/index.html"] },
+  ])(
+    "deploys only public assets of static builds ($layout layout, base $baseURL)",
+    async ({ baseURL, publicDir, files }) => {
+      const rootDir = await mkdtemp(join(tmpdir(), "nitro-zephyr-"));
+      onTestFinished(() => rm(rootDir, { recursive: true, force: true }));
+      await mkdir(join(rootDir, publicDir), { recursive: true });
+      await writeFile(join(rootDir, publicDir, "index.html"), "hello");
+      await writeFile(join(rootDir, ".env"), "SECRET=1");
+      const buildDir = join(rootDir, "node_modules/.nitro");
+      await mkdir(join(buildDir, "zephyr"), { recursive: true });
+      await writeFile(join(buildDir, "zephyr/stale.html"), "stale");
+
+      const uploaded: string[] = [];
+      const uploadOutputToZephyr = vi.fn(async ({ outputDir }: { outputDir: string }) => {
+        const entries = await readdir(outputDir, { recursive: true, withFileTypes: true });
+        for (const entry of entries) {
+          if (entry.isFile()) {
+            uploaded.push(relative(outputDir, join(entry.parentPath, entry.name)));
+          }
+        }
+        return { deploymentUrl: null };
+      });
+      importDepMock.mockResolvedValue({ uploadOutputToZephyr });
+
+      const preset = await getZephyrPreset();
+      const nitro = {
+        options: {
+          static: true,
+          rootDir,
+          buildDir,
+          baseURL,
+          output: { dir: join(rootDir, ".output"), publicDir: join(rootDir, publicDir) },
+        },
+        logger: { info: vi.fn(), success: vi.fn() },
+      } as any;
+
+      await (preset.commands!.deploy as (nitro: any) => Promise<void>)(nitro);
+
+      expect(uploaded).toEqual(files);
+      expect(uploadOutputToZephyr).toHaveBeenCalledWith({
+        rootDir,
+        baseURL,
+        outputDir: baseURL === "/" ? join(rootDir, publicDir) : join(buildDir, "zephyr"),
+        ssr: false,
+      });
+    }
+  );
 
   it("deploys with the deploy command", async () => {
     const uploadOutputToZephyr = vi.fn().mockResolvedValue({
