@@ -1,0 +1,105 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="204" viewBox="0 0 720 204" fill="none" role="img" aria-labelledby="title desc">
+  <title id="title">Dependencies on demand</title>
+  <desc id="desc">Nitro installs unstorage for useKV(), ioredis for the Redis driver, db0 for useDatabase(), and vite for the Vite builder.</desc>
+  <style>
+    svg { color: #202024; }
+    text { fill: currentColor; text-anchor: middle; font: 600 22px system-ui, sans-serif; }
+    .heading { fill: #65656c; font: 600 15px system-ui, sans-serif; letter-spacing: 1.8px; }
+    .code { font: 20px ui-monospace, monospace; }
+    .pink { color: #d6206b; }
+    .stage, .burst { display: none; }
+    @media (prefers-color-scheme: dark) {
+      svg { color: #f4f4f5; }
+      .heading { fill: #b6b6bf; }
+      .pink { color: #ff5797; }
+    }
+    @media (prefers-reduced-motion: no-preference) {
+      .stage, .burst { display: inline; }
+      .row { transform: translateY(104px); animation: scene 9.6s linear infinite; }
+      .code { font-size: 26px; animation: type 9.6s steps(14) infinite; }
+      .arrow { animation: zip 9.6s ease-out infinite; }
+      .package { animation: pop 9.6s ease-out infinite; }
+      .package text { font-size: 29px; }
+      .burst { animation: flash 9.6s ease-out infinite; }
+      .row, .row * { animation-delay: var(--delay, 0s); }
+    }
+    @keyframes scene {
+      0%, 22% { opacity: 1; }
+      25%, 100% { opacity: 0; }
+    }
+    @keyframes type {
+      0% { clip-path: inset(0 100% 0 0); }
+      5%, 100% { clip-path: inset(0); }
+    }
+    @keyframes zip {
+      0%, 5% { opacity: 0; transform: translateX(-36px); }
+      8%, 100% { opacity: 1; transform: translateX(0); }
+    }
+    @keyframes pop {
+      0%, 8% { opacity: 0; transform: scale(.65); }
+      10% { opacity: 1; transform: scale(1.09); }
+      12%, 100% { opacity: 1; transform: scale(1); }
+    }
+    @keyframes flash {
+      0%, 8% { opacity: 0; transform: scale(.7); }
+      10% { opacity: 1; }
+      14%, 100% { opacity: 0; transform: scale(1.2); }
+    }
+  </style>
+  <defs>
+    <linearGradient id="speed">
+      <stop stop-color="#9b5cff"/><stop offset=".55" stop-color="#ed3293"/><stop offset="1" stop-color="#ff7246"/>
+    </linearGradient>
+    <g id="arrow" stroke="url(#speed)" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M340 0H388M378-10 388 0 378 10M328-6h10M326 6h7"/>
+    </g>
+    <g id="added">
+      <circle r="13" fill="currentColor"/>
+      <path d="m-6 0 4 4 8-8" stroke="white" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+    <path id="spark" fill="currentColor" d="M0-12Q1-1 10 0Q1 1 0 12Q-1 1-10 0Q-1-1 0-12"/>
+    <g id="sparks" class="pink">
+      <use href="#spark" x="112" y="-36"/><use href="#spark" x="-114" y="31"/>
+      <use href="#spark" transform="translate(94 -46) scale(.5)"/>
+      <use href="#spark" transform="translate(-94 42) scale(.5)"/>
+    </g>
+  </defs>
+  <text class="heading" x="158" y="27">YOU USE</text>
+  <text class="heading" x="564" y="27">NITRO INSTALLS</text>
+  <g class="stage">
+    <rect x="12" y="66" width="292" height="76" rx="14" fill="currentColor" fill-opacity=".05"/>
+    <rect class="pink" x="426" y="66" width="276" height="76" rx="14" fill="currentColor" fill-opacity=".09"/>
+  </g>
+  <g class="row" transform="translate(0 62)">
+    <text class="code" x="158" y="8">useKV<tspan class="pink">()</tspan></text>
+    <use class="arrow" href="#arrow"/>
+    <g transform="translate(564 0)">
+      <g class="package"><use class="pink" href="#added" x="-91"/><text x="19" y="9">unstorage</text></g>
+      <use class="burst" href="#sparks"/>
+    </g>
+  </g>
+  <g class="row" transform="translate(0 102)" style="--delay: -7.2s">
+    <text class="code" x="158" y="8">driver: <tspan class="pink">'redis'</tspan></text>
+    <use class="arrow" href="#arrow"/>
+    <g transform="translate(564 0)">
+      <g class="package"><use class="pink" href="#added" x="-68"/><text x="19" y="9">ioredis</text></g>
+      <use class="burst" href="#sparks"/>
+    </g>
+  </g>
+  <g class="row" transform="translate(0 142)" style="--delay: -4.8s">
+    <text class="code" x="158" y="8">useDatabase<tspan class="pink">()</tspan></text>
+    <use class="arrow" href="#arrow"/>
+    <g transform="translate(564 0)">
+      <g class="package"><use class="pink" href="#added" x="-42"/><text x="19" y="9">db0</text></g>
+      <use class="burst" href="#sparks"/>
+    </g>
+  </g>
+  <g class="row" transform="translate(0 182)" style="--delay: -2.4s">
+    <text class="code" x="158" y="8">builder: <tspan class="pink">'vite'</tspan></text>
+    <use class="arrow" href="#arrow"/>
+    <g transform="translate(564 0)">
+      <g class="package"><use class="pink" href="#added" x="-44"/><text x="19" y="9">vite</text></g>
+      <use class="burst" href="#sparks"/>
+    </g>
+  </g>
+</svg>

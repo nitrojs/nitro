@@ -18,8 +18,8 @@ importers:
         specifier: ^2.13.0
         version: 2.15.0(@vueuse/core@15.1.0(vue@3.5.48))(vue@3.5.48)
       undocs:
-        specifier: npm:undocs-nightly@0.10.1-20261222-180432-a584e2f
-        version: undocs-nightly@0.10.1-20261222-180432-a584e2f(@oxc-project/types@0.163.0)(csstype@3.2.4)(dotenv@17.4.2)(giget@3.3.2)(jiti@2.7.0)(lightningcss@1.33.0)(rolldown@1.5.1)
+        specifier: npm:undocs-nightly@0.10.1-20261222-223529-567c8b7
+        version: undocs-nightly@0.10.1-20261222-223529-567c8b7(@oxc-project/types@0.163.0)(csstype@3.2.4)(dotenv@17.4.2)(giget@3.3.2)(jiti@2.7.0)(lightningcss@1.33.0)(rolldown@1.5.1)
       vgpu:
         specifier: 0.7.0
         version: 0.7.0
@@ -1045,8 +1045,8 @@ packages:
   ufo@1.6.4:
     resolution: {integrity: sha512-JFNbkD1Svwe0KvGi8GOeLcP4kAWQ609twvCdcHxq1oSL8svv39ZuSvajcD8B+5D0eL4+s1Is2D/O6KN3qcTeRA==}
 
-  undocs-nightly@0.10.1-20261222-180432-a584e2f:
-    resolution: {integrity: sha512-8XRz82s7WQwHjpcZit1OLyPz9VfiM7tUoPKiOLkSpvKiiubbYb358QIdshnEz2xJ8QVNZIUQPcATwMcR7cPelA==}
+  undocs-nightly@0.10.1-20261222-223529-567c8b7:
+    resolution: {integrity: sha512-lw+8S14Nm1dcnGvRwr0R1RS9zGJZlg9UumnF/JnNFYoxRR0Zn6IUXg2GZLAZZQ+Vdjksxsu0AjGHXT11/aKzJg==}
     hasBin: true
 
   unhead@3.5.5:
@@ -2030,7 +2030,7 @@ snapshots:
 
   ufo@1.6.4: {}
 
-  undocs-nightly@0.10.1-20261222-180432-a584e2f(@oxc-project/types@0.163.0)(csstype@3.2.4)(dotenv@17.4.2)(giget@3.3.2)(jiti@2.7.0)(lightningcss@1.33.0)(rolldown@1.5.1):
+  undocs-nightly@0.10.1-20261222-223529-567c8b7(@oxc-project/types@0.163.0)(csstype@3.2.4)(dotenv@17.4.2)(giget@3.3.2)(jiti@2.7.0)(lightningcss@1.33.0)(rolldown@1.5.1):
     dependencies:
       '@floating-ui/dom': 1.8.1
       '@fontsource-variable/geist': 5.3.1

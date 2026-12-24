@@ -1,20 +1,23 @@
 ---
 seo:
-  title: Build Full-Stack Servers
-  description: Nitro builds production-ready servers that run anywhere. Write API routes, then deploy the same codebase to Node.js, Bun, Deno, or serverless, with zero configuration.
+  title: One Standard Server for Everything You Build
+  description: One standard server for APIs, full-stack apps and agentic workflows. Bring any framework and deploy the same codebase to Node.js, Bun, Deno, edge or serverless.
 ---
 
 ::page-hero{orientation="horizontal"}
 
 :hero-cubes
 
+#headline
+:release-link{to="/blog/v3" label="Nitro v3 is stable"}
+
 #title
 Standard [Server]{.text-brand}
 
 #description
-Nitro builds production-ready servers that run anywhere.
+From APIs to full-stack apps to agentic workflows.
 
-Write API routes, then deploy the same codebase to Node.js, Bun, Deno, or serverless, with zero configuration.
+Build on web standards with any framework, and deploy the same codebase anywhere.
 
 #links
 :app-hero-links
@@ -25,62 +28,24 @@ Write API routes, then deploy the same codebase to Node.js, Bun, Deno, or server
 # `animateFrom` is only where each counter starts spinning. It is a visual
 # effect with no meaning, never a real measurement.
 stats:
-  - value: "4.5 kB"
-    label: Gzipped output
+  - value: "~150 ms"
+    label: Minimal build
+    animateFrom: 900
+  - value: "< 50 ms"
+    label: Route reload
+    animateFrom: 350
+  - value: "4.6 kB"
+    label: Gzipped server
     animateFrom: 100
-  - value: "0"
-    label: Runtime deps
-    animateFrom: 35
   - value: "25+"
     label: Deploy targets
     animateFrom: 0
-  - value: "< 50 ms"
-    label: Cold start
-    animateFrom: 350
 ---
-::
-
-::feature-section
----
-eyebrow: Routing
-link: /docs/routing
-link-label: Routing docs
-points:
-  - Routes are compiled no runtime router ships in the bundle
-  - Dynamic params, wildcards and per-method files
-  - Route groups organize files without changing URLs
----
-#title
-Files in, Routes out
-
-#description
-Drop a file in `routes/` and it becomes a route. Append the HTTP method to the filename to scope it, nest folders for path params, and wrap a folder in parentheses to group routes without touching the URL.
-
-#visual
-  :::route-map
-  ---
-  dir: routes/
-  routes:
-    - file: hello.get.ts
-      method: GET
-      route: /hello
-    - file: hello.post.ts
-      method: POST
-      route: /hello
-    - file: api/test.ts
-      route: /api/test
-    - file: api/[org]/[repo].ts
-      route: /api/:org/:repo
-    - file: (admin)/users.ts
-      route: /users
-  ---
-  :::
 ::
 
 ::feature-section
 ---
 eyebrow: Server entry
-reverse: true
 link: /docs/server-entry
 link-label: Server entry docs
 ---
@@ -88,10 +53,22 @@ link-label: Server entry docs
 Bring your own framework
 
 #description
-Any framework that speaks the Web `fetch(request): Response` interface can be your server entry export it from `server.ts` and it runs for every request before routes are matched. Node-style `(req, res)` frameworks work too: name the file `server.node.ts` and Nitro adapts it.
+Any framework that speaks the Web `fetch(request): Response` interface can be your server entry. Export it from `server.ts` and it runs for every request before routes are matched. Node-style `(req, res)` frameworks work too: name the file `server.node.ts` and Nitro adapts it.
 
 #visual
   :::tabs
+    ::::tab{label="Fetch" icon="i-lucide-globe"}
+    ```ts [server.ts]
+    import { defineServerEntry } from "nitro";
+
+    export default defineServerEntry({
+      fetch(req) {
+        return new Response("Hello from Nitro!");
+      },
+    });
+    ```
+    ::::
+
     ::::tab{label="H3" icon="i-unjs-h3"}
     ```ts [server.ts]
     import { H3 } from "h3";
@@ -146,19 +123,125 @@ Any framework that speaks the Web `fetch(request): Response` interface can be yo
 
 ::feature-section
 ---
+eyebrow: Full-stack
+reverse: true
+link: /docs/vite
+link-label: Vite docs
+points:
+  - API routes and server rendering next to your frontend
+  - One dev server and one production build
+  - Works with React, Vue, Solid, TanStack Start and more
+---
+#title
+Your frontend, with a server
+
+#description
+Add the `nitro/vite` plugin to the Vite app you already have. Your frontend and server share the same project, and deploy together. Prefer Rsbuild? There is a [plugin](/docs/rsbuild) for that too.
+
+#visual
+  :::code-group
+    ```ts [vite.config.ts]
+    import { defineConfig } from "vite";
+    import react from "@vitejs/plugin-react";
+    import { nitro } from "nitro/vite";
+
+    export default defineConfig({
+      plugins: [react(), nitro({ serverDir: "./server" })],
+    });
+    ```
+
+    ```ts [server/api/hello.ts]
+    import { defineHandler } from "nitro";
+
+    export default defineHandler(() => {
+      return { message: "Hello from the API!" };
+    });
+    ```
+  :::
+::
+
+::feature-section
+---
+eyebrow: Routing
+link: /docs/routing
+link-label: Routing docs
+points:
+  - Routes are compiled into the server at build time
+  - Dynamic params, wildcards and per-method files
+  - Route rules add caching, redirects, proxies and headers by pattern
+---
+#title
+Files in, Routes out
+
+#description
+Filesystem routing is optional. Set `serverDir`, drop a file in `routes/` and it becomes a route. Append the HTTP method to the filename to scope it, nest folders for path params, and wrap a folder in parentheses to group routes without touching the URL.
+
+#visual
+  :::route-map
+  ---
+  dir: server/routes/
+  routes:
+    - file: hello.get.ts
+      method: GET
+      route: /hello
+    - file: hello.post.ts
+      method: POST
+      route: /hello
+    - file: api/test.ts
+      route: /api/test
+    - file: api/[org]/[repo].ts
+      route: /api/:org/:repo
+    - file: (admin)/users.ts
+      route: /users
+  ---
+  :::
+::
+
+::feature-section
+---
+eyebrow: Development
+reverse: true
+link: /docs/cli
+link-label: CLI docs
+points:
+  - Route changes reload in milliseconds
+  - Agents can request any route without starting a server
+  - Run from source with no build step (experimental)
+---
+#title
+Edit, reload, done
+
+#description
+The dev server starts fast and picks up route changes almost instantly. Use `nitro fetch` to call a route straight from the terminal, or `nitro serve` to run your sources without a builder.
+
+#visual
+  ```sh [Terminal]
+  # Start the dev server
+  npx nitro dev
+
+  # Request a route, with or without a running server
+  npx nitro fetch /api/hello
+
+  # Run from source, without a build step
+  npx nitro serve
+  ```
+::
+
+::feature-section
+---
 eyebrow: Deploy
 link: /deploy
 link-label: All deploy targets
 points:
-  - Providers are auto-detected in CI no adapter to install
-  - Switch targets with a single `preset` option
+  - Providers are auto-detected in CI, with no adapter to install
+  - Switch targets with a single preset option
   - Compatibility dates keep provider behavior stable over time
 ---
 #title
 One codebase, every platform
 
 #description
-The same server builds for Node.js, Deno, Bun, edge workers and serverless functions. Nitro emits the output format each host expects, so moving between them requires no code changes!
+The same server builds for Node.js, Deno, Bun, edge workers and serverless functions. Nitro emits the output format each host expects, so you can switch hosts without rewriting your server.
 
 #visual
   :::deploy-grid
@@ -224,14 +307,14 @@ A production build of a minimal Nitro server is three files with nothing to inst
   unitLabel: 1 square = 100 B
   data:
     - label: Unminified
-      value: 20.3
-      display: 20.3 kB
+      value: 20.8
+      display: 20.8 kB
     - label: Minified
       value: 11
-      display: "< 11 kB"
+      display: 11 kB
     - label: Minified + gzipped
-      value: 4.5
-      display: 4.5 kB
+      value: 4.6
+      display: 4.6 kB
       highlight: true
   ---
   :::
@@ -251,10 +334,10 @@ points:
 Caching that follows your storage
 
 #description
-Wrap a handler or any async function and Nitro caches its result on the same storage layer your app already uses memory in development, then Redis, Cloudflare KV, a Vercel Blob store or the filesystem in production. Same code, different backend.
+Wrap a handler or any async function and Nitro caches its result on the same storage layer your app already uses: memory by default, then Redis, Cloudflare KV, Vercel Blob or the filesystem when you configure it. Same code, different backend.
 
 #visual
-  ```ts [routes/stars.ts]
+  ```ts [server/routes/stars.ts]
   import { defineCachedHandler } from "nitro/cache";
 
   export default defineCachedHandler(
@@ -272,7 +355,7 @@ Wrap a handler or any async function and Nitro caches its result on the same sto
 ---
 eyebrow: Included
 title: Everything a server needs
-description: The pieces most apps reach for ship with Nitro, and every one of them behaves the same on every deployment target.
+description: The pieces most apps reach for ship with Nitro, with the same API across deployment targets. Only what you use goes into the bundle.
 features:
   - title: KV Storage
     description: One key-value API over the filesystem, Redis, Cloudflare KV and more.
@@ -306,13 +389,14 @@ features:
     icon: image
     to: /docs/assets
   - title: Renderer
-    description: A catch-all handler for unmatched routes SSR, SPA shells or plain HTML.
+    description: A catch-all handler for unmatched routes, for SSR, SPA shells or plain HTML.
     icon: html
     to: /docs/renderer
-  - title: Lifecycle
-    description: Every layer a request passes through, in order, and where to intercept it.
+  - title: Tracing
+    description: Events for requests, middleware, storage and database calls, viewable in your terminal.
     icon: pulse
-    to: /docs/lifecycle
+    badge: Experimental
+    to: /config/features#tracinglogger
 ---
 ::
 

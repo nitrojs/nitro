@@ -1,15 +1,54 @@
-[![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/nitrojs/nitro)
-
 # Nitro
 
 > [!NOTE]
-> You’re viewing the **v3** branch.
-> For the current stable release, see [Nitro v2](https://github.com/nitrojs/nitro/tree/v2).
+> Nitro v3 is stable! Read the [release post](https://nitro.build/blog/v3) and the [migration guide](https://nitro.build/docs/migration).
+> Looking for v2? See [nitrojs/nitro-v2](https://github.com/nitrojs/nitro-v2).
 
-**Nitro** extends your Vite app with a **production-ready server**, designed to run **anywhere**.
-Add server routes, deploy across multiple platforms, and enjoy a **zero-config** experience.
+**Nitro** is one standard server for APIs, full-stack apps and agentic workflows.
+Bring any framework, add it to your Vite app or use it on its own, and deploy **anywhere**.
 
-📘 **Docs:** [https://nitro.build](https://nitro.build)
+## Getting Started
+
+Create a new project:
+
+```sh
+npx nitro@latest create
+```
+
+Or start from scratch with a single file. Install `nitro`:
+
+```sh
+npm install nitro
+```
+
+Create a `server.ts`:
+
+```ts
+import { defineServerEntry } from "nitro";
+
+export default defineServerEntry({
+  fetch(request) {
+    return new Response("Hello from Nitro!");
+  },
+});
+```
+
+Then start the development server:
+
+```sh
+npx nitro dev
+```
+
+When you are ready to deploy, run `npx nitro build`. The output works on Node.js by default, and [deployment presets](https://nitro.build/deploy) cover Bun, Deno, Cloudflare, Vercel, Netlify, AWS and more.
+
+Already have a Vite app? [Add Nitro as a plugin](https://nitro.build/docs/vite#add-to-a-vite-project).
+
+## Learn More
+
+- [Documentation](https://nitro.build/docs)
+- [Examples](https://nitro.build/examples)
+- [Deploy](https://nitro.build/deploy)
+- [Discord](https://discord.nitro.build)
 
 ## Contributing
 
