@@ -2,7 +2,7 @@ import type { Nitro } from "nitro/types";
 import type { DevEnvironment, ViteDevServer } from "vite";
 import { basename, dirname, join, normalize } from "pathe";
 import { scanHandlers } from "../../scan.ts";
-import { onWatchError } from "../../utils/watch.ts";
+import { createWatcher, onWatchError } from "../../utils/watch.ts";
 
 const serverEntryRe = /^server\.[mc]?[jt]sx?$/;
 const watchReloadEvents = new Set(["add", "addDir", "unlink", "unlinkDir"]);
@@ -32,19 +32,20 @@ export function watchScanDirs(nitro: Nitro, server: ViteDevServer, onChange: () 
     );
   };
 
-  // Reuse vite's watcher (root is already watched) to avoid extra system watchers
-  server.watcher.on("error", (error) => onWatchError(nitro, error));
-  server.watcher.add(
-    [...scanDirs, ...publicDirs].filter((dir) => !dir.startsWith(server.config.root + "/"))
-  );
-  server.watcher.on("all", (event, path) => {
+  const onEvent = (event: string, path: string) => {
     if (
       (watchReloadEvents.has(event) && shouldReload(path)) ||
       ((event === "addDir" || event === "unlinkDir") && publicDirs.includes(normalize(path)))
     ) {
       onChange();
     }
-  });
+  };
+
+  // Reuse vite's watcher (root is already watched) to avoid extra system watchers
+  server.watcher.on("error", (error) => onWatchError(nitro, error));
+  server.watcher.on("all", onEvent);
+  watchOutsideRoot(nitro, server, [...scanDirs, ...publicDirs], onEvent);
+
   nitro.hooks.hook("build:reload", () => onChange());
 }
 
@@ -55,4 +56,35 @@ export async function rescanHandlers(nitro: Nitro, env: DevEnvironment): Promise
   await scanHandlers(nitro);
   nitro.routing.sync();
   env.moduleGraph.invalidateAll();
+}
+
+/**
+ * Watches the dirs outside of the vite root until vite's watcher is closed. Vite bundles chokidar
+ * v3, which misses most of the paths that do not exist yet when they are added.
+ */
+function watchOutsideRoot(
+  nitro: Nitro,
+  server: ViteDevServer,
+  dirs: string[],
+  onEvent: (event: string, path: string) => void
+): void {
+  const watchOptions = server.config.server.watch;
+  const outsideDirs = dirs.filter((dir) => !dir.startsWith(server.config.root + "/"));
+  if (watchOptions === null || outsideDirs.length === 0) {
+    return;
+  }
+  const watcher = createWatcher(nitro, outsideDirs, {
+    ignoreInitial: true,
+    // A file removed and re-added within 100ms is reported as a `change` with `atomic`
+    atomic: false,
+    usePolling: watchOptions?.usePolling,
+    interval: watchOptions?.interval,
+    binaryInterval: watchOptions?.binaryInterval,
+  }).on("all", onEvent);
+
+  // Nitro can outlive the server (`server.restart()`)
+  const closeViteWatcher = server.watcher.close.bind(server.watcher);
+  server.watcher.close = async () => {
+    await Promise.all([closeViteWatcher(), watcher.close()]);
+  };
 }

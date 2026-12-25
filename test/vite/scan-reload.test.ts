@@ -112,3 +112,44 @@ describe("vite: deleted public asset", () => {
     expect(await publicAssetCase.observe(fetchPath)).toEqual(publicAssetCase.removed);
   });
 });
+
+describe("vite: scan dirs outside of the vite root", () => {
+  const tmpDir = fileURLToPath(new URL(".tmp", import.meta.url));
+
+  test.each([
+    { title: "a missing server dir", file: "server/api/added.ts", path: "/api/added" },
+    { title: "a missing layer dir", file: "layers/a/server/routes/added.ts", path: "/added" },
+    { title: "an empty server dir", dir: "server", file: "server/routes/added.ts", path: "/added" },
+    { title: "a missing public dir", file: "server/public/added.txt", path: "/added.txt" },
+  ])("picks up a file added to $title", async ({ dir, file, path }) => {
+    mkdirSync(tmpDir, { recursive: true });
+    const rootDir = mkdtempSync(join(tmpDir, "scan-outside-"));
+    writeFiles(rootDir, { "app/package.json": JSON.stringify({ type: "module" }) });
+    if (dir) {
+      mkdirSync(join(rootDir, dir));
+    }
+    const server = await createServer({
+      root: join(rootDir, "app"),
+      configFile: false,
+      logLevel: "warn",
+      server: { host: "127.0.0.1", port: 0 },
+      plugins: [nitro({ serverDir: "../server", scanDirs: ["../layers/a/server"] })],
+    });
+    try {
+      await server.listen();
+      const { port } = server.httpServer!.address() as { port: number };
+      const fetchStatus = async () => {
+        const res = await fetch(`http://127.0.0.1:${port}${path}`);
+        return [res.status, res.ok && (await res.text())];
+      };
+      expect(await fetchStatus()).toEqual([404, false]);
+
+      const contents = file.endsWith(".ts") ? `export default () => "added";` : "added";
+      writeFiles(rootDir, { [file]: contents });
+      await expect.poll(fetchStatus, { timeout: 10_000, interval: 100 }).toEqual([200, "added"]);
+    } finally {
+      await server.close();
+      rmSync(rootDir, { recursive: true, force: true });
+    }
+  });
+});
