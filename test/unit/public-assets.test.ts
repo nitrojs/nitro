@@ -9,10 +9,7 @@ import type { Nitro } from "nitro/types";
 
 import publicAssets from "../../src/build/virtual/public-assets.ts";
 import { ENCODING_EXTS as WRITTEN_EXTS } from "../../src/utils/compress.ts";
-import {
-  createPublicAssetsLookup,
-  ENCODING_EXTS,
-} from "../../src/runtime/internal/public-assets.ts";
+import { ENCODING_EXTS } from "../../src/runtime/internal/public-assets.ts";
 import { readAsset as readNode } from "../../src/runtime/internal/public-assets-node.ts";
 import { readAsset as readInline } from "../../src/runtime/internal/public-assets-inline.ts";
 import { evalPublicAssets, loadPublicAssets, servedFile } from "./_public-assets.ts";
@@ -163,10 +160,10 @@ describe("virtual/public-assets without serveStatic", () => {
   });
 
   it("selects the reader of serveStatic", () => {
-    const code = (serveStatic: unknown) =>
+    const code = (serveStatic: unknown, dev = false) =>
       (
         publicAssets({
-          options: { serveStatic, baseURL: "/", publicAssets: [] },
+          options: { dev, serveStatic, baseURL: "/", publicAssets: [] },
         } as unknown as Nitro).find((t) => t.id === "#nitro/virtual/public-assets")!
           .template as () => string
       )();
@@ -174,6 +171,8 @@ describe("virtual/public-assets without serveStatic", () => {
     expect(code("node")).toContain(`from '#nitro/runtime/public-assets-node'`);
     expect(code("inline")).toContain(`from '#nitro/runtime/public-assets-inline'`);
     expect(code(false)).not.toContain("#nitro/runtime/");
+    expect(code(true)).not.toContain("public-assets-dev");
+    expect(code(true, true)).toContain(`from '#nitro/runtime/public-assets-dev'`);
   });
 });
 
@@ -355,49 +354,6 @@ describe("virtual/public-assets lookup", () => {
     expect(isPublicAssetBaseURL("/_nuxt/entry.js")).toBe(true);
     expect(isPublicAssetBaseURL("/robots.txt")).toBe(false);
     expect(isPublicAssetBaseURL("/api/hello")).toBe(false);
-  });
-
-  it("treats entries whose file is absent as missing when `exists` is provided", () => {
-    const present = new Set(["/a.txt", "/docs/index.html", "/b.css.br"]);
-    const lookup = createPublicAssetsLookup(
-      {
-        "/a.txt": { type: "text/plain", etag: "", mtime: "", size: 0, path: "/a.txt" },
-        "/docs/index.html": {
-          type: "text/html",
-          etag: "",
-          mtime: "",
-          size: 0,
-          path: "/docs/index.html",
-        },
-        "/b.css": {
-          type: "text/css",
-          path: "/b.css",
-          variants: { br: { etag: '"br"', mtime: "", size: 1 } },
-        },
-      },
-      (path) => present.has(path)
-    );
-    expect(lookup.hasAsset("/a.txt")).toBe(true);
-    expect(lookup.isAssetFile("/docs")).toBe(true);
-    expect(lookup.hasEncodedVariants("/b.css")).toBe(true);
-
-    present.delete("/a.txt");
-    present.delete("/docs/index.html");
-    present.delete("/b.css.br");
-    expect(lookup.hasAsset("/a.txt")).toBe(false);
-    expect(lookup.isAssetFile("/a.txt")).toBe(false);
-    expect(lookup.resolveAsset("/a.txt", [""])).toBeUndefined();
-    expect(lookup.hasAsset("/docs")).toBe(false);
-    expect(lookup.isAssetFile("/docs")).toBe(false);
-    expect(lookup.isAssetFile("/docs/")).toBe(false);
-    expect(lookup.resolveAsset("/docs", [""])).toBeUndefined();
-    expect(lookup.hasAsset("/b.css")).toBe(false);
-    expect(lookup.hasEncodedVariants("/b.css")).toBe(false);
-    expect(lookup.isAssetFile("/b.css.br")).toBe(false);
-
-    present.add("/a.txt");
-    expect(lookup.hasAsset("/a.txt")).toBe(true);
-    expect(servedFile(lookup.resolveAsset("/a.txt", [""]))).toBe("/a.txt");
   });
 });
 

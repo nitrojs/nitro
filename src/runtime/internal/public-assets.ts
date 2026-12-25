@@ -27,10 +27,7 @@ export interface PublicAssetsLookup {
   resolveAsset(id: string, encodings: readonly string[]): ServedAsset | undefined;
 }
 
-export function createPublicAssetsLookup(
-  manifest: Record<string, Entry>,
-  exists?: (path: string) => boolean
-): PublicAssetsLookup {
+export function createPublicAssetsLookup(manifest: Record<string, Entry>): PublicAssetsLookup {
   // Request paths are new strings: a `Map` finds them faster than the keys of a large object
   let entries: Map<string, Entry> | undefined;
   // Directory request ids (`/docs`, `/`) to the id of their `index.html`
@@ -53,30 +50,6 @@ export function createPublicAssetsLookup(
     return entries;
   }
 
-  function isLive(entry: Entry | undefined): boolean {
-    return entry?.etag !== undefined && (!exists || exists(entry.path));
-  }
-
-  function hasLiveVariant(entry: Entry | undefined): boolean {
-    if (!entry?.variants) {
-      return false;
-    }
-    if (!exists) {
-      return true;
-    }
-    for (const encoding in entry.variants) {
-      const ext = ENCODING_EXTS[encoding];
-      if (ext && exists(entry.path + ext)) {
-        return true;
-      }
-    }
-    return false;
-  }
-
-  function liveServed(served: ServedAsset | undefined): ServedAsset | undefined {
-    return served && (!exists || exists(served.asset.path)) ? served : undefined;
-  }
-
   // Compressed copy requested by its own name (`/foo.css.br`), served as is. It runs for every
   // request that is not an asset, so the extensions of `ENCODING_EXTS` are inlined behind a check
   // of the position of their dot: a loop, or `endsWith` for each of them, is slower.
@@ -95,38 +68,25 @@ export function createPublicAssetsLookup(
     if (encoding) {
       const plainId = id.slice(0, -ENCODING_EXTS[encoding]!.length);
       const entry = entries!.get(plainId);
-      return liveServed(entry && serve(plainId, entry, encoding));
+      return entry && serve(plainId, entry, encoding);
     }
   }
 
   return {
     hasAsset(id: string): boolean {
-      const map = entries || load();
-      if (!exists) {
-        return map.has(id) || !!resolveCopy(id);
-      }
-      const entry = map.get(id);
-      const indexId = dirs.get(id);
-      const index = indexId ? map.get(indexId) : undefined;
-      return (
-        isLive(entry) ||
-        hasLiveVariant(entry) ||
-        isLive(index) ||
-        hasLiveVariant(index) ||
-        !!resolveCopy(id)
-      );
+      return (entries || load()).has(id) || !!resolveCopy(id);
     },
 
     isAssetFile(id: string): boolean {
       const map = entries || load();
       const entry = map.get(id);
-      if (isLive(entry)) {
+      if (entry?.etag !== undefined) {
         return true;
       }
       // Directory ids are in the map (without a trailing slash): others miss a single lookup
       if (entry || id.endsWith("/")) {
         const dir = id.length > 1 && id.endsWith("/") ? id.slice(0, -1) : id;
-        if (isLive(map.get(dirs.get(dir)!))) {
+        if (map.get(dirs.get(dir)!)?.etag !== undefined) {
           return true;
         }
       }
@@ -135,7 +95,7 @@ export function createPublicAssetsLookup(
 
     hasEncodedVariants(id: string): boolean {
       const map = entries || load();
-      return hasLiveVariant(map.get(id)) || hasLiveVariant(map.get(dirs.get(id)!));
+      return !!(map.get(id)?.variants || map.get(dirs.get(id)!)?.variants);
     },
 
     resolveAsset(id: string, encodings: readonly string[]): ServedAsset | undefined {
@@ -143,12 +103,12 @@ export function createPublicAssetsLookup(
       const found = map.get(id);
       const entry = found === DIR ? undefined : found;
       const indexId = dirs.get(id);
-      const index = indexId ? map.get(indexId) : undefined;
+      const index = indexId && map.get(indexId);
       for (const encoding of encodings) {
         const served =
-          liveServed(entry && serve(id, entry, encoding)) ||
+          (entry && serve(id, entry, encoding)) ||
           (!encoding && resolveCopy(id)) ||
-          liveServed(index && serve(indexId!, index, encoding));
+          (index && serve(indexId, index, encoding));
         if (served) {
           return served;
         }
