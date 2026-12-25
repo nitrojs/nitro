@@ -15,15 +15,11 @@ const { lookup, isPublicAssetURL, readAsset } = vi.hoisted(() => ({
 
 vi.mock("#nitro/virtual/public-assets-data", () => ({ default: {} }));
 
-vi.mock(import("../../src/runtime/internal/public-assets.ts"), async (importOriginal) => ({
-  ...(await importOriginal()),
+vi.mock("#nitro/virtual/public-assets", () => ({
   hasAsset: (id: string) => lookup.current!.hasAsset(id),
   resolveAsset: (id: string, encodings: readonly string[]) =>
     lookup.current!.resolveAsset(id, encodings),
   hasEncodedVariants: (id: string) => lookup.current!.hasEncodedVariants(id),
-}));
-
-vi.mock("#nitro/virtual/public-assets", () => ({
   isPublicAssetURL,
   isPublicAssetBaseURL: (id: string) => isPublicAssetURL(id),
   readAsset,

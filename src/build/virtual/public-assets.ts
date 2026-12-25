@@ -50,8 +50,24 @@ export function isPublicAssetURL(id = '') {
 }`;
         }
         const reader = nitro.options.serveStatic === "inline" ? "inline" : "node";
+        if (nitro.options.dev && reader === "node") {
+          return /* js */ `
+import { existsSync } from 'node:fs'
+import assets from '#nitro/virtual/public-assets-data'
+import { createPublicAssetsLookup } from '#nitro/runtime/public-assets'
+export { readAsset } from '#nitro/runtime/public-assets-node'
+const lookup = createPublicAssetsLookup(assets, (path) => existsSync(path))
+export const hasAsset = lookup.hasAsset
+export const hasEncodedVariants = lookup.hasEncodedVariants
+export const resolveAsset = lookup.resolveAsset
+${isPublicAssetBaseURL}
+export function isPublicAssetURL(id = '') {
+  return lookup.isAssetFile(id) || isPublicAssetBaseURL(id)
+}`;
+        }
         return /* js */ `
 import { isAssetFile } from '#nitro/runtime/public-assets'
+export { hasAsset, hasEncodedVariants, resolveAsset } from '#nitro/runtime/public-assets'
 export { readAsset } from '#nitro/runtime/public-assets-${reader}'
 ${isPublicAssetBaseURL}
 export function isPublicAssetURL(id = '') {
