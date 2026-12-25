@@ -19,8 +19,8 @@ export async function prerenderFixture(
       rootDir: fileURLToPath(new URL(`./${name}`, import.meta.url)),
       preset: "static",
       output: { dir: outDir },
-      prerender: { crawlLinks: false, routes: ["/"] },
       ...config,
+      prerender: { crawlLinks: false, routes: ["/"], ...config?.prerender },
     },
     opts
   );
