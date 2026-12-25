@@ -152,4 +152,46 @@ describe("vite: scan dirs outside of the vite root", () => {
       rmSync(rootDir, { recursive: true, force: true });
     }
   });
+
+  test("does not reload for files matching `server.watch.ignored`", async () => {
+    mkdirSync(tmpDir, { recursive: true });
+    const rootDir = mkdtempSync(join(tmpDir, "scan-ignored-"));
+    writeFiles(rootDir, { "app/package.json": JSON.stringify({ type: "module" }) });
+    for (const dir of ["glob", "regexp", "function"]) {
+      mkdirSync(join(rootDir, "server/api", dir), { recursive: true });
+    }
+    const server = await createServer({
+      root: join(rootDir, "app"),
+      configFile: false,
+      logLevel: "warn",
+      server: {
+        host: "127.0.0.1",
+        port: 0,
+        watch: {
+          ignored: ["**/glob/**", /\/regexp\//, (path) => path.includes("/function/")],
+        },
+      },
+      plugins: [nitro({ serverDir: "../server" })],
+    });
+    try {
+      await server.listen();
+      const { port } = server.httpServer!.address() as { port: number };
+      const status = async (name: string) =>
+        (await fetch(`http://127.0.0.1:${port}/api/${name}`)).status;
+      const ignored = ["glob/added", "regexp/added", "function/added"];
+      const contents = `export default () => "added";`;
+
+      for (const name of ignored) {
+        writeFiles(rootDir, { [`server/api/${name}.ts`]: contents });
+      }
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      expect(await Promise.all(ignored.map((name) => status(name)))).toEqual([404, 404, 404]);
+
+      writeFiles(rootDir, { "server/api/added.ts": contents });
+      await expect.poll(() => status("added"), { timeout: 10_000, interval: 100 }).toBe(200);
+    } finally {
+      await server.close();
+      rmSync(rootDir, { recursive: true, force: true });
+    }
+  });
 });

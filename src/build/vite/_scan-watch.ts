@@ -1,6 +1,8 @@
 import type { Nitro } from "nitro/types";
-import type { DevEnvironment, ViteDevServer } from "vite";
+import type { Stats } from "node:fs";
+import type { DevEnvironment, ViteDevServer, WatchOptions } from "vite";
 import { basename, dirname, join, normalize } from "pathe";
+import picomatch from "picomatch";
 import { scanHandlers } from "../../scan.ts";
 import { createWatcher, onWatchError } from "../../utils/watch.ts";
 
@@ -77,6 +79,7 @@ function watchOutsideRoot(
     ignoreInitial: true,
     // A file removed and re-added within 100ms is reported as a `change` with `atomic`
     atomic: false,
+    ignored: ignoreMatcher(server.watcher.options.ignored),
     usePolling: watchOptions?.usePolling,
     interval: watchOptions?.interval,
     binaryInterval: watchOptions?.binaryInterval,
@@ -86,5 +89,32 @@ function watchOutsideRoot(
   const closeViteWatcher = server.watcher.close.bind(server.watcher);
   server.watcher.close = async () => {
     await Promise.all([closeViteWatcher(), watcher.close()]);
+  };
+}
+
+/** Compiles vite's ignore patterns, as chokidar only supports globs up to v3. */
+function ignoreMatcher(ignored: WatchOptions["ignored"] = []) {
+  const patterns = [ignored].flat();
+  const globs = patterns.filter((pattern) => typeof pattern === "string");
+  const others = patterns.filter((pattern) => typeof pattern !== "string");
+  const isNegated = picomatch(
+    globs.filter((glob) => glob.startsWith("!")).map((glob) => glob.slice(1)),
+    { dot: true }
+  );
+  const isIgnored = picomatch(
+    globs.filter((glob) => !glob.startsWith("!")).flatMap((glob) => [glob, `${glob}/**`]),
+    { dot: true }
+  );
+  return (path: string, stats?: Stats): boolean => {
+    path = normalize(path);
+    return (
+      !isNegated(path) &&
+      (isIgnored(path) ||
+        others.some((pattern) =>
+          typeof pattern === "function"
+            ? (pattern as (path: string, stats?: Stats) => boolean)(path, stats)
+            : pattern.test(path)
+        ))
+    );
   };
 }
