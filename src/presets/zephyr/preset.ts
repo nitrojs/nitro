@@ -1,8 +1,15 @@
+import { cp, mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { defineNitroPreset } from "../_utils/preset.ts";
 import type { Nitro } from "nitro/types";
-import { unenvCfExternals, unenvCfNodeCompat } from "../cloudflare/unenv/preset.ts";
+import {
+  unenvCfExternals,
+  unenvCfNodeCompat,
+  unenvCfPrerender,
+} from "../cloudflare/unenv/preset.ts";
+import { cloudflareOutputRewrites } from "../cloudflare/output-plugins.ts";
 import { extendEnv } from "../../build/env.ts";
-import { resolve } from "pathe";
+import { join, resolve } from "pathe";
 import { importDep } from "../../utils/dep.ts";
 
 export type { ZephyrOptions as PresetOptions } from "./types.ts";
@@ -14,7 +21,7 @@ const zephyr = defineNitroPreset(
     output: {
       publicDir: "{{ output.dir }}/client/{{ baseURL }}",
     },
-    exportConditions: ["node"],
+    exportConditions: ["workerd", "worker"],
     minify: false,
     rollupConfig: {
       output: {
@@ -22,6 +29,7 @@ const zephyr = defineNitroPreset(
         exports: "named",
         inlineDynamicImports: false,
       },
+      plugins: [cloudflareOutputRewrites()],
     },
     wasm: {
       lazy: false,
@@ -34,6 +42,9 @@ const zephyr = defineNitroPreset(
       "build:before": (nitro: Nitro) => {
         extendEnv(nitro, unenvCfExternals);
         extendEnv(nitro, unenvCfNodeCompat);
+      },
+      "prerender:init": (prerenderer) => {
+        extendEnv(prerenderer, unenvCfPrerender);
       },
       compiled: async (nitro: Nitro) => {
         if (!nitro.options.zephyr?.deployOnBuild) {
@@ -62,6 +73,7 @@ async function deployToZephyr(nitro: Nitro): Promise<void> {
     nitro.logger.info(`[${LOGGER_TAG}] Zephyr deployment already done during build.`);
     return;
   }
+  let stagingDir: string | undefined;
   try {
     const zephyrAgent = await importDep({
       id: "zephyr-agent",
@@ -69,11 +81,20 @@ async function deployToZephyr(nitro: Nitro): Promise<void> {
       deps: nitro.options.deps,
     });
 
+    const { output, rootDir, baseURL } = nitro.options;
+    const publicDir = resolve(output.dir, output.publicDir);
+    if (nitro.options.static && baseURL !== "/") {
+      stagingDir = await mkdtemp(join(tmpdir(), "nitro-zephyr-"));
+      // Copied, as a parent of the public dir could hold files that must not be uploaded
+      await cp(publicDir, join(stagingDir, baseURL), { recursive: true });
+    }
     const { deploymentUrl } = await zephyrAgent.uploadOutputToZephyr({
-      rootDir: nitro.options.rootDir,
-      outputDir: nitro.options.output.dir,
-      baseURL: nitro.options.baseURL,
-      publicDir: resolve(nitro.options.output.dir, nitro.options.output.publicDir),
+      rootDir,
+      baseURL,
+      // Zephyr serves the assets of static (non SSR) deployments from the snapshot root
+      ...(nitro.options.static
+        ? { outputDir: stagingDir || publicDir, ssr: false }
+        : { outputDir: output.dir, publicDir }),
     });
     if (deploymentUrl) {
       nitro.logger.success(`[${LOGGER_TAG}] Zephyr deployment succeeded: ${deploymentUrl}`);
@@ -86,5 +107,11 @@ async function deployToZephyr(nitro: Nitro): Promise<void> {
       throw error;
     }
     throw new TypeError(`[${LOGGER_TAG}] ${String(error)}`);
+  } finally {
+    if (stagingDir) {
+      await rm(stagingDir, { recursive: true, force: true }).catch((error) => {
+        nitro.logger.warn(`[${LOGGER_TAG}] Could not remove \`${stagingDir}\`: ${error}`);
+      });
+    }
   }
 }

@@ -16,7 +16,11 @@ Zephyr is a little different from most Nitro deployment providers. Instead of ta
 
 Zephyr supports a BYOC (Bring Your Own Cloud) model. In Zephyr's architecture, the control plane stays managed by Zephyr, while the data plane (workers and storage) runs in your cloud accounts.
 
-This lets you keep Zephyr's deployment workflow while using any supported Zephyr cloud integration. See the [Zephyr BYOC docs](https://docs.zephyr-cloud.io/features/byoc) for the current list of supported providers.
+See the [Zephyr BYOC docs](https://docs.zephyr-cloud.io/cloud) for the current list of supported providers.
+
+::important
+Nitro server deployments currently work only on Zephyr's default (managed) Cloudflare integration. See the [Zephyr Nitro docs](https://docs.zephyr-cloud.io/meta-frameworks/nitro) for the current availability.
+::
 
 ## Deploy with Nitro CLI
 
@@ -62,7 +66,7 @@ ZEPHYR   https://my-app.zephyrcloud.app
 
 ## CI authentication
 
-Zephyr requires an API token for non-interactive deployments. The example below uses the simpler personal-token setup with `ZE_SECRET_TOKEN` together with `zephyr.deployOnBuild`.
+Zephyr requires a token for non-interactive deployments. Create an organization-scoped [CI token](https://docs.zephyr-cloud.io/features/ci-tokens) in Zephyr Cloud (**Settings → Tokens → CI Tokens**), store it as a secret named `ZEPHYR_CI_TOKEN` in your CI provider and expose it as the `ZE_CI_TOKEN` environment variable. The example below uses it together with `zephyr.deployOnBuild`.
 
 ```yaml [.github/workflows/deploy.yml]
 name: Deploy with Zephyr
@@ -75,17 +79,21 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     env:
-      ZE_SECRET_TOKEN: ${{ secrets.ZEPHYR_AUTH_TOKEN }}
+      ZE_CI_TOKEN: ${{ secrets.ZEPHYR_CI_TOKEN }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
-          node-version: 20
+          node-version: "24"
       - run: npm ci
       - run: npm run build
 ```
 
-For more advanced CI/CD setups, Zephyr also documents organization-level server-token authentication using `ZE_SERVER_TOKEN`. See the [Zephyr CI/CD server token docs](https://docs.zephyr-cloud.io/features/ci-cd-server-token).
+CI tokens are supported on GitHub Actions, GitLab CI/CD and EAS Build. On GitHub and GitLab, deployments are attributed to the person who triggered the pipeline, who needs a [linked Git provider account](https://docs.zephyr-cloud.io/features/git-providers). Bot runs (such as Renovate) are authorized by the person who created the CI token, who must be an active member of your Zephyr organization. On EAS Build, deployments are attributed to the author or committer email of the commit, which must also belong to an active member.
+
+::note
+Personal tokens (`ZE_SECRET_TOKEN`) and server tokens (`ZE_SERVER_TOKEN`) still work, but Zephyr plans to deprecate them for deployments. `ZE_SECRET_TOKEN` takes precedence over `ZE_CI_TOKEN`, so remove it when [migrating to CI tokens](https://docs.zephyr-cloud.io/migrations/ci-token-migration).
+::
 
 ## Options
 
