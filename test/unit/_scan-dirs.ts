@@ -116,6 +116,7 @@ export function writeFiles(rootDir: string, files: Record<string, string>) {
 export const publicAssetCase = {
   files: {
     "public/asset.txt": "asset",
+    "routes/asset.txt.ts": `export default () => "route";`,
     "routes/internal.ts": `import { serverFetch } from "nitro";
 export default () => serverFetch("/asset.txt");`,
   },
@@ -125,7 +126,7 @@ export default () => serverFetch("/asset.txt");`,
     await text(await fetch("/internal")),
   ],
   existing: ["asset", "asset"],
-  removed: [404, 404],
+  removed: ["route", "route"],
 };
 
 async function text(res: Response) {
