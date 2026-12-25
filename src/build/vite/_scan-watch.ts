@@ -94,6 +94,7 @@ function watchOutsideRoot(
     usePolling: watchOptions?.usePolling,
     interval: watchOptions?.interval,
     binaryInterval: watchOptions?.binaryInterval,
+    awaitWriteFinish: watchOptions?.awaitWriteFinish,
   }).on("all", onEvent);
 
   // Nitro can outlive the server (`server.restart()`)
