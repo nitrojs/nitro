@@ -16,6 +16,8 @@ const { files, manifest } = vi.hoisted(() => {
       // `/guide` is a file in one public dir and a directory in another
       "/guide": asset("/public/guide"),
       "/guide/index.html": asset("/layer/public/guide/index.html"),
+      // A directory named `index.html`
+      "/nested/index.html/index.html": asset("/public/nested/index.html/index.html"),
     },
   };
 });
@@ -61,5 +63,12 @@ describe("dev public assets lookup", () => {
     expect(resolveAsset("/guide", [""])?.id).toBe("/guide/index.html");
     files.clear();
     expect(hasAsset("/guide")).toBe(false);
+  });
+
+  it("does not apply the directory index twice", () => {
+    files.add("/public/nested/index.html/index.html");
+    expect(hasAsset("/nested/index.html")).toBe(true);
+    expect(hasAsset("/nested")).toBe(false);
+    expect(resolveAsset("/nested", [""])).toBeUndefined();
   });
 });
