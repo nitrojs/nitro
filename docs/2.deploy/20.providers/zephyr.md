@@ -16,7 +16,7 @@ Zephyr is a little different from most Nitro deployment providers. Instead of ta
 
 Zephyr supports a BYOC (Bring Your Own Cloud) model. In Zephyr's architecture, the control plane stays managed by Zephyr, while the data plane (workers and storage) runs in your cloud accounts.
 
-See the [Zephyr BYOC docs](https://docs.zephyr-cloud.io/features/byoc) for the current list of supported providers.
+See the [Zephyr BYOC docs](https://docs.zephyr-cloud.io/cloud) for the current list of supported providers.
 
 ::important
 Nitro server deployments currently work only on Zephyr's default (managed) Cloudflare integration. See the [Zephyr Nitro docs](https://docs.zephyr-cloud.io/meta-frameworks/nitro) for the current availability.
