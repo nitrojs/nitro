@@ -621,12 +621,15 @@ export async function setupWranglerCommands(nitro: Nitro) {
   }
 }
 
+// Free-form JSON values, whose arrays are concatenated even if entries have a `name` or `binding`.
+const WRANGLER_JSON_PATH_RE = /^(?:env\..+\.)?(?:previews\.)?(?:vars|unsafe\.metadata)(?:\.|$)/;
+
 // Wrangler rejects two bindings with the same name, so binding lists are merged by
-// `binding` (or `name`, for Durable Objects) instead of concatenated: the first source's entry
+// `binding` (or `name`, such as for Durable Objects) instead of concatenated: the first source's entry
 // wins and the others fill its missing fields.
-export const mergeWranglerConfig = createDefu((target, key, value) => {
+export const mergeWranglerConfig = createDefu((target, key, value, namespace) => {
   const current = target[key];
-  if (!Array.isArray(value) || !Array.isArray(current)) {
+  if (!Array.isArray(value) || !Array.isArray(current) || WRANGLER_JSON_PATH_RE.test(namespace)) {
     return false;
   }
   const entries = [...value, ...current];

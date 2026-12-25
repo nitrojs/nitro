@@ -3,7 +3,11 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "pathe";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { NitroConfig, NitroHooks } from "nitro/types";
-import { setupWranglerCommands, writeWranglerConfig } from "../../src/presets/cloudflare/utils.ts";
+import {
+  mergeWranglerConfig,
+  setupWranglerCommands,
+  writeWranglerConfig,
+} from "../../src/presets/cloudflare/utils.ts";
 import cloudflarePresets from "../../src/presets/cloudflare/preset.ts";
 import { resolveRunnerDeps } from "../../src/dev/runner-deps.ts";
 
@@ -501,6 +505,216 @@ describe("resolveRunnerDeps (miniflare)", () => {
     const withLocal = await resolveRunnerDeps(nitro, "miniflare");
     expect(withLocal.wranglerConfigPath).toBe(localConfig);
     expect(withLocal.wrangler).toBe(true);
+  });
+
+  it("keeps ordinary JSON arrays with the same name when merging configs", () => {
+    const config = mergeWranglerConfig(
+      { vars: { ITEMS: [{ name: "same", id: 1 }] } },
+      { vars: { ITEMS: [{ name: "same", id: 2 }] } }
+    ) as Record<string, any>;
+    expect(config.vars.ITEMS).toEqual([
+      { name: "same", id: 1 },
+      { name: "same", id: 2 },
+    ]);
+  });
+
+  it("merges name-identified binding lists at config paths only", () => {
+    const config = mergeWranglerConfig(
+      {
+        send_email: [{ name: "MAIL", destination_address: "a@example.com" }],
+        ratelimits: [{ name: "RL", namespace_id: "1", simple: { limit: 10, period: 60 } }],
+        vars: { send_email: [{ name: "same", id: 1 }] },
+        env: { test: { send_email: [{ name: "MAIL", destination_address: "env@example.com" }] } },
+      },
+      {
+        send_email: [
+          {
+            name: "MAIL",
+            destination_address: "b@example.com",
+            allowed_destination_addresses: ["ok@example.com"],
+          },
+        ],
+        ratelimits: [
+          { name: "RL", namespace_id: "2" },
+          { name: "OTHER", namespace_id: "3" },
+        ],
+        vars: { send_email: [{ name: "same", id: 2 }] },
+        env: { test: { send_email: [{ name: "MAIL", destination_address: "env2@example.com" }] } },
+      }
+    ) as Record<string, any>;
+    expect(config.send_email).toEqual([
+      {
+        name: "MAIL",
+        destination_address: "a@example.com",
+        allowed_destination_addresses: ["ok@example.com"],
+      },
+    ]);
+    expect(config.ratelimits).toEqual([
+      { name: "RL", namespace_id: "1", simple: { limit: 10, period: 60 } },
+      { name: "OTHER", namespace_id: "3" },
+    ]);
+    expect(config.vars.send_email).toEqual([
+      { name: "same", id: 1 },
+      { name: "same", id: 2 },
+    ]);
+    expect(config.env.test.send_email).toEqual([
+      { name: "MAIL", destination_address: "env@example.com" },
+    ]);
+  });
+
+  it("merges binding lists by binding with first-source precedence", () => {
+    const config = mergeWranglerConfig(
+      { k2: [{ binding: "STREAM", stream: "from-config" }] },
+      {
+        k2: [
+          { binding: "STREAM", stream: "from-file", remote: true },
+          { binding: "OTHER", stream: "other" },
+        ],
+      }
+    ) as Record<string, any>;
+    expect(config.k2).toEqual([
+      { binding: "STREAM", stream: "from-config", remote: true },
+      { binding: "OTHER", stream: "other" },
+    ]);
+  });
+
+  it("merges federated credential bindings by binding", () => {
+    const config = mergeWranglerConfig(
+      {
+        federated_credentials: [
+          {
+            binding: "AWS",
+            provider: "aws",
+            role_arn: "a",
+            region: "us-east-1",
+          },
+        ],
+      },
+      {
+        federated_credentials: [
+          {
+            binding: "AWS",
+            provider: "aws",
+            role_arn: "b",
+            region: "eu-west-1",
+            audience: "orders",
+          },
+        ],
+      }
+    ) as Record<string, any>;
+    expect(config.federated_credentials).toEqual([
+      {
+        binding: "AWS",
+        provider: "aws",
+        role_arn: "a",
+        region: "us-east-1",
+        audience: "orders",
+      },
+    ]);
+  });
+
+  it("keeps ordinary JSON arrays with the same binding when merging configs", () => {
+    const config = mergeWranglerConfig(
+      { vars: { ITEMS: [{ binding: "A", v: 1 }] } },
+      { vars: { ITEMS: [{ binding: "A", v: 2 }] } }
+    ) as Record<string, any>;
+    expect(config.vars.ITEMS).toEqual([
+      { binding: "A", v: 1 },
+      { binding: "A", v: 2 },
+    ]);
+  });
+
+  it("merges binding lists in nested sections and previews", () => {
+    const config = mergeWranglerConfig(
+      {
+        unsafe: { bindings: [{ name: "LIMITER", type: "ratelimit", namespace_id: "1" }] },
+        logfwdr: { bindings: [{ name: "LOG", destination: "a" }] },
+        previews: {
+          send_email: [{ name: "MAIL", destination_address: "a@example.com" }],
+          vars: { ITEMS: [{ name: "same", id: 1 }] },
+        },
+        env: {
+          test: {
+            logfwdr: { bindings: [{ name: "LOG", destination: "env-a" }] },
+            previews: {
+              ratelimits: [{ name: "RL", namespace_id: "1" }],
+              vars: { ITEMS: [{ name: "same", id: 1 }] },
+            },
+          },
+        },
+      },
+      {
+        unsafe: { bindings: [{ name: "LIMITER", type: "ratelimit", namespace_id: "2" }] },
+        logfwdr: { bindings: [{ name: "LOG", destination: "b" }] },
+        previews: {
+          send_email: [{ name: "MAIL", destination_address: "b@example.com" }],
+          vars: { ITEMS: [{ name: "same", id: 2 }] },
+        },
+        env: {
+          test: {
+            logfwdr: { bindings: [{ name: "LOG", destination: "env-b" }] },
+            previews: {
+              ratelimits: [{ name: "RL", namespace_id: "2" }],
+              vars: { ITEMS: [{ name: "same", id: 2 }] },
+            },
+          },
+        },
+      }
+    ) as Record<string, any>;
+    expect(config.unsafe.bindings).toEqual([
+      { name: "LIMITER", type: "ratelimit", namespace_id: "1" },
+    ]);
+    expect(config.logfwdr.bindings).toEqual([{ name: "LOG", destination: "a" }]);
+    expect(config.previews.send_email).toEqual([
+      { name: "MAIL", destination_address: "a@example.com" },
+    ]);
+    expect(config.previews.vars.ITEMS).toEqual([
+      { name: "same", id: 1 },
+      { name: "same", id: 2 },
+    ]);
+    expect(config.env.test.logfwdr.bindings).toEqual([{ name: "LOG", destination: "env-a" }]);
+    expect(config.env.test.previews.ratelimits).toEqual([{ name: "RL", namespace_id: "1" }]);
+    expect(config.env.test.previews.vars.ITEMS).toEqual([
+      { name: "same", id: 1 },
+      { name: "same", id: 2 },
+    ]);
+  });
+
+  it("merges containers by name", () => {
+    const config = mergeWranglerConfig(
+      { containers: [{ name: "app", max_instances: 5 }] },
+      { containers: [{ name: "app", class_name: "App", image: "./Dockerfile", max_instances: 1 }] }
+    ) as Record<string, any>;
+    expect(config.containers).toEqual([
+      { name: "app", class_name: "App", image: "./Dockerfile", max_instances: 5 },
+    ]);
+  });
+
+  it("keeps arrays in unsafe metadata when merging configs", () => {
+    const config = mergeWranglerConfig(
+      { unsafe: { metadata: { items: [{ name: "same", id: 1 }] } } },
+      { unsafe: { metadata: { items: [{ name: "same", id: 2 }] } } }
+    ) as Record<string, any>;
+    expect(config.unsafe.metadata.items).toEqual([
+      { name: "same", id: 1 },
+      { name: "same", id: 2 },
+    ]);
+  });
+
+  it("does not change the input configs when merging", () => {
+    const inline = {
+      send_email: [{ name: "MAIL", destination_address: "a@example.com" }],
+      env: { test: { ratelimits: [{ name: "RL", namespace_id: "1" }] } },
+    };
+    const file = {
+      send_email: [{ name: "MAIL", destination_address: "b@example.com" }],
+      env: { test: { ratelimits: [{ name: "RL", namespace_id: "2" }] } },
+    };
+    const inlineSnapshot = structuredClone(inline);
+    const fileSnapshot = structuredClone(file);
+    mergeWranglerConfig(inline, file);
+    expect(inline).toEqual(inlineSnapshot);
+    expect(file).toEqual(fileSnapshot);
   });
 
   // https://github.com/nitrojs/nitro/issues/5354
