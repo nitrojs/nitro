@@ -75,6 +75,9 @@ function watchOutsideRoot(
   if (watchOptions === null || outsideDirs.length === 0) {
     return;
   }
+  // Other plugins (and vite's HMR) rely on the events of vite's own watcher
+  server.watcher.add(outsideDirs);
+
   const watcher = createWatcher(nitro, outsideDirs, {
     ignoreInitial: true,
     // A file removed and re-added within 100ms is reported as a `change` with `atomic`

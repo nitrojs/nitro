@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
-import { join } from "pathe";
+import { basename, join, normalize } from "pathe";
 import type { ViteDevServer } from "vite";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { nitro } from "../../src/vite.ts";
@@ -147,6 +147,43 @@ describe("vite: scan dirs outside of the vite root", () => {
       const contents = file.endsWith(".ts") ? `export default () => "added";` : "added";
       writeFiles(rootDir, { [file]: contents });
       await expect.poll(fetchStatus, { timeout: 10_000, interval: 100 }).toEqual([200, "added"]);
+    } finally {
+      await server.close();
+      rmSync(rootDir, { recursive: true, force: true });
+    }
+  });
+
+  test("keeps vite's watcher events for other plugins", async () => {
+    mkdirSync(tmpDir, { recursive: true });
+    const rootDir = mkdtempSync(join(tmpDir, "scan-events-"));
+    writeFiles(rootDir, { "app/package.json": JSON.stringify({ type: "module" }) });
+    mkdirSync(join(rootDir, "server/api"), { recursive: true });
+    const events: string[] = [];
+    const server = await createServer({
+      root: join(rootDir, "app"),
+      configFile: false,
+      logLevel: "warn",
+      server: { host: "127.0.0.1", port: 0 },
+      plugins: [
+        {
+          name: "test:watch-change",
+          watchChange(id, { event }) {
+            events.push(`${event}:${basename(id)}`);
+          },
+        },
+        nitro({ serverDir: "../server" }),
+      ],
+    });
+    try {
+      await server.listen();
+      const apiDir = join(rootDir, "server/api");
+      await expect
+        .poll(() => Object.keys(server.watcher.getWatched()).map((dir) => normalize(dir)))
+        .toContain(apiDir);
+      writeFiles(rootDir, { "server/api/added.ts": `export default () => "added";` });
+      await expect.poll(() => events, { timeout: 10_000 }).toContain("create:added.ts");
+      rmSync(join(apiDir, "added.ts"));
+      await expect.poll(() => events, { timeout: 10_000 }).toContain("delete:added.ts");
     } finally {
       await server.close();
       rmSync(rootDir, { recursive: true, force: true });
