@@ -113,7 +113,7 @@ function ignoreMatcher(ignored: WatchOptions["ignored"] = []) {
         others.some((pattern) =>
           typeof pattern === "function"
             ? (pattern as (path: string, stats?: Stats) => boolean)(path, stats)
-            : pattern.test(path)
+            : path.search(pattern) !== -1
         ))
     );
   };
