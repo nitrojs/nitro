@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 import { basename, join, normalize } from "pathe";
 import type { ViteDevServer } from "vite";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { nitro } from "../../src/vite.ts";
 import { publicAssetCase, scanDirCases, writeFiles } from "../unit/_scan-dirs.ts";
 import type { Fetch } from "../unit/_scan-dirs.ts";
@@ -153,7 +153,7 @@ describe("vite: scan dirs outside of the vite root", () => {
     }
   });
 
-  test("keeps vite's watcher events for other plugins", async () => {
+  test("keeps vite's watcher events for other plugins and rescans once", async () => {
     mkdirSync(tmpDir, { recursive: true });
     const rootDir = mkdtempSync(join(tmpDir, "scan-events-"));
     writeFiles(rootDir, { "app/package.json": JSON.stringify({ type: "module" }) });
@@ -176,14 +176,18 @@ describe("vite: scan dirs outside of the vite root", () => {
     });
     try {
       await server.listen();
+      const rescan = vi.spyOn(server.environments.nitro!.moduleGraph, "invalidateAll");
       const apiDir = join(rootDir, "server/api");
       await expect
         .poll(() => Object.keys(server.watcher.getWatched()).map((dir) => normalize(dir)))
         .toContain(apiDir);
       writeFiles(rootDir, { "server/api/added.ts": `export default () => "added";` });
       await expect.poll(() => events, { timeout: 10_000 }).toContain("create:added.ts");
+      await expect.poll(() => rescan.mock.calls.length).toBe(1);
       rmSync(join(apiDir, "added.ts"));
       await expect.poll(() => events, { timeout: 10_000 }).toContain("delete:added.ts");
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(rescan).toHaveBeenCalledTimes(2);
     } finally {
       await server.close();
       rmSync(rootDir, { recursive: true, force: true });

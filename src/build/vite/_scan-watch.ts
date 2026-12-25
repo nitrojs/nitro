@@ -29,7 +29,7 @@ export function watchScanDirs(nitro: Nitro, server: ViteDevServer, onChange: () 
   const shouldReload = (path: string) => {
     path = normalize(path);
     return (
-      scanDirs.some((dir) => path === dir || path.startsWith(dir + "/")) ||
+      isWithin(path, scanDirs) ||
       (serverEntryRe.test(basename(path)) && dirname(path) + "/" === nitro.options.rootDir)
     );
   };
@@ -43,10 +43,19 @@ export function watchScanDirs(nitro: Nitro, server: ViteDevServer, onChange: () 
     }
   };
 
+  const outsideDirs = [...scanDirs, ...publicDirs].filter(
+    (dir) => !dir.startsWith(server.config.root + "/")
+  );
+
   // Reuse vite's watcher (root is already watched) to avoid extra system watchers
   server.watcher.on("error", (error) => onWatchError(nitro, error));
-  server.watcher.on("all", onEvent);
-  watchOutsideRoot(nitro, server, [...scanDirs, ...publicDirs], onEvent);
+  server.watcher.on("all", (event, path) => {
+    // Already reported by the outside watcher (vite delays `unlink`, which would reload twice)
+    if (!isWithin(normalize(path), outsideDirs)) {
+      onEvent(event, path);
+    }
+  });
+  watchOutsideRoot(nitro, server, outsideDirs, onEvent);
 
   nitro.hooks.hook("build:reload", () => onChange());
 }
@@ -67,11 +76,10 @@ export async function rescanHandlers(nitro: Nitro, env: DevEnvironment): Promise
 function watchOutsideRoot(
   nitro: Nitro,
   server: ViteDevServer,
-  dirs: string[],
+  outsideDirs: string[],
   onEvent: (event: string, path: string) => void
 ): void {
   const watchOptions = server.config.server.watch;
-  const outsideDirs = dirs.filter((dir) => !dir.startsWith(server.config.root + "/"));
   if (watchOptions === null || outsideDirs.length === 0) {
     return;
   }
@@ -93,6 +101,10 @@ function watchOutsideRoot(
   server.watcher.close = async () => {
     await Promise.all([closeViteWatcher(), watcher.close()]);
   };
+}
+
+function isWithin(path: string, dirs: string[]): boolean {
+  return dirs.some((dir) => path === dir || path.startsWith(dir + "/"));
 }
 
 /** Compiles vite's ignore patterns, as chokidar only supports globs up to v3. */
