@@ -246,7 +246,7 @@ export async function prerender(nitro: Nitro) {
       set(value: string) {
         // Only set if we didn't consume the buffer yet
         if (dataBuff) {
-          dataBuff = Buffer.from(value);
+          dataBuff = toUnpooledBuffer(value);
         }
       },
     });
@@ -254,10 +254,10 @@ export async function prerender(nitro: Nitro) {
       get: () => {
         return dataBuff ? dataBuff.buffer : undefined;
       },
-      set(value: string) {
+      set(value: ArrayBuffer) {
         // Only set if we didn't consume the buffer yet
         if (dataBuff) {
-          dataBuff = Buffer.from(value);
+          dataBuff = toUnpooledBuffer(value);
         }
       },
     });
@@ -530,6 +530,11 @@ function safeDecodeURI(route: string): string {
   } catch {
     return route;
   }
+}
+
+// `route.data` exposes the underlying `ArrayBuffer`, which Node.js shares between small buffers
+function toUnpooledBuffer(value: string | ArrayBuffer): Buffer {
+  return Buffer.from(Uint8Array.from(Buffer.from(value as string)).buffer);
 }
 
 function hashContents(data: Buffer): string {
