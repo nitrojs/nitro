@@ -13,6 +13,9 @@ const { files, manifest } = vi.hoisted(() => {
       "/a.txt": asset("/public/a.txt"),
       "/index.html": asset("/public/index.html"),
       "/docs/index.html": asset("/public/docs/index.html"),
+      // `/guide` is a file in one public dir and a directory in another
+      "/guide": asset("/public/guide"),
+      "/guide/index.html": asset("/layer/public/guide/index.html"),
     },
   };
 });
@@ -47,5 +50,16 @@ describe("dev public assets lookup", () => {
     files.add("/public/docs/index.html");
     expect(isAssetFile("/docs/")).toBe(true);
     expect(isAssetFile("/a.txt/")).toBe(false);
+  });
+
+  it("falls back to the directory index when the file of the same id is missing", () => {
+    files.add("/public/guide").add("/layer/public/guide/index.html");
+    expect(resolveAsset("/guide", [""])?.id).toBe("/guide");
+    files.delete("/public/guide");
+    expect(hasAsset("/guide")).toBe(true);
+    expect(isAssetFile("/guide")).toBe(true);
+    expect(resolveAsset("/guide", [""])?.id).toBe("/guide/index.html");
+    files.clear();
+    expect(hasAsset("/guide")).toBe(false);
   });
 });
