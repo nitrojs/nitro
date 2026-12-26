@@ -452,6 +452,7 @@ export async function warnCloudflareModuleLimit(nitro: Nitro): Promise<void> {
   const moduleFiles = await glob(["**/*.js", "**/*.mjs"], {
     cwd: serverDir,
     absolute: false,
+    dot: true,
   });
   if (moduleFiles.length <= CLOUDFLARE_MAX_MODULE_COUNT) {
     return;

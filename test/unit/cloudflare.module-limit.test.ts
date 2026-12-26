@@ -52,6 +52,7 @@ describe("warnCloudflareModuleLimit", () => {
     expect(glob).toHaveBeenCalledWith(["**/*.js", "**/*.mjs"], {
       cwd: nitro.options.output.serverDir,
       absolute: false,
+      dot: true,
     });
     expect(nitro.logger.warn).toHaveBeenCalledOnce();
     const [message] = nitro.logger.warn.mock.calls[0]!;
