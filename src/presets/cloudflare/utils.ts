@@ -452,7 +452,6 @@ export async function warnCloudflareModuleLimit(nitro: Nitro): Promise<void> {
   const moduleFiles = await glob(["**/*.js", "**/*.mjs"], {
     cwd: serverDir,
     absolute: false,
-    ignore: ["**/node_modules/**"],
   });
   if (moduleFiles.length <= CLOUDFLARE_MAX_MODULE_COUNT) {
     return;
@@ -471,7 +470,7 @@ export async function warnCloudflareModuleLimit(nitro: Nitro): Promise<void> {
     }
   }
   nitro.logger.warn(
-    `[cloudflare] The Worker output contains ${moduleFiles.length} JavaScript modules, which exceeds Cloudflare's limit of ${CLOUDFLARE_MAX_MODULE_COUNT} modules per Worker. The directory \`${largestDir}\` has the most files (${largestCount}). Consolidate modules or reduce server assets to keep the Worker under the limit.`
+    `[cloudflare] The Worker output contains ${moduleFiles.length} JavaScript modules. If these files are uploaded as separate modules, the Worker may exceed Cloudflare's limit of ${CLOUDFLARE_MAX_MODULE_COUNT} modules per Worker. The directory \`${largestDir}\` has the most files (${largestCount}). Consolidate modules or reduce server assets to keep the Worker under the limit.`
   );
 }
 

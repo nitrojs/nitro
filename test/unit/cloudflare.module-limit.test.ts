@@ -49,9 +49,14 @@ describe("warnCloudflareModuleLimit", () => {
 
     await warnCloudflareModuleLimit(nitro);
 
+    expect(glob).toHaveBeenCalledWith(["**/*.js", "**/*.mjs"], {
+      cwd: nitro.options.output.serverDir,
+      absolute: false,
+    });
     expect(nitro.logger.warn).toHaveBeenCalledOnce();
     const [message] = nitro.logger.warn.mock.calls[0]!;
     expect(message).toContain("5000 JavaScript modules");
+    expect(message).toContain("may exceed Cloudflare's limit");
     expect(message).toContain("`assets`");
     expect(message).toContain("(4999)");
   });
