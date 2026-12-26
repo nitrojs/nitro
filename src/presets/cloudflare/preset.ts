@@ -9,6 +9,7 @@ import {
   CLOUDFLARE_MODULE_COMMANDS,
   enableNodeCompat,
   setupWranglerCommands,
+  warnCloudflareModuleLimit,
   writeWranglerConfig,
   writeCFRoutes,
   writeCFHeaders,
@@ -157,6 +158,7 @@ const cloudflareModule = defineNitroPreset(
       },
       async compiled(nitro: Nitro) {
         await writeWranglerConfig(nitro, "module");
+        await warnCloudflareModuleLimit(nitro);
         await writeCFHeaders(nitro, "assets");
         await moveCFRedirects(nitro);
 

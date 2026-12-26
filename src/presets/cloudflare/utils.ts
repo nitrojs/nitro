@@ -434,6 +434,47 @@ export async function readWranglerConfig(
   return { configPath, config };
 }
 
+const CLOUDFLARE_MAX_MODULE_COUNT = 4999;
+
+/**
+ * Warn when the Worker output likely exceeds Cloudflare's module upload limit.
+ *
+ * https://github.com/nitrojs/nitro/issues/5149
+ */
+export async function warnCloudflareModuleLimit(nitro: Nitro): Promise<void> {
+  if (nitro.options.static) {
+    return;
+  }
+  const serverDir = nitro.options.output.serverDir;
+  if (!existsSync(serverDir)) {
+    return;
+  }
+  const moduleFiles = await glob(["**/*.js", "**/*.mjs"], {
+    cwd: serverDir,
+    absolute: false,
+    dot: true,
+  });
+  if (moduleFiles.length <= CLOUDFLARE_MAX_MODULE_COUNT) {
+    return;
+  }
+  const dirCounts = new Map<string, number>();
+  for (const file of moduleFiles) {
+    const dir = dirname(file.replaceAll("\\", "/"));
+    dirCounts.set(dir, (dirCounts.get(dir) || 0) + 1);
+  }
+  let largestDir = ".";
+  let largestCount = 0;
+  for (const [dir, count] of dirCounts) {
+    if (count > largestCount) {
+      largestDir = dir;
+      largestCount = count;
+    }
+  }
+  nitro.logger.warn(
+    `[cloudflare] The Worker output contains ${moduleFiles.length} JavaScript modules. If these files are uploaded as separate modules, the Worker may exceed Cloudflare's limit of ${CLOUDFLARE_MAX_MODULE_COUNT} modules per Worker. The directory \`${largestDir}\` has the most files (${largestCount}). Consolidate modules or reduce server assets to keep the Worker under the limit.`
+  );
+}
+
 // https://developers.cloudflare.com/workers/wrangler/configuration/#generated-wrangler-configuration
 export async function writeWranglerConfig(nitro: Nitro, cfTarget: "pages" | "module") {
   // Skip if not enabled
