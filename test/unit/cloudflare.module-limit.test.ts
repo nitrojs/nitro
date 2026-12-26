@@ -33,9 +33,7 @@ afterEach(() => {
 describe("warnCloudflareModuleLimit", () => {
   it("does not warn below the Cloudflare module limit", async () => {
     const nitro = createNitroStub();
-    vi.mocked(glob).mockResolvedValue(
-      Array.from({ length: 4999 }, (_, i) => `assets/m${i}.mjs`)
-    );
+    vi.mocked(glob).mockResolvedValue(Array.from({ length: 4999 }, (_, i) => `assets/m${i}.mjs`));
 
     await warnCloudflareModuleLimit(nitro);
 
@@ -60,9 +58,7 @@ describe("warnCloudflareModuleLimit", () => {
 
   it("does not warn for static builds", async () => {
     const nitro = createNitroStub({ static: true });
-    vi.mocked(glob).mockResolvedValue(
-      Array.from({ length: 5000 }, (_, i) => `assets/m${i}.mjs`)
-    );
+    vi.mocked(glob).mockResolvedValue(Array.from({ length: 5000 }, (_, i) => `assets/m${i}.mjs`));
 
     await warnCloudflareModuleLimit(nitro);
 
