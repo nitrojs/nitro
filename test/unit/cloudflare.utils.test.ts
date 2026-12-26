@@ -138,6 +138,18 @@ describe("writeWranglerConfig (cloudflare-module)", () => {
     expect(config.rules).toBeUndefined();
   });
 
+  it("keeps an explicit assets.not_found_handling policy for a static build", async () => {
+    const { root, nitro } = createNitroStub({ static: true });
+    cleanup.push(root);
+    writeFileSync(
+      join(root, "wrangler.json"),
+      JSON.stringify({ assets: { not_found_handling: "none" } })
+    );
+    await writeWranglerConfig(nitro, "module");
+    const config = JSON.parse(readFileSync(join(root, ".output/server/wrangler.json"), "utf8"));
+    expect(config.assets).toEqual({ directory: "../public", not_found_handling: "none" });
+  });
+
   it("writes POSIX relative paths in generated wrangler configs", async () => {
     const { root, nitro } = createNitroStub({ static: false });
     cleanup.push(root);
