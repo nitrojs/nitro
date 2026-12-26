@@ -130,7 +130,10 @@ describe("writeWranglerConfig (cloudflare-module)", () => {
     await writeWranglerConfig(nitro, "module");
     const config = JSON.parse(readFileSync(join(root, ".output/server/wrangler.json"), "utf8"));
     expect(config.main).toBeUndefined();
-    expect(config.assets).toEqual({ directory: "../public" });
+    expect(config.assets).toEqual({
+      directory: "../public",
+      not_found_handling: "single-page-application",
+    });
     expect(config.no_bundle).toBeUndefined();
     expect(config.rules).toBeUndefined();
   });
