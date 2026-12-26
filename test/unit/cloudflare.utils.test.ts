@@ -150,6 +150,29 @@ describe("writeWranglerConfig (cloudflare-module)", () => {
     expect(config.assets).toEqual({ directory: "../public", not_found_handling: "none" });
   });
 
+  it("applies the SPA fallback default to environment assets blocks", async () => {
+    const { root, nitro } = createNitroStub({ static: true });
+    cleanup.push(root);
+    writeFileSync(
+      join(root, "wrangler.json"),
+      JSON.stringify({
+        env: {
+          staging: { assets: { directory: "../public" } },
+          preview: { assets: { directory: "../public", not_found_handling: "none" } },
+          plain: { vars: { A: "1" } },
+        },
+      })
+    );
+    await writeWranglerConfig(nitro, "module");
+    const config = JSON.parse(readFileSync(join(root, ".output/server/wrangler.json"), "utf8"));
+    expect(config.env.staging.assets).toEqual({
+      directory: "../public",
+      not_found_handling: "single-page-application",
+    });
+    expect(config.env.preview.assets.not_found_handling).toBe("none");
+    expect(config.env.plain.assets).toBeUndefined();
+  });
+
   it("writes POSIX relative paths in generated wrangler configs", async () => {
     const { root, nitro } = createNitroStub({ static: false });
     cleanup.push(root);

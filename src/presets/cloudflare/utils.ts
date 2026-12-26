@@ -527,6 +527,20 @@ export async function writeWranglerConfig(nitro: Nitro, cfTarget: "pages" | "mod
     defaults
   ) as WranglerConfig;
 
+  if (cfTarget === "module" && nitro.options.static) {
+    // Wrangler replaces top-level `assets` with `env.<name>.assets`,
+    // so repeat the SPA default for each environment that defines assets.
+    for (const envConfig of Object.values(wranglerConfig.env || {})) {
+      if (!envConfig?.assets || envConfig.assets.not_found_handling != null) {
+        continue;
+      }
+      envConfig.assets = {
+        ...envConfig.assets,
+        not_found_handling: "single-page-application",
+      };
+    }
+  }
+
   // Name is required
   if (!wranglerConfig.name) {
     wranglerConfig.name = await generateWorkerName(nitro)!;
