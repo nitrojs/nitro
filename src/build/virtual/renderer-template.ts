@@ -2,7 +2,7 @@ import type { Nitro } from "nitro/types";
 import { readFile } from "node:fs/promises";
 import {
   compileTemplate,
-  compileTemplateToString,
+  compileTemplateToModule,
   hasTemplateSyntax,
   RENDER_CONTEXT_KEYS,
 } from "rendu";
@@ -63,7 +63,26 @@ export const rendererTemplate = () => new HTTPResponse(${JSON.stringify(html)}, 
 `;
   }
 
-  const contextKeys = [...RENDER_CONTEXT_KEYS];
+  const contextImports = [
+    ...(hasServices ? [{ from: "nitro/services", name: "fetchService" }] : []),
+    ...(nitro._pageTemplate?.context || []),
+  ];
+  const providers = {
+    fetch: {
+      import: { from: "nitro/app", name: "fetch" },
+      value:
+        "(resource, init, context) => fetch(resource, init, extendFetchContext(context, { rendererTemplate: true }))",
+    },
+    serverFetch: {
+      import: { from: "nitro/app", name: "serverFetch" },
+      value:
+        "(resource, init, context) => serverFetch(resource, init, extendFetchContext(context, { rendererTemplate: true }))",
+    },
+    ...Object.fromEntries(
+      contextImports.map((i) => [i.name, { import: { from: i.from, name: i.name } }])
+    ),
+  };
+  const contextKeys = [...RENDER_CONTEXT_KEYS, ...Object.keys(providers)];
   try {
     compileTemplate(html, { contextKeys });
   } catch (error) {
@@ -73,26 +92,19 @@ export const rendererTemplate = () => new HTTPResponse(${JSON.stringify(html)}, 
       { cause: error }
     );
   }
-  const template = compileTemplateToString(html, { contextKeys });
-  const contextImports = [
-    ...(hasServices ? [{ from: "nitro/services", name: "fetchService" }] : []),
-    ...(nitro._pageTemplate?.context || []),
-  ];
+  const moduleCode = compileTemplateToModule(html, {
+    importSource: "#nitro/runtime/rendu",
+    exportName: "render",
+    providers,
+  });
   return /* js */ `
 import { HTTPError } from "h3";
-import { renderToResponse } from "#nitro/runtime/rendu";
-import { fetch as _fetch, serverFetch as _serverFetch } from "nitro/app";
-import { extendFetchContext } from "#nitro/runtime/sub-request";
-${contextImports.map((i) => `import { ${i.name} } from ${JSON.stringify(i.from)};`).join("\n")}
-const fetch = (resource, init, context) => _fetch(resource, init, extendFetchContext(context, { rendererTemplate: true }));
-const serverFetch = (resource, init, context) => _serverFetch(resource, init, extendFetchContext(context, { rendererTemplate: true }));
-const context = { fetch, serverFetch${contextImports.map((i) => `, ${i.name}`).join("")} };
-const template = ${template};
+${moduleCode.includes("extendFetchContext(") ? 'import { extendFetchContext } from "#nitro/runtime/sub-request";\n' : ""}${moduleCode}
 export const rendererTemplate = (request) => {
   if (request.context?.rendererTemplate) {
     throw new HTTPError({ status: 404 });
   }
-  return renderToResponse(template, { request, context });
+  return render(request);
 };
 `;
 }

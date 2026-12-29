@@ -1,1 +1,1 @@
-export { renderToResponse } from "rendu";
+export * from "rendu";

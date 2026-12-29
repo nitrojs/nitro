@@ -15,6 +15,8 @@ vi.mock("#nitro/runtime/rendu", () => ({
       context.serverFetch("/b", undefined, { req: request, context: { foo: 2 } }),
       context.fetch("/c", undefined, { foo: 3 }),
     ]),
+  createRenderResponse: () => ({ status: 200, statusText: "", headers: new Headers() }),
+  renderContextToResponse: (template: any, ctx: any) => template(ctx),
 }));
 
 function renderModule(opts: { html: string; dev?: boolean; static?: boolean; ssr?: boolean }) {
@@ -57,9 +59,20 @@ describe("renderer template", () => {
       html: `<div id="app"><!--ssr-outlet--></div>`,
       ssr: true,
     });
-    expect(code).toContain(`import { fetchService } from "nitro/services";`);
+    expect(code).toMatch(/import \{ fetchService\b[^}]*\} from "nitro\/services";/);
     expect(code).toContain(`fetchService("ssr", $REQUEST)`);
     expect(code).not.toContain("<!--ssr-outlet-->");
+  });
+
+  it("omits unused context helpers in production module", async () => {
+    const code = await renderModule({ html: `<p>{{ $URL.pathname }}</p>` });
+    expect(code).toContain("renderContextToResponse");
+    expect(code).toContain("createRenderURL");
+    expect(code).not.toContain("createRenderCookies");
+    expect(code).not.toContain("createSetCookie");
+    expect(code).not.toContain("createRedirect");
+    expect(code).not.toContain("extendFetchContext");
+    expect(code).not.toContain("nitro/app");
   });
 
   it("keeps the ssr outlet without a service", async () => {
@@ -79,7 +92,9 @@ describe("renderer template", () => {
   });
 
   it("forwards the parent request from fetch and serverFetch", async () => {
-    const code = await renderModule({ html: "<p>{{ 1 }}</p>" });
+    const code = await renderModule({
+      html: `<? await Promise.all([fetch("/a", undefined, $REQUEST), serverFetch("/b", undefined, { req: $REQUEST, context: { foo: 2 } }), fetch("/c", undefined, { foo: 3 })]) ?>`,
+    });
     await mkdir(join(import.meta.dirname, ".tmp"), { recursive: true });
     const dir = await mkdtemp(join(import.meta.dirname, ".tmp", "renderer-template-"));
     const file = join(dir, "renderer-template.mjs");
