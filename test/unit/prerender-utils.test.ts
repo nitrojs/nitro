@@ -77,6 +77,17 @@ describe("prerender utils", () => {
     expect(getLinkParents("/ignored%")).toEqual([]);
   });
 
+  it("extracts internal Location targets from redirect responses", async () => {
+    const res = new Response(null, { status: 302, headers: { location: "target" } });
+    expect(await extractLinks("", "/from/page", res, false)).toEqual(["/from/target"]);
+
+    const ext = new Response(null, { status: 301, headers: { location: "https://example.com" } });
+    expect(await extractLinks("", "/", ext, false)).toEqual([]);
+
+    const notModified = new Response(null, { status: 304, headers: { location: "/ignored" } });
+    expect(await extractLinks("", "/", notModified, false)).toEqual([]);
+  });
+
   describe("matchesIgnorePattern", () => {
     const matches = (pattern: Parameters<typeof matchesIgnorePattern>[1], paths: string[]) =>
       paths.filter((path) => matchesIgnorePattern(path, pattern));

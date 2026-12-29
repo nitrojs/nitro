@@ -5,6 +5,7 @@ import { parseURL, withoutBase } from "ufo";
 import { parse as parseHTML, walk } from "ultrahtml";
 
 const allowedExtensions = new Set(["", ".json"]);
+const REDIRECT_STATUS_CODES = new Set([301, 302, 303, 307, 308]);
 
 const linkParents = new Map<string, Set<string>>();
 
@@ -30,6 +31,13 @@ export async function extractLinks(
   const links: string[] = [];
   const _links: string[] = [];
 
+  const pushCrawledLink = (raw: string) => {
+    const decodedLink = tryDecodeURIComponent(raw);
+    if (decodedLink && !decodedLink.startsWith("#") && allowedExtensions.has(getExtension(raw))) {
+      _links.push(raw);
+    }
+  };
+
   // Extract from any <TAG href=""> to crawl
   if (crawlLinks) {
     await walk(parseHTML(html), (node) => {
@@ -37,16 +45,16 @@ export async function extractLinks(
         return;
       }
 
-      const link = escapeHtml(node.attributes.href);
-      const decodedLink = tryDecodeURIComponent(link);
-      if (
-        decodedLink !== undefined &&
-        !decodedLink.startsWith("#") &&
-        allowedExtensions.has(getExtension(link))
-      ) {
-        _links.push(link);
-      }
+      pushCrawledLink(escapeHtml(node.attributes.href));
     });
+  }
+
+  // Follow Location targets on redirect responses
+  if (REDIRECT_STATUS_CODES.has(res.status)) {
+    const location = res.headers.get("location")?.trim();
+    if (location) {
+      pushCrawledLink(location);
+    }
   }
 
   // Extract from x-nitro-prerender headers
