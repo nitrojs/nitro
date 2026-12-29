@@ -21,7 +21,7 @@
    .nitro
    .output
    .git
-   .env
+   .env*
    ```
 
 1. Create a `Dockerfile` in the root of your project:
@@ -40,6 +40,8 @@
    EXPOSE 3000
    CMD ["node", ".output/server/index.mjs"]
    ```
+
+   This uses npm. For pnpm, yarn or bun, change the lockfile and the install and build commands.
 
 1. Launch the app:
 
@@ -61,9 +63,16 @@ fly secrets set MY_SECRET=value
 
 ## Scheduled tasks
 
-By default, `fly launch` configures machines to stop when there is no traffic, and scheduled tasks do not run while they are stopped. If you use [scheduled tasks](/docs/tasks#scheduled-tasks), set `min_machines_running` to `1` in `fly.toml` and run `fly deploy`:
+By default, `fly launch` configures machines to stop when there is no traffic, and scheduled tasks do not run while they are stopped. If you use [scheduled tasks](/docs/tasks#scheduled-tasks), set `min_machines_running` to `1` in `fly.toml`:
 
 ```toml [fly.toml]
 [http_service]
   min_machines_running = 1
+```
+
+Then deploy and scale to one machine, so each task runs once:
+
+```bash
+fly deploy
+fly scale count 1
 ```
