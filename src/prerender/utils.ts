@@ -20,6 +20,7 @@ function escapeHtml(text: string) {
   return text.replace(/&(lt|gt|amp|apos|quot);/g, (ch) => HTML_ENTITIES[ch] || ch);
 }
 
+/** Extract the links to crawl. `from` is the encoded path of the page, as it was requested. */
 export async function extractLinks(
   html: string,
   from: string,
@@ -69,6 +70,7 @@ export async function extractLinks(
     }
     links.push(_link.pathname + _link.search);
   }
+  const parent = decodeURI(from);
   for (const _link of links) {
     // Keyed by the decoded route relative to `baseURL`
     let link: string;
@@ -79,9 +81,9 @@ export async function extractLinks(
     }
     const _parents = linkParents.get(link);
     if (_parents) {
-      _parents.add(from);
+      _parents.add(parent);
     } else {
-      linkParents.set(link, new Set([from]));
+      linkParents.set(link, new Set([parent]));
     }
   }
   return links;

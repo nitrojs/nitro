@@ -351,7 +351,7 @@ export async function prerender(nitro: Nitro) {
         (isImplicitHTML || routePath.endsWith(".html"));
       const extractedLinks = await extractLinks(
         crawlLinks ? dataBuff!.toString("utf8") : "",
-        routePath,
+        encodedRoute,
         res,
         crawlLinks,
         nitro.options.baseURL

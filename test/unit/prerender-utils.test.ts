@@ -50,6 +50,13 @@ describe("prerender utils", () => {
     expect(getLinkParents("/café")).toEqual(["/"]);
   });
 
+  it("resolves relative links against the encoded path and reports the decoded parent", async () => {
+    const html = `<a href="child">child</a>`;
+    const links = await extractLinks(html, "/caf%C3%A9%2523/", new Response(), true);
+    expect(links).toEqual(["/caf%C3%A9%2523/child"]);
+    expect(getLinkParents("/café%23/child")).toEqual(["/café%23/"]);
+  });
+
   it("skips crawled links it cannot decode", async () => {
     const links = await extractLinks(
       `<a href="/price/100%">price</a><a href="/a%20b">a</a><a href="/about">about</a>`,

@@ -35,6 +35,11 @@ describe("prerender routes with percent-encoded characters", () => {
       "/a b": "/a%20b",
       "/50%": "/50%25",
       "/raw%23x": "/raw%2523x",
+      // relative links resolve against the requested path of their page
+      "/rel%23x/": "/rel%2523x/",
+      "/rel%23x/child": "/rel%2523x/child",
+      "/100%/": "/100%25/",
+      "/100%/child": "/100%25/child",
     });
     expect(await readFile(join(outDir, "public/tags/c%23/index.html"), "utf8")).toContain(
       "rendered /tags/c%23<"
