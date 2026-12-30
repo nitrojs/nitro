@@ -177,7 +177,7 @@ export default defineConfig({
   },
   "devDependencies": {
     "nitro": "latest",
-    "takumi-js": "^2.23.2",
+    "takumi-js": "^2.24.2",
     "vite": "latest"
   }
 }

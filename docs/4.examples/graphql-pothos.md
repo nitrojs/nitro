@@ -30,9 +30,9 @@ export default defineConfig({
   },
   "dependencies": {
     "@faker-js/faker": "^10.6.0",
-    "@pothos/core": "^4.18.1",
-    "graphql": "^17.1.0",
-    "graphql-yoga": "^6.2.0"
+    "@pothos/core": "^4.18.2",
+    "graphql": "^17.2.0",
+    "graphql-yoga": "^6.2.1"
   },
   "devDependencies": {
     "nitro": "latest",

@@ -21,9 +21,9 @@ icon: i-simple-icons-tanstack
     "preview": "rsbuild preview"
   },
   "dependencies": {
-    "@tanstack/react-router": "^1.171.0",
-    "@tanstack/react-router-devtools": "^1.167.5",
-    "@tanstack/react-start": "^1.170.1",
+    "@tanstack/react-router": "^1.172.1",
+    "@tanstack/react-router-devtools": "^1.167.7",
+    "@tanstack/react-start": "^1.170.3",
     "nitro": "latest",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"

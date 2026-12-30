@@ -23,7 +23,7 @@ icon: i-logos-solidjs-icon
   "dependencies": {
     "@solidjs/meta": "^0.29.8",
     "@solidjs/router": "^1.0.3",
-    "@solidjs/start": "^2.2.5",
+    "@solidjs/start": "^2.2.6",
     "nitro": "latest",
     "solid-js": "^1.9.21",
     "vite": "latest"

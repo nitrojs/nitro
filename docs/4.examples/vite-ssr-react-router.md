@@ -25,7 +25,7 @@ icon: i-logos-react
   },
   "dependencies": {
     "@react-router/node": "^8.5.5",
-    "isbot": "^5.2.6",
+    "isbot": "^5.2.10",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-router": "^8.5.5"
