@@ -535,6 +535,16 @@ export function testNitro(
     expect(headers["x-test"]).toBe("test");
   });
 
+  it("does not leak route rule mutations to other requests", async () => {
+    const mutated = await callHandler({ url: "/rules/matched/mutate" });
+    expect(mutated.data).toEqual([]);
+    for (const url of ["/rules/matched/mutate-after", "/rules/matched/123"]) {
+      const { data, headers } = await callHandler({ url });
+      expect(data).toEqual({ cors: "/rules/matched/**", headers: "/rules/matched/:id" });
+      expect(headers["x-matched"]).toBe("param");
+    }
+  });
+
   describe("handles route rules - method scoped", () => {
     // `"POST /rules/method-scoped/**"` enables CORS for POST requests only;
     // other methods fall through unaffected.
