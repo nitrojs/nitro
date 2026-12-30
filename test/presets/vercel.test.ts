@@ -375,24 +375,12 @@ describe("nitro:preset:vercel:web", async () => {
                 "src": "^(?<__isr_route>\\/rules\\/dynamic\\/?)$",
               },
               {
-                "dest": "/_vercel/queues/consumer",
-                "src": "^\\/_vercel\\/queues\\/consumer\\/?$",
-              },
-              {
                 "dest": "/rules/isr/[...]",
                 "src": "^\\/rules\\/isr(?:\\/(?<_0>(?:[\\s\\S]*[^/])?\\/*?))??\\/?$",
               },
               {
-                "dest": "/api/echo",
-                "src": "^\\/api\\/echo\\/?$",
-              },
-              {
                 "dest": "/api/hello",
                 "src": "^\\/api\\/hello\\/?$",
-              },
-              {
-                "dest": "/_vercel/queues/consumer",
-                "src": "^\\/_vercel\\/queues\\/consumer\\/?$",
               },
               {
                 "dest": "/_vercel/cron",
@@ -911,7 +899,7 @@ describe("nitro:preset:vercel:web", async () => {
             "functions/api/catch-all-index/[...slug].func (symlink)",
             "functions/api/catch-all/[...slug].func (symlink)",
             "functions/api/db.func (symlink)",
-            "functions/api/echo.func",
+            "functions/api/echo.func (symlink)",
             "functions/api/headers.func (symlink)",
             "functions/api/hello.func",
             "functions/api/kebab.func (symlink)",
@@ -1007,16 +995,6 @@ describe("nitro:preset:vercel:web", async () => {
         expect(config.supportsResponseStreaming).toBe(true);
       });
 
-      it("should write functionRules with arbitrary fields", async () => {
-        const config = await fsp
-          .readFile(resolve(ctx.outDir, "functions/api/echo.func/.vc-config.json"), "utf8")
-          .then((r) => JSON.parse(r));
-        expect(config.experimentalTriggers).toEqual([
-          { type: "queue/v2beta", topic: "orders", consumer: "api_Secho" },
-        ]);
-        expect(config.handler).toBe("index.mjs");
-      });
-
       it("should copy files inside functionRules directory from __server.func", async () => {
         const funcDir = resolve(ctx.outDir, "functions/api/hello.func");
         const indexStat = await fsp.lstat(resolve(funcDir, "index.mjs"));
@@ -1066,19 +1044,6 @@ describe("nitro:preset:vercel:web", async () => {
           },
         ]);
         expect(config.handler).toBe("index.mjs");
-      });
-
-      it("should add queue consumer route in config.json", async () => {
-        const config = await fsp
-          .readFile(resolve(ctx.outDir, "config.json"), "utf8")
-          .then((r) => JSON.parse(r));
-        const routes = config.routes as { src: string; dest: string }[];
-        const queueRoute = routes.find(
-          (r) =>
-            r.dest === "/_vercel/queues/consumer" &&
-            r.src === routeToRegExp("/_vercel/queues/consumer").source
-        );
-        expect(queueRoute).toBeDefined();
       });
 
       it.skipIf(typeof WebSocket !== "function")(

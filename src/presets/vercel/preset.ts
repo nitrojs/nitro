@@ -8,6 +8,7 @@ import { resolveVercelRuntime } from "./function-runtime.ts";
 import { setupImmutableStaticFiles, generateImmutableManifest } from "./immutable.ts";
 import { vercelDevModule } from "./dev.ts";
 import { getVercelSchedulesMode, setupVercelSchedules } from "./schedules.ts";
+import { setupTriggerGuards } from "./triggers.ts";
 import type { VercelFunctionTrigger } from "./types.ts";
 
 export type { VercelOptions as PresetOptions } from "./types.ts";
@@ -42,6 +43,7 @@ const vercel = defineNitroPreset(
         setupTelemetry(nitro);
         setupScheduledTasks(nitro);
         await setupVercelQueues(nitro);
+        setupTriggerGuards(nitro);
       },
       async compiled(nitro: Nitro) {
         await generateFunctionFiles(nitro);

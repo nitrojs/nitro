@@ -9,6 +9,7 @@ import {
   ISR_SUFFIX,
   createFunctionDirWithCustomConfig,
   createPatternRouter,
+  createTriggeredRouteMatcher,
   getFunctionRules,
   getObservabilityRoutes,
   linkFunctionDir,
@@ -17,6 +18,7 @@ import {
   writePrerenderConfig,
 } from "./functions.ts";
 import { getVercelScheduleFunction } from "./schedules.ts";
+import { assertTriggerGuard } from "./triggers.ts";
 
 export async function generateFunctionFiles(nitro: Nitro) {
   const o11Routes = getObservabilityRoutes(nitro);
@@ -54,13 +56,21 @@ export async function generateFunctionFiles(nitro: Nitro) {
 
   const scheduleFunction = getVercelScheduleFunction(nitro);
   const functionRules = getFunctionRules(nitro);
+  assertTriggerGuard(nitro);
   const hasRouteFunctionConfig = functionRules && Object.keys(functionRules).length > 0;
   const routeFuncRouter = hasRouteFunctionConfig ? createPatternRouter(functionRules) : undefined;
+  const isTriggered = createTriggeredRouteMatcher(nitro);
 
   // Write ISR functions
   const isrFuncDirs = new Set<string>();
   for (const [key, value] of Object.entries(nitro.options.routeRules)) {
     if (!value.isr) {
+      continue;
+    }
+    if (isTriggered(key)) {
+      nitro.logger.warn(
+        `[vercel] \`isr\` is ignored for \`${key}\`: the route has triggers in \`vercel.functionRules\`.`
+      );
       continue;
     }
 

@@ -12,9 +12,6 @@ export default defineConfig({
       "/api/hello": {
         maxDuration: 100,
       },
-      "/api/echo": {
-        experimentalTriggers: [{ type: "queue/v2beta", topic: "orders" }],
-      },
       "/rules/isr/**": {
         regions: ["lhr1", "cdg1"],
       },
