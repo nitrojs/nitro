@@ -2,6 +2,17 @@ import { describe, expect, it } from "vitest";
 import { getPrerenderOverrides } from "../../src/presets/vercel/build-config.ts";
 
 describe("getPrerenderOverrides", () => {
+  it("serves files at the decoded path of routes with reserved characters", () => {
+    expect(
+      getPrerenderOverrides([
+        { route: "/c%23", fileName: "/c#/index.html" },
+        { route: "/c%23", fileName: "/c%23/index.html" }, // `/c%2523`
+        { route: "/f%23", fileName: "/f#.html" },
+        { route: "/f%23", fileName: "/f%23.html" }, // `/f%2523`
+      ])
+    ).toEqual({ "f#.html": { path: "f#" }, "f%23.html": { path: "f%23" } });
+  });
+
   it("returns no overrides without prerendered routes", () => {
     expect(getPrerenderOverrides()).toEqual({});
     expect(getPrerenderOverrides([])).toEqual({});

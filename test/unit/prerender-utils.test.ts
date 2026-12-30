@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  encodeRoute,
   extractLinks,
   formatPrerenderRoute,
   getLinkParents,
@@ -8,6 +9,19 @@ import {
 import type { PrerenderRoute } from "nitro/types";
 
 describe("prerender utils", () => {
+  it("encodes routes without encoding escapes again", () => {
+    for (const char of ";/?:@&=+$,#") {
+      const escape = encodeURIComponent(char);
+      expect(encodeRoute(`/a${escape}b`)).toBe(`/a${escape}b`);
+      expect(encodeRoute(`/a${escape.toLowerCase()}b`)).toBe(`/a${escape.toLowerCase()}b`);
+      expect(encodeRoute(`/a${char}b`)).toBe(`/a${char}b`);
+    }
+    expect(encodeRoute("/café/a b")).toBe("/caf%C3%A9/a%20b");
+    expect(encodeRoute("/caf%C3%A9/a%20b%23")).toBe("/caf%C3%A9/a%20b%23");
+    expect(encodeRoute("/50%25/c%2523")).toBe("/50%25/c%2523");
+    expect(() => encodeRoute("/100%")).toThrow(URIError);
+  });
+
   it("reports parents of crawled links by their `baseURL`-relative route", async () => {
     const links = await extractLinks(
       `<a href="/base/missing">missing</a>`,
@@ -34,6 +48,13 @@ describe("prerender utils", () => {
   it("stores parents by the decoded route", async () => {
     await extractLinks(`<a href="/caf%C3%A9">café</a>`, "/", new Response(), true);
     expect(getLinkParents("/café")).toEqual(["/"]);
+  });
+
+  it("resolves relative links against the encoded path and reports the decoded parent", async () => {
+    const html = `<a href="child">child</a>`;
+    const links = await extractLinks(html, "/caf%C3%A9%2523/", new Response(), true);
+    expect(links).toEqual(["/caf%C3%A9%2523/child"]);
+    expect(getLinkParents("/café%23/child")).toEqual(["/café%23/"]);
   });
 
   it("skips crawled links it cannot decode", async () => {
@@ -71,10 +92,28 @@ describe("prerender utils", () => {
     expect(await extractLinks("", "/", res, false)).toEqual(["/api/ok"]);
   });
 
-  it("does not throw when a header link cannot be decoded", async () => {
+  it("requests header links by the path they were given, plain or component-encoded", async () => {
+    const requested = async (value: string) => {
+      const res = new Response(null, { headers: { "x-nitro-prerender": value } });
+      return (await extractLinks("", "/", res, false)).map((link) => encodeRoute(link));
+    };
+    expect(await requested("/raw%2523x, /tags/c%23, /a%2Fb, /caf%C3%A9, /a%2Cb")).toEqual([
+      "/raw%2523x",
+      "/tags/c%23",
+      "/a%2Fb",
+      "/caf%C3%A9",
+      "/a,b",
+    ]);
+    const paths = ["/raw%2523x", "/tags/c%23", "/caf%C3%A9", "/a,b"];
+    expect(await requested(paths.map((path) => encodeURIComponent(path)).join(", "))).toEqual(
+      paths
+    );
+  });
+
+  it("does not throw when a header link is decoded to a malformed one", async () => {
     const res = new Response(null, { headers: { "x-nitro-prerender": "/ignored%25" } });
-    expect(await extractLinks("", "/", res, false)).toEqual(["/ignored%"]);
-    expect(getLinkParents("/ignored%")).toEqual([]);
+    expect(await extractLinks("", "/", res, false)).toEqual(["/ignored%25"]);
+    expect(getLinkParents("/ignored%")).toEqual(["/"]);
   });
 
   describe("matchesIgnorePattern", () => {
