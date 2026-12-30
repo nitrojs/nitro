@@ -24,6 +24,15 @@ export type NitroRouteConfig = RouteRuleConfig;
  */
 export type NitroRouteRules = NormalizedRouteRules;
 
+/**
+ * Recursively read-only view of `T`, for matched route rules shared between requests.
+ */
+export type DeepReadonly<T> = T extends (...args: any[]) => unknown
+  ? T
+  : T extends object
+    ? { readonly [K in keyof T]: DeepReadonly<T[K]> }
+    : T;
+
 // --- Nitro-specific route rules (module augmentation) ---
 
 // Augment h3's config/rules interfaces so Nitro's own rules stay fully typed

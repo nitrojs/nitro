@@ -1,4 +1,4 @@
-import type { NitroApp, NitroRuntimeHooks, ResolvedRouteRules } from "nitro/types";
+import type { DeepReadonly, NitroApp, NitroRuntimeHooks, ResolvedRouteRules } from "nitro/types";
 import type { ServerRequest } from "srvx";
 import type { ComposedMiddleware, H3Route, Middleware, WebSocketHooks } from "h3";
 import type { MatchedRoute } from "rou3";
@@ -103,12 +103,15 @@ export function fetch(
 /**
  * Get the resolved route rules for a method and pathname.
  *
- * The result is memoized and shared, so treat it as read-only.
+ * `routeRules` holds the merged options by rule name, `matchedRules` the same
+ * rules with the most specific pattern (`route`) each one came from.
+ *
+ * The result is memoized and shared between requests, so it is deeply frozen.
  */
 export function getRouteRules(
   method: string,
   pathname: string
-): { routeRules: ResolvedRouteRules } {
+): DeepReadonly<{ routeRules: ResolvedRouteRules; matchedRules: MatchedRouteRules }> {
   return matchRouteRules(method, pathname);
 }
 
@@ -118,8 +121,9 @@ export function getRouteRules(
  * `createCacheRuleMiddleware`). The composed chain is cached per memoized
  * match, so each distinct match is composed once.
  *
- * `event.context.routeRules` is assigned earlier, from `~findRoute`, so it is
- * populated for every middleware regardless of its position in the chain.
+ * `event.context.routeRules` and `event.context.matchedRules` are assigned
+ * earlier, from `~findRoute`, so they are populated for every middleware
+ * regardless of its position in the chain.
  */
 export function createRouteRulesMiddleware(): Middleware {
   const middleware: Middleware = (event, next) => {
@@ -223,10 +227,27 @@ function matchRouteRules(
   matchedRules: MatchedRouteRules;
   routeRuleMiddleware: Middleware[];
 } {
-  return (_matchRouteRules ??= memoizeRouteRulesMatcher(createMatcherFromFind(findRouteRules)))(
-    method,
-    pathname
-  );
+  return (_matchRouteRules ??= createFrozenMatcher())(method, pathname);
+}
+
+// Matches are shared between requests. Freezing before memoization runs once per
+// memoized match, and `options` shared by several matches are frozen only once.
+function createFrozenMatcher(): ReturnType<typeof createMatcherFromFind> {
+  const match = createMatcherFromFind(findRouteRules);
+  return memoizeRouteRulesMatcher((method, pathname) => deepFreeze(match(method, pathname)));
+}
+
+function deepFreeze<T extends object>(obj: T): T {
+  if (!Object.isFrozen(obj)) {
+    Object.freeze(obj);
+    for (const key in obj) {
+      const value = obj[key];
+      if (value && typeof value === "object") {
+        deepFreeze(value);
+      }
+    }
+  }
+  return obj;
 }
 
 const kCacheRule: unique symbol = /* @__PURE__ */ Symbol("nitro.cacheRule");

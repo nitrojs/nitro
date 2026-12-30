@@ -21,7 +21,8 @@ export function defineTask<RT = unknown>(def: Task<RT>): Task<RT> {
   return def;
 }
 
-const __runningTasks__: { [name: string]: Promise<TaskResult<any>> | undefined } = {};
+const __runningTasks__: { [name: string]: Promise<TaskResult<any>> | undefined } =
+  Object.create(null);
 let __shutdownWaitUntil__: NitroShutdownContext["waitUntil"] | undefined;
 
 /** @experimental */
@@ -33,7 +34,7 @@ export async function runTask<RT = unknown>(
     return __runningTasks__[name];
   }
 
-  if (!(name in tasks)) {
+  if (!Object.hasOwn(tasks, name)) {
     throw new HTTPError({
       message: `Task \`${name}\` is not available!`,
       status: 404,

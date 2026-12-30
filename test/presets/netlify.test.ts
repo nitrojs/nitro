@@ -70,6 +70,10 @@ describe("nitro:preset:netlify", async () => {
             cache-control: public, max-age=3600, immutable
           /single-headers/*
             x-single: single
+          /rules/matched/:id
+            x-matched: param
+          /rules/matched/*
+            x-matched: wildcard
           /rules/nested/*
             x-test: test
           /rules/cors

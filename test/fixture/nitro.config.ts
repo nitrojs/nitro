@@ -199,6 +199,8 @@ export default defineConfig({
     "POST /rules/method-scoped/**": { cors: true },
     "GET /rules/method-scoped/redirect": { redirect: "/base" },
     "/single-headers/*": { headers: { "x-single": "single" } },
+    "/rules/matched/**": { cors: true, headers: { "x-matched": "wildcard" } },
+    "/rules/matched/:id": { headers: { "x-matched": "param" } },
     "**": { headers: { "x-test": "test" } },
   },
   prerender: {

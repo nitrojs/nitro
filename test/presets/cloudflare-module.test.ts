@@ -229,6 +229,11 @@ ${baseURL}rules/headers
   cache-control: s-maxage=60
 ${baseURL}rules/cors
   access-control-allow-methods: GET
+${baseURL}rules/matched/*
+  x-matched: wildcard
+${baseURL}rules/matched/:id
+  ! x-matched
+  x-matched: param
 ${baseURL}single-headers/*
   x-single: single
 ${baseURL}build/*
