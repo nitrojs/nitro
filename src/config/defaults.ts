@@ -66,6 +66,7 @@ export const NitroDefaults: NitroConfig = {
     crawlLinks: false,
     ignore: [],
     routes: [],
+    workers: 1,
   },
 
   // Builder
