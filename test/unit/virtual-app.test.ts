@@ -70,19 +70,27 @@ describe("virtual/app template", () => {
   it("resolves `event.context.routeRules` in `~findRoute`, before any middleware", () => {
     const template = app(createNitroStub({ routeRules: true })).template();
     const findRoute = template.indexOf('h3App["~findRoute"] = (event) => {');
-    const routeRules = template.indexOf(
-      "event.context.routeRules = getRouteRules(event.req.method, event.url.pathname).routeRules;"
-    );
+    const routeRules = template.indexOf("event.context.routeRules = matched.routeRules;");
     const returnRoute = template.indexOf("return findRoute(event.req.method, event.url.pathname);");
     expect(findRoute).toBeGreaterThan(-1);
     expect(routeRules).toBeGreaterThan(findRoute);
     expect(returnRoute).toBeGreaterThan(routeRules);
   });
 
+  it("exposes the matched rules as `event.context.matchedRules` from the same match", () => {
+    const template = app(createNitroStub({ routeRules: true })).template();
+    const match = "const matched = getRouteRules(event.req.method, event.url.pathname);";
+    const matchedRules = template.indexOf("event.context.matchedRules = matched.matchedRules;");
+    expect(template.split("getRouteRules(")).toHaveLength(2);
+    expect(template.indexOf(match)).toBeGreaterThan(-1);
+    expect(matchedRules).toBeGreaterThan(template.indexOf(match));
+    expect(app(createNitroStub({})).template()).not.toContain("matchedRules");
+  });
+
   it("still overrides `~findRoute` for route rules when there are no routes", () => {
     const template = app(createNitroStub({ routes: false, routeRules: true })).template();
     expect(template).toContain('h3App["~findRoute"] = (event) => {');
-    expect(template).toContain("event.context.routeRules = getRouteRules(");
+    expect(template).toContain("event.context.routeRules = matched.routeRules;");
     expect(template).toContain("return undefined;");
     expect(template).not.toContain("findRoute(event.req.method");
   });
@@ -111,7 +119,7 @@ describe("virtual/app template", () => {
   it("does not import the runtime helpers when nothing is path-dependent", () => {
     const template = app(createNitroStub({ globalMiddleware: true })).template();
     expect(template).not.toContain("#nitro/runtime/app");
-    expect(template).not.toContain('~findRoute"] = (event) => {\n    event.context.routeRules');
+    expect(template).not.toContain("event.context.routeRules");
     expect(template).toContain("push(...globalMiddleware)");
   });
 

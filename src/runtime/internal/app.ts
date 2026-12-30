@@ -103,12 +103,15 @@ export function fetch(
 /**
  * Get the resolved route rules for a method and pathname.
  *
+ * `routeRules` holds the merged options by rule name, `matchedRules` the same
+ * rules with the most specific pattern (`route`) each one came from.
+ *
  * The result is memoized and shared, so treat it as read-only.
  */
 export function getRouteRules(
   method: string,
   pathname: string
-): { routeRules: ResolvedRouteRules } {
+): { routeRules: ResolvedRouteRules; matchedRules: MatchedRouteRules } {
   return matchRouteRules(method, pathname);
 }
 
@@ -118,8 +121,9 @@ export function getRouteRules(
  * `createCacheRuleMiddleware`). The composed chain is cached per memoized
  * match, so each distinct match is composed once.
  *
- * `event.context.routeRules` is assigned earlier, from `~findRoute`, so it is
- * populated for every middleware regardless of its position in the chain.
+ * `event.context.routeRules` and `event.context.matchedRules` are assigned
+ * earlier, from `~findRoute`, so they are populated for every middleware
+ * regardless of its position in the chain.
  */
 export function createRouteRulesMiddleware(): Middleware {
   const middleware: Middleware = (event, next) => {
