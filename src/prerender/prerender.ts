@@ -15,6 +15,7 @@ import { compressPublicAssets } from "../utils/compress.ts";
 import { runParallel } from "../utils/parallel.ts";
 import {
   clearLinkParents,
+  encodeRoute,
   extractLinks,
   formatPrerenderRoute,
   getLinkParents,
@@ -214,6 +215,7 @@ export async function prerender(nitro: Nitro) {
 
     // Crawled links are fetched, resolved and written by their original path
     const crawledPath = crawledLinkPaths.get(route);
+    const originalPath = crawledPath || route;
 
     // Ensure route is decoded to start with
     route = decodeURI(route);
@@ -230,7 +232,7 @@ export async function prerender(nitro: Nitro) {
     const _route: PrerenderRoute = { route };
 
     // Fetch the route
-    const encodedRoute = encodeURI(routePath);
+    const encodedRoute = encodeRoute(originalPath);
 
     const req = toRequest(withBase(encodedRoute, nitro.options.baseURL), {
       headers: [["x-nitro-prerender", encodedRoute]],

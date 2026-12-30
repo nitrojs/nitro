@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  encodeRoute,
   extractLinks,
   formatPrerenderRoute,
   getLinkParents,
@@ -8,6 +9,19 @@ import {
 import type { PrerenderRoute } from "nitro/types";
 
 describe("prerender utils", () => {
+  it("encodes routes without encoding escapes again", () => {
+    for (const char of ";/?:@&=+$,#") {
+      const escape = encodeURIComponent(char);
+      expect(encodeRoute(`/a${escape}b`)).toBe(`/a${escape}b`);
+      expect(encodeRoute(`/a${escape.toLowerCase()}b`)).toBe(`/a${escape.toLowerCase()}b`);
+      expect(encodeRoute(`/a${char}b`)).toBe(`/a${char}b`);
+    }
+    expect(encodeRoute("/café/a b")).toBe("/caf%C3%A9/a%20b");
+    expect(encodeRoute("/caf%C3%A9/a%20b%23")).toBe("/caf%C3%A9/a%20b%23");
+    expect(encodeRoute("/50%25/c%2523")).toBe("/50%25/c%2523");
+    expect(() => encodeRoute("/100%")).toThrow(URIError);
+  });
+
   it("reports parents of crawled links by their `baseURL`-relative route", async () => {
     const links = await extractLinks(
       `<a href="/base/missing">missing</a>`,

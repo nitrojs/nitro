@@ -87,6 +87,21 @@ export async function extractLinks(
   return links;
 }
 
+// Escapes of the reserved characters (`;/?:@&=+$,#`), which `decodeURI` keeps
+const RESERVED_ESCAPE_RE = /(%(?:2[346BCF]|3[ABDF]|40))/i;
+
+/**
+ * Normalize the percent-encoding of a route to request it.
+ *
+ * Takes the original route: once decoded, `/c%23` and `/c%2523` are the same string.
+ */
+export function encodeRoute(route: string): string {
+  return route
+    .split(RESERVED_ESCAPE_RE)
+    .map((part, i) => (i % 2 ? part : encodeURI(decodeURI(part))))
+    .join("");
+}
+
 function tryDecodeURIComponent(value: string): string | undefined {
   try {
     return decodeURIComponent(value);
