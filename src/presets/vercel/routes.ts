@@ -18,6 +18,7 @@ import {
   FALLBACK_ROUTE,
   ISR_SUFFIX,
   type ObservabilityRoute,
+  createTriggeredRouteMatcher,
   getFunctionRules,
   normalizeRouteDest,
 } from "./functions.ts";
@@ -310,10 +311,11 @@ function hasCacheControl(routeRules: NormalizedRouteRules | undefined): boolean 
 
 // --- functions ---
 
-export function getISRRoutes(ctx: RouteContext) {
+export function getISRRoutes(nitro: Nitro, ctx: RouteContext) {
   const { rules, routeSrc } = ctx;
+  const isTriggered = createTriggeredRouteMatcher(nitro);
   return rules
-    .filter(([_, value]) => value.isr !== undefined)
+    .filter(([key, value]) => value.isr !== undefined && !(value.isr && isTriggered(key)))
     .map(([key, value]) => {
       const src = `^(?<${ISR_URL_PARAM}>${routeSrc(key).source.slice(1, -1)})$`;
       if (value.isr === false) {
@@ -334,22 +336,29 @@ export function getISRRoutes(ctx: RouteContext) {
 
 export function getFunctionRuleRoutes(nitro: Nitro, ctx: RouteContext) {
   const functionRules = getFunctionRules(nitro);
+  const isTriggered = createTriggeredRouteMatcher(nitro);
   return functionRules
-    ? sortRoutes(Object.keys(functionRules)).map((pattern) => ({
-        src: ctx.routeSrc(pattern).source,
-        dest: withLeadingSlash(normalizeRouteDest(pattern)),
-      }))
+    ? sortRoutes(Object.keys(functionRules).filter((pattern) => !isTriggered(pattern))).map(
+        (pattern) => ({
+          src: ctx.routeSrc(pattern).source,
+          dest: withLeadingSlash(normalizeRouteDest(pattern)),
+        })
+      )
     : [];
 }
 
 export function getObservabilityFunctionRoutes(
+  nitro: Nitro,
   o11Routes: ObservabilityRoute[] | undefined,
   ctx: RouteContext
 ) {
-  return (o11Routes || []).map((route) => ({
-    src: ctx.routeSrc(route.route).source,
-    dest: withLeadingSlash(route.dest),
-  }));
+  const isTriggered = createTriggeredRouteMatcher(nitro);
+  return (o11Routes || [])
+    .filter((route) => !isTriggered(route.route))
+    .map((route) => ({
+      src: ctx.routeSrc(route.route).source,
+      dest: withLeadingSlash(route.dest),
+    }));
 }
 
 export function getFallbackRoutes(

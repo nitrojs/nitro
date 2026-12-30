@@ -77,11 +77,11 @@ export function generateBuildConfig(nitro: Nitro, o11Routes?: ObservabilityRoute
 
   config.routes!.push(
     // ISR rules
-    ...getISRRoutes(ctx),
+    ...getISRRoutes(nitro, ctx),
     // Route function config routes
     ...getFunctionRuleRoutes(nitro, ctx),
     // Observability routes
-    ...getObservabilityFunctionRoutes(o11Routes, ctx),
+    ...getObservabilityFunctionRoutes(nitro, o11Routes, ctx),
     ...getFallbackRoutes(nitro, ctx, { staticNotFound })
   );
 

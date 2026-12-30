@@ -25,11 +25,45 @@ import { SCHEDULE_HANDLER_ROUTE, getVercelScheduleFunction } from "./schedules.t
  */
 export function getFunctionRules(nitro: Nitro) {
   const functionRules = nitro.options.vercel?.functionRules;
-  if (!functionRules || !getVercelScheduleFunction(nitro)) {
+  if (!functionRules) {
     return functionRules;
   }
-  const { [SCHEDULE_HANDLER_ROUTE]: _scheduleRule, ...rest } = functionRules;
-  return rest;
+  const scheduleRoute = getVercelScheduleFunction(nitro) && SCHEDULE_HANDLER_ROUTE;
+  return Object.fromEntries(
+    Object.entries(functionRules)
+      .filter(([route]) => route !== scheduleRoute)
+      .map(([route, rule]) => [
+        route,
+        hasTriggers(rule)
+          ? { ...rule, environment: { ...rule.environment, [TRIGGER_FUNCTION_ENV]: "1" } }
+          : rule,
+      ])
+  );
+}
+
+/**
+ * Set only in the environment of triggered functions (`vercel.functionRules` entries with
+ * `experimentalTriggers` or `triggers`, such as the Vercel Queues consumer).
+ */
+export const TRIGGER_FUNCTION_ENV = "NITRO_VERCEL_TRIGGER_FUNCTION";
+
+/** Whether the function is invoked by the platform (`experimentalTriggers` or `triggers`). */
+export function hasTriggers(config: VercelServerlessFunctionConfig | undefined): boolean {
+  const { experimentalTriggers, triggers } = (config || {}) as Record<string, unknown[]>;
+  return !!(experimentalTriggers?.length || triggers?.length);
+}
+
+/**
+ * Matches the routes whose function is triggered: those that the most specific
+ * `vercel.functionRules` entry they match gives triggers to. They get no public route.
+ */
+export function createTriggeredRouteMatcher(nitro: Nitro): (route: string) => boolean {
+  const functionRules = getFunctionRules(nitro);
+  if (!functionRules) {
+    return () => false;
+  }
+  const router = createPatternRouter(functionRules);
+  return (route) => hasTriggers(matchPattern(router, route).at(-1));
 }
 
 export async function createFunctionDirWithCustomConfig(
@@ -172,6 +206,8 @@ export function getObservabilityRoutes(nitro: Nitro): ObservabilityRoute[] {
   const hasISR = (route: string) =>
     (defu({}, ...matchPattern(routeRulesRouter, route).reverse()) as NormalizedRouteRules).isr;
 
+  const isTriggered = createTriggeredRouteMatcher(nitro);
+
   const routePatterns = [
     ...new Set([
       ...(nitro.options.ssrRoutes || []),
@@ -182,7 +218,7 @@ export function getObservabilityRoutes(nitro: Nitro): ObservabilityRoute[] {
   ].filter(
     (route) =>
       !prerenderedPaths.has(route.replace(SURROUNDING_SLASH_RE, "")) &&
-      !hasISR(route) &&
+      !(hasISR(route) && !isTriggered(route)) &&
       !isPrivateScheduleRoute(nitro, route)
   );
 
