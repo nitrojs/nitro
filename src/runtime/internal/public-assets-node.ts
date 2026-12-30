@@ -17,7 +17,9 @@ function resolveAssetPath(assetPath: string): string {
   const main = (globalThis as any).__nitro_main__ as string | undefined;
   const publicDir =
     process.env.NITRO_PUBLIC_DIR ||
-    (main && BUN_VIRTUAL_PATH.test(main) ? resolve(dirname(process.execPath), "public") : undefined);
+    (main && BUN_VIRTUAL_PATH.test(main)
+      ? resolve(dirname(process.execPath), "public")
+      : undefined);
   if (publicDir) {
     const normalized = assetPath.replaceAll("\\", "/");
     const marker = normalized.lastIndexOf("/public/");
