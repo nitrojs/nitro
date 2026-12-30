@@ -2,6 +2,7 @@ import { promises as fsp } from "node:fs";
 import { mkdir, mkdtemp, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { etag as createEtag } from "etag";
+import { resolve as resolvePath } from "node:path";
 import { pathToFileURL } from "node:url";
 import { dirname, join, normalize } from "pathe";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -131,6 +132,28 @@ describe("public assets node reader", () => {
     expect(lastRead()).toBe(`${PUBLIC_DIR}/index.html.br`);
     await readNode("/index.html", { encoding: "zstd" });
     expect(lastRead()).toBe(`${PUBLIC_DIR}/index.html.zst`);
+  });
+
+  it("uses NITRO_PUBLIC_DIR as the public directory", async () => {
+    vi.stubEnv("NITRO_PUBLIC_DIR", "/srv/app/public");
+    try {
+      await readNode("/index.html");
+      expect(lastRead()).toBe(normalize(resolvePath("/srv/app/public/index.html")));
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("falls back to public beside the executable for Bun compiled paths", async () => {
+    const originalExecPath = process.execPath;
+    Object.defineProperty(process, "execPath", { value: "/app/bin/server", configurable: true });
+    try {
+      (globalThis as any).__nitro_main__ = "file:///$bunfs/root/index.mjs";
+      await readNode("/index.html");
+      expect(lastRead()).toBe(normalize(resolvePath("/app/bin/public/index.html")));
+    } finally {
+      Object.defineProperty(process, "execPath", { value: originalExecPath, configurable: true });
+    }
   });
 });
 
