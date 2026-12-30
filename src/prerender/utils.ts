@@ -117,6 +117,11 @@ export function routeToFilePath(encodedRoute: string): string {
   );
 }
 
+/** Decoded request path of a prerendered file. Escaped slashes are kept, like in requests. */
+export function filePathToRequestPath(file: string): string {
+  return process.platform === "win32" ? file.replace(/%3[AF]/g, (escape) => decode(escape)) : file;
+}
+
 function tryDecodeURIComponent(value: string): string | undefined {
   try {
     return decodeURIComponent(value);

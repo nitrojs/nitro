@@ -50,7 +50,14 @@ describe("prerender routes with percent-encoded characters", () => {
 
   it("serves the prerendered files at the paths they were rendered for", async () => {
     const { default: server } = await import(pathToFileURL(join(outDir, "server/index.mjs")).href);
-    for (const path of ["/tags/c%23", "/tags/c%2523", "/tags/c%2B%2B", "/tags/c++", "/50%25"]) {
+    for (const path of [
+      "/tags/c%23",
+      "/tags/c%2523",
+      "/tags/c%2B%2B",
+      "/tags/c++",
+      "/time/1%3A2",
+      "/50%25",
+    ]) {
       const res = await server.fetch(new Request(`http://localhost${path}`));
       const expected = path.replaceAll("+", "%2B");
       expect(await res.text()).toContain(`<body>prerendered ${expected}</body>`);
@@ -63,4 +70,28 @@ describe("prerender routes with percent-encoded characters", () => {
     const res = await server.fetch(new Request(`http://localhost/files/a/b`));
     expect(await res.text()).toContain(`<body>rendered /files/a/b</body>`);
   });
+
+  it("removes a `baseURL` with escaped characters from file names", async () => {
+    for (const [baseURL, encoded] of [
+      ["/base%23/", "/base%23/"],
+      ["/bäse/", "/b%C3%A4se/"],
+    ]) {
+      const files: Record<string, string | undefined> = {};
+      await prerenderFixture("reserved-escape-fixture", {
+        config: {
+          baseURL,
+          prerender: { crawlLinks: true, routes: ["/"] },
+          hooks: {
+            "prerender:generate": (route) => {
+              files[route.fileName!] = /prerendered ([^<]*)/.exec(route.contents!)?.[1];
+            },
+          },
+        },
+      });
+      expect(files).toMatchObject({
+        "/tags/c#/index.html": `${encoded}tags/c%23`,
+        "/café/index.html": `${encoded}caf%C3%A9`,
+      });
+    }
+  }, 120_000);
 });

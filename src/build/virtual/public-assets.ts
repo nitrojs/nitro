@@ -11,6 +11,7 @@ import { getFileEtag } from "../../utils/etag.ts";
 import { runParallel } from "../../utils/parallel.ts";
 import { isPrefixedPublicAssetDir } from "../../config/resolvers/assets.ts";
 import { getPrerenderMeta } from "../../prerender/_meta.ts";
+import { filePathToRequestPath } from "../../prerender/utils.ts";
 import { globPublicAssets } from "../assets.ts";
 
 export default function publicAssets(nitro: Nitro) {
@@ -73,7 +74,8 @@ async function getManifest(nitro: Nitro): Promise<string[] | Record<string, Part
   const prerendered = new Set(
     nitro._prerenderedRoutes?.map((route) => withoutLeadingSlash(route.fileName))
   );
-  const getId = (file: string) => joinURL(baseURL, prerendered.has(file) ? file : decodeFile(file));
+  const getId = (file: string) =>
+    joinURL(baseURL, prerendered.has(file) ? filePathToRequestPath(file) : decodeFile(file));
   if (!serveStatic) {
     return files.map((file) => getId(file));
   }
