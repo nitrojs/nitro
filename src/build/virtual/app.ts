@@ -162,11 +162,15 @@ export default function app(nitro: Nitro) {
       // `~findRoute` runs before dispatch on the original pathname, so route
       // rules are resolved there and `event.context.routeRules` is populated for
       // every middleware, including ones plugins unshift onto `~middleware`.
+      // `event.context.matchedRules` is the same memoized match, with the
+      // pattern each rule came from.
       if (hasRoutes || hasRouteRules || hasWebSocketRoutes) {
         code.push(`  h3App["~findRoute"] = (event) => {`);
         if (hasRouteRules) {
           code.push(
-            `    event.context.routeRules = getRouteRules(event.req.method, event.url.pathname).routeRules;`
+            `    const matched = getRouteRules(event.req.method, event.url.pathname);`,
+            `    event.context.routeRules = matched.routeRules;`,
+            `    event.context.matchedRules = matched.matchedRules;`
           );
         }
         if (hasWebSocketRoutes) {

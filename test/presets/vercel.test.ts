@@ -209,6 +209,20 @@ describe("nitro:preset:vercel:web", async () => {
               {
                 "continue": true,
                 "headers": {
+                  "x-matched": "wildcard",
+                },
+                "src": "^\\/rules\\/matched(?:\\/(?<_0>(?:[\\s\\S]*[^/])?\\/*?))??\\/?$",
+              },
+              {
+                "continue": true,
+                "headers": {
+                  "x-matched": "param",
+                },
+                "src": "^\\/rules\\/matched\\/(?<id>[^/]+)\\/?$",
+              },
+              {
+                "continue": true,
+                "headers": {
                   "x-scoped": "scoped",
                 },
                 "src": "^\\/rules\\/scoped(?:\\/(?<_0>(?:[\\s\\S]*[^/])?\\/*?))??\\/?$",
@@ -445,6 +459,10 @@ describe("nitro:preset:vercel:web", async () => {
               {
                 "dest": "/rules/swr/middleware-order",
                 "src": "^\\/rules\\/swr\\/middleware-order\\/?$",
+              },
+              {
+                "dest": "/rules/matched/[id]",
+                "src": "^\\/rules\\/matched\\/(?<id>[^/]+)\\/?$",
               },
               {
                 "dest": "/rules/[...slug]",
@@ -975,6 +993,7 @@ describe("nitro:preset:vercel:web", async () => {
             "functions/rules/isr-ttl/[...]-isr.prerender-config.json",
             "functions/rules/isr/[...]-isr.func",
             "functions/rules/isr/[...]-isr.prerender-config.json",
+            "functions/rules/matched/[id].func (symlink)",
             "functions/rules/swr/middleware-order.func (symlink)",
             "functions/single-headers/[id].func (symlink)",
             "functions/static-flags.func (symlink)",
