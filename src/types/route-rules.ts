@@ -60,12 +60,20 @@ declare module "h3/rules" {
     isr?: number /* expiration */ | boolean | VercelISRConfig;
 
     static?: boolean | number;
+
+    /**
+     * Set to `false` to leave matching routes out of the generated OpenAPI document.
+     *
+     * @see https://nitro.build/docs/openapi#hide-routes
+     */
+    openAPIEnabled?: boolean;
   }
 
   interface RouteRules {
     prerender?: boolean;
     isr?: number | boolean | VercelISRConfig;
     static?: boolean | number;
+    openAPIEnabled?: boolean;
   }
 }
 
