@@ -53,9 +53,16 @@ export async function extractLinks(
   // Extract from x-nitro-prerender headers
   const header = res.headers.get("x-nitro-prerender") || "";
   for (const value of header.split(",")) {
-    const link = tryDecodeURIComponent(value.trim());
+    const path = value.trim();
+    const link = tryDecodeURIComponent(path);
     if (link) {
-      _links.push(link);
+      // A plain path (not component-encoded, which starts with `%2F`) is decoded once too
+      // often: `/c%2523` became `/c%23`, which is another path
+      _links.push(
+        path.startsWith("/")
+          ? link.replace(RESERVED_ESCAPE_RE, (escape) => `%25${escape.slice(1)}`)
+          : link
+      );
     }
   }
 
@@ -90,7 +97,7 @@ export async function extractLinks(
 }
 
 // Escapes of the reserved characters (`;/?:@&=+$,#`), which `decodeURI` keeps
-const RESERVED_ESCAPE_RE = /(%(?:2[346BCF]|3[ABDF]|40))/i;
+const RESERVED_ESCAPE_RE = /(%(?:2[346BCF]|3[ABDF]|40))/gi;
 
 /**
  * Normalize the percent-encoding of a route to request it.
