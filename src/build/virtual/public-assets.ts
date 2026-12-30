@@ -5,7 +5,7 @@ import mime from "mime";
 import type { Nitro } from "nitro/types";
 import type { PublicAsset, PublicAssetVariant } from "nitro/types";
 import { relative, resolve } from "pathe";
-import { decode, joinURL, withTrailingSlash } from "ufo";
+import { decodePath, joinURL, withoutLeadingSlash, withTrailingSlash } from "ufo";
 import { ENCODING_EXTS } from "../../utils/compress.ts";
 import { getFileEtag } from "../../utils/etag.ts";
 import { runParallel } from "../../utils/parallel.ts";
@@ -69,8 +69,13 @@ async function getManifest(nitro: Nitro): Promise<string[] | Record<string, Part
   const files = (await glob("**", { cwd: output.publicDir, absolute: false, dot: true })).sort(
     compare
   );
+  // Prerendered files are written with their decoded name
+  const prerendered = new Set(
+    nitro._prerenderedRoutes?.map((route) => withoutLeadingSlash(route.fileName))
+  );
+  const getId = (file: string) => joinURL(baseURL, prerendered.has(file) ? file : decodeFile(file));
   if (!serveStatic) {
-    return files.map((file) => joinURL(baseURL, decodeFile(file)));
+    return files.map((file) => getId(file));
   }
 
   const metas = new Map<string, PublicAssetVariant>();
@@ -100,7 +105,7 @@ async function getManifest(nitro: Nitro): Promise<string[] | Record<string, Part
   const parsed = files.map((file) => {
     const encoding = getCopyEncoding(file);
     const plainFile = encoding ? file.slice(0, -ENCODING_EXTS[encoding].length) : file;
-    return { file, encoding, plainFile, id: joinURL(baseURL, decodeFile(plainFile)) };
+    return { file, encoding, plainFile, id: getId(plainFile) };
   });
   const sources = getSources(parsed);
   const skipped = new Map<string, { id: string; files: string[] }>();
@@ -180,9 +185,10 @@ function getCopyEncoding(file: string): keyof typeof ENCODING_EXTS | undefined {
   }
 }
 
-// File names that are not valid percent-encoding (`100%.txt`) are kept as they are
+// File names that are not valid percent-encoding (`100%.txt`) are kept as they are, and encoded
+// slashes too, like in the ids of requests
 function decodeFile(file: string): string {
-  return file.replace(/(?:%[\da-f]{2})+/gi, (escapes) => decode(escapes));
+  return file.replace(/(?:%[\da-f]{2})+/gi, (escapes) => decodePath(escapes));
 }
 
 function getType(file: string): string {

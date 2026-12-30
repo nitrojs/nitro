@@ -97,8 +97,10 @@ describe("prerender utils", () => {
       const res = new Response(null, { headers: { "x-nitro-prerender": value } });
       return (await extractLinks("", "/", res, false)).map((link) => encodeRoute(link));
     };
-    expect(await requested("/raw%2523x, /caf%C3%A9, /a%2Cb")).toEqual([
+    expect(await requested("/raw%2523x, /tags/c%23, /a%2Fb, /caf%C3%A9, /a%2Cb")).toEqual([
       "/raw%2523x",
+      "/tags/c%23",
+      "/a%2Fb",
       "/caf%C3%A9",
       "/a,b",
     ]);
@@ -108,10 +110,10 @@ describe("prerender utils", () => {
     );
   });
 
-  it("does not throw when a header link cannot be decoded", async () => {
+  it("does not throw when a header link is decoded to a malformed one", async () => {
     const res = new Response(null, { headers: { "x-nitro-prerender": "/ignored%25" } });
-    expect(await extractLinks("", "/", res, false)).toEqual(["/ignored%"]);
-    expect(getLinkParents("/ignored%")).toEqual([]);
+    expect(await extractLinks("", "/", res, false)).toEqual(["/ignored%25"]);
+    expect(getLinkParents("/ignored%")).toEqual(["/"]);
   });
 
   describe("matchesIgnorePattern", () => {

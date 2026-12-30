@@ -1,7 +1,7 @@
 import { colors } from "consola/utils";
 import type { PrerenderRoute } from "nitro/types";
 import { routeToRegExp } from "rou3";
-import { parseURL, withoutBase } from "ufo";
+import { decode, parseURL, withoutBase } from "ufo";
 import { parse as parseHTML, walk } from "ultrahtml";
 
 const allowedExtensions = new Set(["", ".json"]);
@@ -56,13 +56,9 @@ export async function extractLinks(
     const path = value.trim();
     const link = tryDecodeURIComponent(path);
     if (link) {
-      // A plain path (not component-encoded, which starts with `%2F`) is decoded once too
-      // often: `/c%2523` became `/c%23`, which is another path
-      _links.push(
-        path.startsWith("/")
-          ? link.replace(RESERVED_ESCAPE_RE, (escape) => `%25${escape.slice(1)}`)
-          : link
-      );
+      // A component-encoded path starts with `%2F`. Others are plain paths: only their commas
+      // have to be escaped, as they separate the values
+      _links.push(path.startsWith("/") ? path.replace(/%2C/gi, ",") : link);
     }
   }
 
@@ -109,6 +105,16 @@ export function encodeRoute(route: string): string {
     .split(RESERVED_ESCAPE_RE)
     .map((part, i) => (i % 2 ? part : encodeURI(decodeURI(part))))
     .join("");
+}
+
+// Windows does not allow `:` and `?` in file names
+const FILE_ESCAPE_RE = process.platform === "win32" ? /%(?:2f|3a|3f)/gi : /%2f/gi;
+
+/** Decode an encoded route to the path of its file, where static servers look it up. */
+export function routeToFilePath(encodedRoute: string): string {
+  return decode(
+    encodedRoute.replace(FILE_ESCAPE_RE, (escape) => `%25${escape.slice(1).toUpperCase()}`)
+  );
 }
 
 function tryDecodeURIComponent(value: string): string | undefined {

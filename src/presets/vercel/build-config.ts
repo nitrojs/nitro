@@ -1,7 +1,7 @@
 import { defu } from "defu";
 import mime from "mime";
 import type { Nitro, PrerenderRoute } from "nitro/types";
-import { withoutLeadingSlash } from "ufo";
+import { decodePath, withoutLeadingSlash } from "ufo";
 import { REGEX_GROUP_RE } from "../_utils/routes.ts";
 import type { VercelBuildConfigV3 } from "./types.ts";
 import { type ObservabilityRoute, SURROUNDING_SLASH_RE } from "./functions.ts";
@@ -180,7 +180,10 @@ export function getPrerenderOverrides(prerenderedRoutes: PrerenderRoute[] = []) 
       continue;
     }
     const file = withoutLeadingSlash(fileName);
-    const path = route.replace(SURROUNDING_SLASH_RE, "");
+    const routePath = route.replace(SURROUNDING_SLASH_RE, "");
+    // Files are written with their decoded name, while routes keep the escapes of reserved
+    // characters (`/c%23` is `c#`, but also the route of `/c%2523`, which is `c%23`)
+    const path = file.startsWith(routePath) ? routePath : decodePath(routePath);
     const override: { path?: string; contentType?: string } = {};
 
     // Only re-key when Vercel does not already serve the file at `path`: it

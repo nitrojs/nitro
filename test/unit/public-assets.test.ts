@@ -592,4 +592,11 @@ describe("public assets manifest", () => {
       expect(code).toContain(`"/50%.txt"`);
     }
   });
+
+  it("keeps encoded slashes, like the lookup of request paths", async () => {
+    for (const serveStatic of [true, false]) {
+      const code = await buildManifest({ "a%2fb%20c.txt": "a" }, serveStatic);
+      expect(code).toContain(`"/a%2Fb c.txt"`);
+    }
+  });
 });

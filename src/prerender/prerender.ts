@@ -20,6 +20,7 @@ import {
   formatPrerenderRoute,
   getLinkParents,
   matchesIgnorePattern,
+  routeToFilePath,
 } from "./utils.ts";
 import { getPrerenderMeta } from "./_meta.ts";
 import { scanUnprefixedPublicAssets } from "../build/assets.ts";
@@ -111,11 +112,11 @@ export async function prerender(nitro: Nitro) {
     ) as NormalizedRouteRules;
 
   // Start prerendering
-  const generatedRoutes = new Set();
+  // Encoded, since `/c%23` and `/c%2523` are the same string once decoded
+  const visitedRoutes = new Set<string>();
   // Original path of crawled links whose route (relative to `baseURL`) differs from it
   const crawledLinkPaths = new Map<string, string>();
   const failedRoutes = new Set<PrerenderRoute>();
-  const skippedRoutes = new Set();
   const displayedLengthWarns = new Set();
   // Output path -> the route that produced it and a hash of its contents. Two routes
   // can resolve to one file (`/other` and `/other/index.html` both become
@@ -145,11 +146,6 @@ export async function prerender(nitro: Nitro) {
     : new Set<string>();
 
   const canPrerender = (route = "/") => {
-    // Skip if route is already generated or skipped
-    if (generatedRoutes.has(route) || skippedRoutes.has(route)) {
-      return false;
-    }
-
     // Check for explicitly ignored routes
     if (nitro.options.prerender.ignore) {
       for (const pattern of nitro.options.prerender.ignore) {
@@ -215,25 +211,27 @@ export async function prerender(nitro: Nitro) {
 
     // Crawled links are fetched, resolved and written by their original path
     const crawledPath = crawledLinkPaths.get(route);
-    const originalPath = crawledPath || route;
+    const encodedRoute = encodeRoute(crawledPath || route);
+    const filePathname = routeToFilePath(encodedRoute);
+
+    const routeId = encodeRoute(route);
+    if (visitedRoutes.has(routeId)) {
+      return;
+    }
+    visitedRoutes.add(routeId);
 
     // Ensure route is decoded to start with
     route = decodeURI(route);
-    const routePath = crawledPath ? decodeURI(crawledPath) : route;
 
     // Check if we should render route
     if (!canPrerender(route)) {
-      skippedRoutes.add(route);
       return;
     }
-    generatedRoutes.add(route);
 
     // Create result object
     const _route: PrerenderRoute = { route };
 
     // Fetch the route
-    const encodedRoute = encodeRoute(originalPath);
-
     const req = toRequest(withBase(encodedRoute, nitro.options.baseURL), {
       headers: [["x-nitro-prerender", encodedRoute]],
     });
@@ -280,14 +278,14 @@ export async function prerender(nitro: Nitro) {
     // Guess route type and populate fileName
     const contentType = res.headers.get("content-type") || "";
     const isImplicitHTML =
-      !routePath.endsWith(".html") &&
+      !filePathname.endsWith(".html") &&
       contentType.includes("html") &&
       !JsonSigRx.test(dataBuff!.subarray(0, 32).toString("utf8"));
-    const routeWithIndex = routePath.endsWith("/") ? routePath + "index" : routePath;
+    const routeWithIndex = filePathname.endsWith("/") ? filePathname + "index" : filePathname;
     const htmlPath =
-      routePath.endsWith("/") || nitro.options.prerender.autoSubfolderIndex
-        ? joinURL(routePath, "index.html")
-        : routePath + ".html";
+      filePathname.endsWith("/") || nitro.options.prerender.autoSubfolderIndex
+        ? joinURL(filePathname, "index.html")
+        : filePathname + ".html";
     _route.fileName = withoutBase(
       isImplicitHTML ? htmlPath : routeWithIndex,
       nitro.options.baseURL
@@ -348,7 +346,7 @@ export async function prerender(nitro: Nitro) {
     if (!_route.error) {
       const crawlLinks =
         (nitro.options.prerender.crawlLinks ?? false) &&
-        (isImplicitHTML || routePath.endsWith(".html"));
+        (isImplicitHTML || filePathname.endsWith(".html"));
       const extractedLinks = await extractLinks(
         crawlLinks ? dataBuff!.toString("utf8") : "",
         encodedRoute,
