@@ -28,9 +28,16 @@ export async function generateFSTree(dir: string, options: { compressedSizes?: b
     new Set(files),
     async (file) => {
       const path = resolve(dir, file);
-      const src = await fsp.readFile(path);
-      const size = src.byteLength;
-      const gzip = compressedSizes ? await gzipSize(src) : 0;
+      let size: number;
+      let gzip = 0;
+      if (compressedSizes) {
+        const src = await fsp.readFile(path);
+        size = src.byteLength;
+        gzip = await gzipSize(src);
+      } else {
+        const stat = await fsp.stat(path);
+        size = stat.size;
+      }
       items.push({ file, path, size, gzip });
     },
     { concurrency: 10 }
