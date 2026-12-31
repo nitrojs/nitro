@@ -64,6 +64,7 @@ class ViteEnvRunner {
 
     this.entry = undefined;
     this.entryError = undefined;
+    this.entryInvalidated = false;
 
     // Files whose evaluations the next reload has to drop, collected while a
     // reload is in flight. `all` re-evaluates the whole graph.
@@ -118,11 +119,22 @@ class ViteEnvRunner {
       try {
         const invalidatedModules = all ? new Set() : this.collectInvalidatedModules(files);
         const entryId = this.entryPath.replace(/\\/g, "/");
+        const hasNitroApp = !!globalThis.__nitro__?.default;
         const reloadNitroApp =
           this.name === "nitro" &&
           (all || [...invalidatedModules].some((mod) => mod.id.replace(/\\/g, "/") === entryId));
         if (reloadNitroApp) {
-          await cleanupNitroBeforeReload();
+          this.entryInvalidated = hasNitroApp;
+          this.entryInvalidated = await cleanupNitroBeforeReload();
+          if (!all) {
+            const appPath = this.entryPath.replace(/\\/g, "/").replace(/\/vite\/[^/]+$/, "/app");
+            for (const extension of [".ts", ".mjs"]) {
+              const appModules = this.runner.evaluatedModules.getModulesByFile(appPath + extension);
+              for (const appModule of appModules || []) {
+                this.runner.evaluatedModules.invalidateModule(appModule);
+              }
+            }
+          }
         }
         if (all) {
           // Nothing to scope the reload to (added or removed handlers): drop
@@ -135,6 +147,7 @@ class ViteEnvRunner {
         }
         this.entry = await this.runner.import(this.entryPath);
         this.entryError = undefined;
+        this.entryInvalidated = false;
       } catch (error) {
         console.error(error);
         this.entryError = error;
@@ -209,6 +222,9 @@ class ViteEnvRunner {
     if (this.entryError) {
       throw this.entryError;
     }
+    if (this.entryInvalidated) {
+      throw httpError(503, `Vite environment "${this.name}" is initializing its next app`);
+    }
     if (!this.entry) {
       throw httpError(503, `Vite environment "${this.name}" is unavailable`);
     }
@@ -219,7 +235,7 @@ class ViteEnvRunner {
 async function cleanupNitroBeforeReload() {
   const app = globalThis.__nitro__?.default;
   if (!app) {
-    return;
+    return false;
   }
   try {
     await app.ready;
@@ -227,6 +243,7 @@ async function cleanupNitroBeforeReload() {
     console.error("dev:reload initialization failed");
   }
   await app.hooks?.callHookSettled?.("dev:reload");
+  return true;
 }
 
 // Trap unhandled errors to avoid worker crash

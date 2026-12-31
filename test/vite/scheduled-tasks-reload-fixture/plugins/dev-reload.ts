@@ -7,6 +7,9 @@ if (startupLog) {
 }
 
 export default definePlugin((nitroApp) => {
+  if (startupLog) {
+    appendFileSync(startupLog, "plugin:init\n");
+  }
   nitroApp.hooks.hook("dev:reload", async () => {
     await new Promise((resolve) => setTimeout(resolve, 25));
     const log = process.env.NITRO_TEST_DEV_RELOAD_LOG;

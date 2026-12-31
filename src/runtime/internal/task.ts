@@ -87,14 +87,14 @@ export function startScheduleRunner({
     }
   };
 
-  if (!scheduleRunner || !scheduledTasks || scheduledTasks.length === 0 || process.env.TEST) {
-    return stop;
-  }
-
   unhooks.push(
     hooks.hook("close", () => stopCronJobs(cronJobs)),
     hooks.hook("dev:reload", stop)
   );
+
+  if (!scheduleRunner || !scheduledTasks || scheduledTasks.length === 0 || process.env.TEST) {
+    return stop;
+  }
 
   for (const schedule of scheduledTasks) {
     cronJobs.push(

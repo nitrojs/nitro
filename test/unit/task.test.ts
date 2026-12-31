@@ -85,7 +85,8 @@ describe("startScheduleRunner", () => {
     startScheduleRunner();
 
     expect(cronMock).not.toHaveBeenCalled();
-    expect(getHook("close")).toBeUndefined();
+    expect(getHook("close")).toBeTypeOf("function");
+    expect(getHook("dev:reload")).toBeTypeOf("function");
   });
 
   it("stops the schedule runner when the Nitro app closes", () => {

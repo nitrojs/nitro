@@ -44,14 +44,14 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
-async function createWorker() {
+async function createWorker(entryPath = "/entry.mjs") {
   importEntry.mockResolvedValueOnce(entry("v1"));
   const worker = await import("../../src/runtime/internal/vite/dev-worker.mjs");
   worker.setModuleRunner(moduleRunner);
   worker.ipc.onMessage({
     type: "custom",
     event: "nitro:vite-env",
-    data: { name: "nitro", entry: "/entry.mjs" },
+    data: { name: "nitro", entry: entryPath },
   });
   await vi.waitFor(() => expect(importEntry).toHaveBeenCalledTimes(1));
   // The initial load is not scoped to a file and drops the (empty) graph.
@@ -62,6 +62,7 @@ async function createWorker() {
 
 describe("Vite dev worker reloads", () => {
   afterEach(() => {
+    evaluatedModules.getModuleById.mockImplementation(() => undefined);
     evaluatedModules.getModulesByFile.mockReturnValue(undefined);
     vi.useRealTimers();
     vi.restoreAllMocks();
@@ -334,6 +335,91 @@ describe("Vite dev worker reloads", () => {
 
     expect(await (await worker.fetch(new Request("http://localhost"))).text()).toBe("v2");
     expect(errorSpy).toHaveBeenCalledOnce();
+  });
+
+  test.each([".ts", ".mjs"])(
+    "invalidates the cached Nitro app before a scoped entry reload (%s)",
+    async (extension) => {
+      const worker = await createWorker("C:\\runtime\\internal\\vite\\dev-entry.mjs");
+      const root = { id: "C:/runtime/internal/vite/dev-entry.mjs", importers: new Set<string>() };
+      const appModule = { id: `C:/runtime/internal/app${extension}` };
+      evaluatedModules.getModulesByFile.mockImplementation((file) => {
+        if (file === "/entry.mjs") return new Set([root]);
+        if (file === appModule.id) return new Set([appModule]);
+        return undefined;
+      });
+      const hooks = new HookableCore();
+      (globalThis as any).__nitro__ = { default: { ready: Promise.resolve(), hooks } };
+
+      worker.ipc.onMessage({ type: "full-reload", triggeredBy: "/entry.mjs" });
+      await vi.waitFor(() => expect(importEntry).toHaveBeenCalledTimes(2));
+
+      expect(evaluatedModules.invalidateModule).toHaveBeenCalledWith(appModule);
+    }
+  );
+
+  test("does not fall back while the previous app is still initializing", async () => {
+    const worker = await createWorker();
+    worker.setReloadWaitTimeout(5);
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    (globalThis as any).__nitro__ = {
+      default: { ready: new Promise(() => {}), hooks: new HookableCore() },
+    };
+
+    worker.ipc.onMessage({ type: "full-reload" });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    vi.useFakeTimers();
+    const responsePromise = worker.fetch(
+      new Request("http://localhost", { headers: { accept: "application/json" } })
+    );
+    await vi.advanceTimersByTimeAsync(10);
+    const response = await responsePromise;
+
+    expect(response.status).toBe(503);
+  });
+
+  test("does not fall back while the previous app's cleanup is pending", async () => {
+    const worker = await createWorker();
+    worker.setReloadWaitTimeout(5);
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const hooks = new HookableCore();
+    hooks.hook("dev:reload", () => new Promise(() => {}));
+    (globalThis as any).__nitro__ = { default: { ready: Promise.resolve(), hooks } };
+
+    worker.ipc.onMessage({ type: "full-reload" });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    vi.useFakeTimers();
+    const responsePromise = worker.fetch(
+      new Request("http://localhost", { headers: { accept: "application/json" } })
+    );
+    await vi.advanceTimersByTimeAsync(10);
+    const response = await responsePromise;
+
+    expect(response.status).toBe(503);
+  });
+
+  test("does not serve a previous entry after its app has been cleaned up", async () => {
+    const worker = await createWorker();
+    worker.setReloadWaitTimeout(5);
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    (globalThis as any).__nitro__ = {
+      default: { ready: Promise.resolve(), hooks: new HookableCore() },
+    };
+    importEntry.mockReturnValueOnce(new Promise(() => {}));
+
+    worker.ipc.onMessage({ type: "full-reload" });
+    await vi.waitFor(() => expect(importEntry).toHaveBeenCalledTimes(2));
+
+    vi.useFakeTimers();
+    const request = worker.fetch(
+      new Request("http://localhost", { headers: { accept: "application/json" } })
+    );
+    await vi.advanceTimersByTimeAsync(10);
+    const response = await request;
+
+    expect(response.status).toBe(503);
   });
 
   test("waits for async initialization before cleaning up the old app", async () => {

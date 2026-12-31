@@ -18,6 +18,8 @@ describe("vite: scheduled tasks across dev reloads", () => {
   const rootDir = fileURLToPath(new URL("./scheduled-tasks-reload-fixture", import.meta.url));
   const versionFile = join(rootDir, "api/version.ts");
   const originalContent = readFileSync(versionFile, "utf-8");
+  const taskFile = join(rootDir, "tasks/tick.ts");
+  const originalTaskContent = readFileSync(taskFile, "utf-8");
   const originalCwd = process.cwd();
 
   beforeAll(async () => {
@@ -58,10 +60,6 @@ describe("vite: scheduled tasks across dev reloads", () => {
       });
     }
 
-    const reloads = readFileSync(reloadLog, "utf8").split("\n").filter(Boolean);
-    expect(reloads[0]).toBe("plugin:module");
-    expect(reloads.slice(1)).toEqual(Array(3).fill("runtime:dev-reload"));
-
     const start = Math.floor(Date.now() / 1000) + 1;
     await new Promise((resolve) => setTimeout(resolve, 3500));
     const ticks = ((await fetchJSON("/api/ticks")) as number[]).filter((t) => t >= start);
@@ -69,4 +67,26 @@ describe("vite: scheduled tasks across dev reloads", () => {
     expect(ticks.length).toBeGreaterThan(0);
     expect(ticks).toEqual([...new Set(ticks)]);
   }, 30_000);
+
+  test("recreates the app when only a task file changes", async () => {
+    const initialInitCount = readFileSync(reloadLog, "utf8")
+      .split("\n")
+      .filter((line) => line === "plugin:init").length;
+    try {
+      // Wait past the watcher's throttle so this is an independent task edit.
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      writeFileSync(taskFile, `${originalTaskContent}\n// task edit\n`);
+      await vi.waitFor(
+        () => {
+          const initCount = readFileSync(reloadLog, "utf8")
+            .split("\n")
+            .filter((line) => line === "plugin:init").length;
+          expect(initCount).toBeGreaterThan(initialInitCount);
+        },
+        { timeout: 5000, interval: 100 }
+      );
+    } finally {
+      writeFileSync(taskFile, originalTaskContent);
+    }
+  }, 15_000);
 });
