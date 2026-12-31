@@ -51,6 +51,8 @@
 
    This creates a `fly.toml` file and deploys your app. The port is read from `EXPOSE` in the `Dockerfile`.
 
+   If you use [scheduled tasks](#scheduled-tasks), run `fly launch --ha=false` instead. It starts one machine instead of two, so each task runs once.
+
 To deploy changes, run `fly deploy`.
 
 ## Environment variables
@@ -70,9 +72,4 @@ By default, `fly launch` configures machines to stop when there is no traffic, a
   min_machines_running = 1
 ```
 
-Then scale to one machine, so each task runs once, and deploy:
-
-```bash
-fly scale count 1
-fly deploy
-```
+Then run `fly deploy`. If you launched without `--ha=false`, run `fly scale count 1` first, so each task runs once.
