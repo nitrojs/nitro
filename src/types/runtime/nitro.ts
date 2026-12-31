@@ -72,6 +72,8 @@ export type CaptureError = (error: Error, context: CapturedErrorContext) => void
  * @see https://nitro.build/docs/lifecycle
  */
 export interface NitroRuntimeHooks {
+  /** Called before a Vite dev reload re-evaluates the app and its plugins. */
+  "dev:reload": () => void | Promise<void>;
   close: () => void;
   /**
    * Called as soon as the server starts shutting down, while in-flight requests are drained

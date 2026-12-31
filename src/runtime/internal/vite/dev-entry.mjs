@@ -8,16 +8,15 @@ import {
   serverEntryExports as userExports,
 } from "#nitro/virtual/server-entry";
 
+await globalThis.__nitro__?.default?.hooks?.callHook("dev:reload");
 const nitroApp = useNitroApp();
 
 export const fetch = nitroApp.fetch;
 
 export const websocket = import.meta._websocket ? { resolve: resolveWebsocketHooks } : undefined;
 
-// Reloads re-evaluate this entry without closing the previous one: stop its Cron jobs first (#5193)
 if (import.meta._tasks) {
-  globalThis.__nitro_vite_stop_schedule_runner__?.();
-  globalThis.__nitro_vite_stop_schedule_runner__ = startScheduleRunner({});
+  startScheduleRunner({});
 }
 
 // Named exports of the server entry and the preset's built-in ones: the Worker exports of the

@@ -91,7 +91,10 @@ export function startScheduleRunner({
     return stop;
   }
 
-  unhooks.push(hooks.hook("close", () => stopCronJobs(cronJobs)));
+  unhooks.push(
+    hooks.hook("close", () => stopCronJobs(cronJobs)),
+    hooks.hook("dev:reload", stop)
+  );
 
   for (const schedule of scheduledTasks) {
     cronJobs.push(

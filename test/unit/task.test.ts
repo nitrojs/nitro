@@ -99,6 +99,18 @@ describe("startScheduleRunner", () => {
     expect(cronStopMock).toHaveBeenCalledTimes(2);
   });
 
+  it("stops the schedule runner before a dev reload", () => {
+    startScheduleRunner();
+
+    const reloadScheduleRunner = getHook("dev:reload")!;
+    reloadScheduleRunner();
+
+    expect(cronStopMock).toHaveBeenCalledTimes(2);
+    for (const { value: unhook } of closeHookMock.mock.results) {
+      expect(unhook).toHaveBeenCalledOnce();
+    }
+  });
+
   it("continues stopping schedules when one Cron job fails to stop", () => {
     const error = new Error("stop failed");
     const firstStopMock = vi.fn(() => {
@@ -128,7 +140,7 @@ describe("startScheduleRunner", () => {
     stop();
 
     expect(cronStopMock).toHaveBeenCalledTimes(2);
-    expect(closeHookMock).toHaveBeenCalledTimes(2);
+    expect(closeHookMock).toHaveBeenCalledTimes(3);
     for (const { value: unhook } of closeHookMock.mock.results) {
       expect(unhook).toHaveBeenCalledOnce();
     }

@@ -1,0 +1,12 @@
+import { appendFileSync } from "node:fs";
+import { definePlugin } from "nitro";
+
+export default definePlugin((nitroApp) => {
+  nitroApp.hooks.hook("dev:reload", async () => {
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    const log = process.env.NITRO_TEST_DEV_RELOAD_LOG;
+    if (log) {
+      appendFileSync(log, "runtime:dev-reload\n");
+    }
+  });
+});

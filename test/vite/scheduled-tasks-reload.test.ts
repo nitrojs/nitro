@@ -1,4 +1,5 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { join } from "pathe";
 import type { ViteDevServer } from "vite";
@@ -11,12 +12,19 @@ const { createServer } = (await import(
 describe("vite: scheduled tasks across dev reloads", () => {
   let server: ViteDevServer;
   let serverURL: string;
+  let tmpDir: string;
+  let reloadLog: string;
 
   const rootDir = fileURLToPath(new URL("./scheduled-tasks-reload-fixture", import.meta.url));
   const versionFile = join(rootDir, "api/version.ts");
   const originalContent = readFileSync(versionFile, "utf-8");
+  const originalCwd = process.cwd();
 
   beforeAll(async () => {
+    tmpDir = mkdtempSync(join(tmpdir(), "nitro-dev-reload-"));
+    reloadLog = join(tmpDir, "reload.log");
+    writeFileSync(reloadLog, "");
+    process.env.NITRO_TEST_DEV_RELOAD_LOG = reloadLog;
     // The schedule runner is disabled under `TEST`
     vi.stubEnv("TEST", "");
     process.chdir(rootDir);
@@ -29,6 +37,9 @@ describe("vite: scheduled tasks across dev reloads", () => {
   afterAll(async () => {
     writeFileSync(versionFile, originalContent);
     await server?.close();
+    process.chdir(originalCwd);
+    delete process.env.NITRO_TEST_DEV_RELOAD_LOG;
+    rmSync(tmpDir, { recursive: true, force: true });
     vi.unstubAllEnvs();
   });
 
@@ -46,6 +57,9 @@ describe("vite: scheduled tasks across dev reloads", () => {
         interval: 100,
       });
     }
+
+    const reloads = readFileSync(reloadLog, "utf8").split("\n").filter(Boolean);
+    expect(reloads).toEqual(Array(3).fill("runtime:dev-reload"));
 
     const start = Math.floor(Date.now() / 1000) + 1;
     await new Promise((resolve) => setTimeout(resolve, 3500));
