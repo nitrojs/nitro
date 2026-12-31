@@ -35,8 +35,9 @@ export function useNitroApp(): NitroApp {
 export function useNitroHooks(): NonNullable<NitroApp["hooks"]> &
   Pick<HookableCore, "callHookSettled"> {
   const nitroApp = useNitroApp();
-  const hooks = nitroApp.hooks as (NonNullable<NitroApp["hooks"]> &
-    Pick<HookableCore, "callHookSettled">) | undefined;
+  const hooks = nitroApp.hooks as
+    | (NonNullable<NitroApp["hooks"]> & Pick<HookableCore, "callHookSettled">)
+    | undefined;
   if (hooks) {
     return hooks;
   }
