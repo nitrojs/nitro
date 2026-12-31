@@ -1,4 +1,14 @@
+import type { PublicAsset } from "nitro/types";
 import "./_runtime_warn.ts";
+
+export const hasAsset: (id: string) => boolean = () => false;
+
+export const hasEncodedVariants: (id: string) => boolean = () => false;
+
+export const resolveAsset: (
+  id: string,
+  encodings: readonly string[]
+) => { id: string; asset: PublicAsset } | undefined = () => undefined;
 
 export const isPublicAssetURL: (id: string) => boolean = () => false;
 

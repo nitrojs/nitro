@@ -160,10 +160,10 @@ describe("virtual/public-assets without serveStatic", () => {
   });
 
   it("selects the reader of serveStatic", () => {
-    const code = (serveStatic: unknown) =>
+    const code = (serveStatic: unknown, dev = false) =>
       (
         publicAssets({
-          options: { serveStatic, baseURL: "/", publicAssets: [] },
+          options: { dev, serveStatic, baseURL: "/", publicAssets: [] },
         } as unknown as Nitro).find((t) => t.id === "#nitro/virtual/public-assets")!
           .template as () => string
       )();
@@ -171,6 +171,8 @@ describe("virtual/public-assets without serveStatic", () => {
     expect(code("node")).toContain(`from '#nitro/runtime/public-assets-node'`);
     expect(code("inline")).toContain(`from '#nitro/runtime/public-assets-inline'`);
     expect(code(false)).not.toContain("#nitro/runtime/");
+    expect(code(true)).not.toContain("public-assets-dev");
+    expect(code(true, true)).toContain(`from '#nitro/runtime/public-assets-dev'`);
   });
 });
 

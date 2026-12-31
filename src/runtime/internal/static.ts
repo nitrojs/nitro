@@ -2,8 +2,14 @@ import { HTTPError, defineHandler } from "h3";
 import type { EventHandler, HTTPMethod } from "h3";
 import type { PublicAsset } from "nitro/types";
 import { decodePath, withoutTrailingSlash } from "ufo";
-import { isPublicAssetBaseURL, readAsset } from "#nitro/virtual/public-assets";
-import { ENCODING_EXTS, hasAsset, hasEncodedVariants, resolveAsset } from "./public-assets.ts";
+import {
+  hasAsset,
+  hasEncodedVariants,
+  isPublicAssetBaseURL,
+  readAsset,
+  resolveAsset,
+} from "#nitro/virtual/public-assets";
+import { ENCODING_EXTS } from "./public-assets.ts";
 
 const METHODS = new Set(["HEAD", "GET"] as HTTPMethod[]);
 

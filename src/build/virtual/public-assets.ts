@@ -50,8 +50,11 @@ export function isPublicAssetURL(id = '') {
 }`;
         }
         const reader = nitro.options.serveStatic === "inline" ? "inline" : "node";
+        const lookup =
+          nitro.options.dev && reader === "node" ? "public-assets-dev" : "public-assets";
         return /* js */ `
-import { isAssetFile } from '#nitro/runtime/public-assets'
+import { isAssetFile } from '#nitro/runtime/${lookup}'
+export { hasAsset, hasEncodedVariants, resolveAsset } from '#nitro/runtime/${lookup}'
 export { readAsset } from '#nitro/runtime/public-assets-${reader}'
 ${isPublicAssetBaseURL}
 export function isPublicAssetURL(id = '') {
