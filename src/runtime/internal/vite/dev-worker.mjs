@@ -128,11 +128,11 @@ class ViteEnvRunner {
           this.entryInvalidated = await cleanupNitroBeforeReload();
           if (!all) {
             const appPath = this.entryPath.replace(/\\/g, "/").replace(/\/vite\/[^/]+$/, "/app");
-            for (const extension of [".ts", ".mjs"]) {
-              const appModules = this.runner.evaluatedModules.getModulesByFile(appPath + extension);
-              for (const appModule of appModules || []) {
-                this.runner.evaluatedModules.invalidateModule(appModule);
-              }
+            for (const appModule of this.collectInvalidatedModules([
+              appPath + ".ts",
+              appPath + ".mjs",
+            ])) {
+              invalidatedModules.add(appModule);
             }
           }
         }

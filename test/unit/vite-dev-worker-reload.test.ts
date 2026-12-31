@@ -342,10 +342,19 @@ describe("Vite dev worker reloads", () => {
     async (extension) => {
       const worker = await createWorker("C:\\runtime\\internal\\vite\\dev-entry.mjs");
       const root = { id: "C:/runtime/internal/vite/dev-entry.mjs", importers: new Set<string>() };
-      const appModule = { id: `C:/runtime/internal/app${extension}` };
+      const reexport = { id: "C:/runtime/app.ts", importers: new Set([root.id]) };
+      const appModule = {
+        id: `C:/runtime/internal/app${extension}`,
+        importers: new Set([reexport.id]),
+      };
       evaluatedModules.getModulesByFile.mockImplementation((file) => {
         if (file === "/entry.mjs") return new Set([root]);
         if (file === appModule.id) return new Set([appModule]);
+        return undefined;
+      });
+      evaluatedModules.getModuleById.mockImplementation((id) => {
+        if (id === reexport.id) return reexport;
+        if (id === root.id) return root;
         return undefined;
       });
       const hooks = new HookableCore();
@@ -355,6 +364,7 @@ describe("Vite dev worker reloads", () => {
       await vi.waitFor(() => expect(importEntry).toHaveBeenCalledTimes(2));
 
       expect(evaluatedModules.invalidateModule).toHaveBeenCalledWith(appModule);
+      expect(evaluatedModules.invalidateModule).toHaveBeenCalledWith(reexport);
     }
   );
 
