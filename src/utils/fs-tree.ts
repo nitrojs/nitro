@@ -36,6 +36,9 @@ export async function generateFSTree(dir: string, options: { compressedSizes?: b
         gzip = await gzipSize(src);
       } else {
         const stat = await fsp.stat(path);
+        if (!stat.isFile()) {
+          return;
+        }
         size = stat.size;
       }
       items.push({ file, path, size, gzip });

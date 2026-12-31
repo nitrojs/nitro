@@ -138,4 +138,11 @@ describe("generateFSTree", () => {
       }
     }
   );
+
+  it("omits a discovered path that is no longer a file", async () => {
+    globMock.mockImplementationOnce(async () => ["directory"]);
+    await mkdir(join(dir, "directory"));
+
+    await expect(tree(false)).resolves.toBe("Σ Total size: 0 B\n");
+  });
 });
