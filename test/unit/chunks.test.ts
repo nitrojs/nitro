@@ -13,6 +13,7 @@ import {
   libManualChunks,
   pathToPkgName,
   createChunkNames,
+  invalidateChunkNameCache,
   getChunkName,
   routeToFsPath,
 } from "../../src/build/chunks.ts";
@@ -423,6 +424,32 @@ describe("getChunkName", () => {
     );
   });
 
+  it("handles route data objects and merged handler arrays", () => {
+    const n = createNitro({
+      routing: {
+        routes: {
+          routes: [{ data: { route: "/single", handler: "/src/routes/single.ts" } }],
+        },
+      },
+    } as any);
+    const chunkNames = createChunkNames(n);
+
+    expect(chunkNames.getChunkName(createChunk("route", ["/src/routes/single.ts"]))).toBe(
+      "_routes/single.mjs"
+    );
+
+    n.routing.routes.routes.splice(0, 1, {
+      data: [
+        { route: "/other", handler: "/src/routes/other.ts" },
+        { route: "/wanted", handler: "/src/routes/wanted.ts" },
+      ],
+    } as any);
+    chunkNames.buildStart();
+    expect(chunkNames.getChunkName(createChunk("route", ["/src/routes/wanted.ts"]))).toBe(
+      "_routes/wanted.mjs"
+    );
+  });
+
   it("keeps direct chunk naming correct across in-place handler mutations", () => {
     const n = createNitro({
       options: { buildDir: "/build", tasks: {} },
@@ -444,6 +471,30 @@ describe("getChunkName", () => {
       "_chunks/[name].mjs"
     );
     expect(getChunkName(createChunk("task", ["/src/tasks/new.ts"]), n)).toBe("_chunks/[name].mjs");
+  });
+
+  it("invalidates cached handlers without depending on plugin retention", () => {
+    const n = createNitro({
+      routing: {
+        routes: { routes: [{ data: [{ route: "/first", handler: "/src/routes/first.ts" }] }] },
+      },
+    } as any);
+    const chunkNames = createChunkNames(n);
+    const config = { output: { chunkFileNames: chunkNames.getChunkName } };
+
+    expect(chunkNames.getChunkName(createChunk("route", ["/src/routes/first.ts"]))).toBe(
+      "_routes/first.mjs"
+    );
+    n.routing.routes.routes.push({
+      data: [{ route: "/second", handler: "/src/routes/second.ts" }],
+    } as any);
+    invalidateChunkNameCache(config);
+    expect(chunkNames.getChunkName(createChunk("route", ["/src/routes/second.ts"]))).toBe(
+      "_routes/second.mjs"
+    );
+    expect(() =>
+      invalidateChunkNameCache({ output: { chunkFileNames: () => "unchanged.mjs" } })
+    ).not.toThrow();
   });
 
   it("invalidates cached handlers at each build start", () => {

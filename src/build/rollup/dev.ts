@@ -5,6 +5,7 @@ import { basename, join, resolve } from "pathe";
 import { debounce } from "perfect-debounce";
 import { scanHandlers } from "../../scan.ts";
 import { createWatcher } from "../../utils/watch.ts";
+import { invalidateChunkNameCache } from "../chunks.ts";
 import { formatRollupError } from "./error.ts";
 import { formatCompatibilityDate } from "compatx";
 import { importRollup } from "./_import.ts";
@@ -21,6 +22,7 @@ export async function watchDev(nitro: Nitro, rollupConfig: RollupConfig) {
     }
     await scanHandlers(nitro);
     nitro.routing.sync();
+    invalidateChunkNameCache(rollupConfig);
     rollupWatcher = startRollupWatcher(nitro, rollupConfig);
   }
   const reload = debounce(load);

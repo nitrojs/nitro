@@ -4,6 +4,7 @@ import { basename, join, resolve } from "pathe";
 import { debounce } from "perfect-debounce";
 import { scanHandlers } from "../../scan.ts";
 import { createWatcher } from "../../utils/watch.ts";
+import { invalidateChunkNameCache } from "../chunks.ts";
 import { formatCompatibilityDate } from "compatx";
 
 export async function watchDev(
@@ -20,6 +21,7 @@ export async function watchDev(
     }
     await scanHandlers(nitro);
     nitro.routing.sync();
+    invalidateChunkNameCache(config);
     watcher = startWatcher(nitro, config);
   }
   const reload = debounce(load);

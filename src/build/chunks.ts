@@ -72,15 +72,31 @@ type ChunkNameCache = {
 
 export function createChunkNames(nitro: Nitro) {
   const cache: ChunkNameCache = {};
+  const invalidate = () => {
+    cache.routeHandlers = undefined;
+    cache.taskHandlers = undefined;
+  };
   return {
     name: "nitro:chunk-names",
-    buildStart() {
-      cache.routeHandlers = undefined;
-      cache.taskHandlers = undefined;
-    },
-    getChunkName: (chunk: { name: string; moduleIds: string[] }) =>
-      getChunkNameWithCache(chunk, nitro, cache),
+    buildStart: invalidate,
+    getChunkName: Object.assign(
+      (chunk: { name: string; moduleIds: string[] }) => getChunkNameWithCache(chunk, nitro, cache),
+      { invalidate }
+    ),
   };
+}
+
+export function invalidateChunkNameCache(config: { output?: unknown }) {
+  const outputs = (Array.isArray(config.output) ? config.output : [config.output]) as unknown[];
+  for (const output of outputs) {
+    if (!output || typeof output !== "object" || !("chunkFileNames" in output)) {
+      continue;
+    }
+    const namer = output.chunkFileNames;
+    if (typeof namer === "function" && "invalidate" in namer) {
+      (namer as { invalidate: () => void }).invalidate();
+    }
+  }
 }
 
 export function getChunkName(chunk: { name: string; moduleIds: string[] }, nitro: Nitro) {
