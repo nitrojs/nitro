@@ -1,7 +1,7 @@
 import { defu } from "defu";
 import { resolve } from "pathe";
 import { baseBuildConfig, type BaseBuildConfig } from "../config.ts";
-import { getChunkName, libChunksGroup, libManualChunks } from "../chunks.ts";
+import { createChunkNames, libChunksGroup, libManualChunks } from "../chunks.ts";
 import { baseBuildPlugins, withBuildPlugins } from "../plugins.ts";
 import { assetUrls } from "../plugins/asset-urls.ts";
 import { builtinExternals } from "../plugins/builtins.ts";
@@ -21,10 +21,12 @@ export const getBundlerConfig = async (
 }> => {
   const nitro = ctx.nitro!;
   const base = await baseBuildConfig(nitro);
+  const chunkNames = createChunkNames(nitro);
   const nitroPlugins = (await baseBuildPlugins(nitro, base)).filter(
     // Vitest externalizes dependencies itself and cannot load the `file://` ids of `nitro:externals` (#5109)
     (plugin) => plugin && !(ctx._isVitest && plugin.name === "nitro:externals")
   ) as RollupPlugin[];
+  nitroPlugins.unshift(chunkNames);
   // Emitted files are read from the filesystem, which worker runtimes do not have.
   // Not in dev: the module runner evaluates modules from their original location.
   // `build.emitAssets` is enabled for them (`env.ts`): other assets are still dropped
@@ -48,7 +50,7 @@ export const getBundlerConfig = async (
       dir: nitro.options.output.serverDir,
       format: "esm",
       entryFileNames: "index.mjs",
-      chunkFileNames: (chunk: { name: string; moduleIds: string[] }) => getChunkName(chunk, nitro),
+      chunkFileNames: chunkNames.getChunkName,
       inlineDynamicImports: nitro.options.inlineDynamicImports,
       sourcemapIgnoreList: (id) => id.includes("node_modules"),
     },

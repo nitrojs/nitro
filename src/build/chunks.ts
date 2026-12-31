@@ -1,4 +1,4 @@
-import type { Nitro } from "nitro/types";
+import type { Nitro, NitroEventHandler } from "nitro/types";
 import type { GetManualChunk } from "rollup";
 import { isAbsolute, normalize } from "pathe";
 
@@ -65,7 +65,33 @@ export function pathToPkgName(path: string): string | undefined {
   return pkgName;
 }
 
+type ChunkNameCache = {
+  routeHandlers?: Map<string, NitroEventHandler>;
+  taskHandlers?: Set<string>;
+};
+
+export function createChunkNames(nitro: Nitro) {
+  const cache: ChunkNameCache = {};
+  return {
+    name: "nitro:chunk-names",
+    buildStart() {
+      cache.routeHandlers = undefined;
+      cache.taskHandlers = undefined;
+    },
+    getChunkName: (chunk: { name: string; moduleIds: string[] }) =>
+      getChunkNameWithCache(chunk, nitro, cache),
+  };
+}
+
 export function getChunkName(chunk: { name: string; moduleIds: string[] }, nitro: Nitro) {
+  return getChunkNameWithCache(chunk, nitro);
+}
+
+function getChunkNameWithCache(
+  chunk: { name: string; moduleIds: string[] },
+  nitro: Nitro,
+  cache?: ChunkNameCache
+) {
   // Known groups
   if (chunk.name === "rolldown-runtime") {
     return "_runtime.mjs";
@@ -126,9 +152,9 @@ export function getChunkName(chunk: { name: string; moduleIds: string[] }, nitro
   // Try to match user defined routes or tasks
   const mainId = ids.at(-1);
   if (mainId) {
-    const routeHandler = nitro.routing.routes.routes
-      .flatMap((h) => h.data)
-      .find((h) => h.handler === mainId);
+    const routeHandler = cache
+      ? getRouteHandlers(nitro, cache).get(mainId)
+      : nitro.routing.routes.routes.flatMap((h) => h.data).find((h) => h.handler === mainId);
     if (routeHandler?.route) {
       let routePath = routeToFsPath(routeHandler.route);
       if (nitro.options.builder === "rollup") {
@@ -141,15 +167,46 @@ export function getChunkName(chunk: { name: string; moduleIds: string[] }, nitro
       return `_routes/${routePath}.mjs`;
     }
 
-    const taskHandler = Object.entries(nitro.options.tasks).find(
-      ([_, task]) => task.handler === mainId
-    );
-    if (taskHandler) {
+    const hasTaskHandler = cache
+      ? getTaskHandlers(nitro, cache).has(mainId)
+      : Object.values(nitro.options.tasks).some((task) => task.handler === mainId);
+    if (hasTaskHandler) {
       return `_tasks/[name].mjs`;
     }
   }
 
   return `_chunks/[name].mjs`;
+}
+
+function getRouteHandlers(nitro: Nitro, cache: ChunkNameCache): Map<string, NitroEventHandler> {
+  if (cache.routeHandlers) {
+    return cache.routeHandlers;
+  }
+  const handlers = new Map<string, NitroEventHandler>();
+  for (const entry of nitro.routing.routes.routes) {
+    const routeHandlers = Array.isArray(entry.data) ? entry.data : [entry.data];
+    for (const handler of routeHandlers) {
+      if (handler.handler && !handlers.has(handler.handler)) {
+        handlers.set(handler.handler, handler);
+      }
+    }
+  }
+  cache.routeHandlers = handlers;
+  return handlers;
+}
+
+function getTaskHandlers(nitro: Nitro, cache: ChunkNameCache): Set<string> {
+  if (cache.taskHandlers) {
+    return cache.taskHandlers;
+  }
+  const handlers = new Set<string>();
+  for (const task of Object.values(nitro.options.tasks)) {
+    if (task.handler) {
+      handlers.add(task.handler);
+    }
+  }
+  cache.taskHandlers = handlers;
+  return handlers;
 }
 
 function joinPkgNames(moduleIds: string[]): string {

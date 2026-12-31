@@ -5,11 +5,12 @@ import { baseBuildPlugins, withBuildPlugins } from "../plugins.ts";
 import { assetUrls } from "../plugins/asset-urls.ts";
 import { excludeSourcemapSources } from "../plugins/sourcemap.ts";
 import { defu } from "defu";
-import { getChunkName, libChunksGroup } from "../chunks.ts";
+import { createChunkNames, libChunksGroup } from "../chunks.ts";
 import { builtinExternals, builtins } from "../plugins/builtins.ts";
 
 export const getRolldownConfig = async (nitro: Nitro): Promise<RolldownConfig> => {
   const base = await baseBuildConfig(nitro);
+  const chunkNames = createChunkNames(nitro);
 
   const tsc = nitro.options.typescript.tsConfig?.compilerOptions;
 
@@ -31,6 +32,7 @@ export const getRolldownConfig = async (nitro: Nitro): Promise<RolldownConfig> =
         ]
       : [],
     plugins: await withBuildPlugins(nitro, [
+      chunkNames,
       builtinExternals(base.env, { node: nitro.options.node }),
       ...((await baseBuildPlugins(nitro, base)) as RolldownPlugin[]),
       // Emitted files are read from the filesystem, which worker runtimes do not have
@@ -63,7 +65,7 @@ export const getRolldownConfig = async (nitro: Nitro): Promise<RolldownConfig> =
       format: "esm",
       entryFileNames: "index.mjs",
       minifyInternalExports: false,
-      chunkFileNames: (chunk) => getChunkName(chunk, nitro),
+      chunkFileNames: chunkNames.getChunkName,
       codeSplitting: {
         groups: [libChunksGroup(nitro)],
       },

@@ -12,6 +12,7 @@ import {
   libChunksGroup,
   libManualChunks,
   pathToPkgName,
+  createChunkNames,
   getChunkName,
   routeToFsPath,
 } from "../../src/build/chunks.ts";
@@ -334,6 +335,7 @@ describe("getChunkName", () => {
   it.each([
     ["rolldown", "_routes/api/users/[id].mjs"],
     ["rollup", "_routes/api/users/%5Bid%5D.mjs"],
+    ["vite", "_routes/api/users/[id].mjs"],
     ["rspack", "_routes/api/users/_id_.mjs"],
   ])("returns _routes/<path>.mjs for dynamic route (%s)", (builder, expected) => {
     const n = createNitro({
@@ -418,6 +420,96 @@ describe("getChunkName", () => {
     } as any);
     expect(getChunkName(createChunk("task", ["/src/tasks/migrate.ts"]), n)).toBe(
       "_tasks/[name].mjs"
+    );
+  });
+
+  it("keeps direct chunk naming correct across in-place handler mutations", () => {
+    const n = createNitro({
+      options: { buildDir: "/build", tasks: {} },
+      routing: { routes: { routes: [] } },
+    } as any);
+
+    n.routing.routes.routes.push({
+      data: [{ route: "/api/new", handler: "/src/routes/new.ts" }],
+    } as any);
+    Object.assign(n.options.tasks, { new: { handler: "/src/tasks/new.ts" } });
+    expect(getChunkName(createChunk("route", ["/src/routes/new.ts"]), n)).toBe(
+      "_routes/api/new.mjs"
+    );
+    expect(getChunkName(createChunk("task", ["/src/tasks/new.ts"]), n)).toBe("_tasks/[name].mjs");
+
+    n.routing.routes.routes.splice(0, 1);
+    delete n.options.tasks.new;
+    expect(getChunkName(createChunk("route", ["/src/routes/new.ts"]), n)).toBe(
+      "_chunks/[name].mjs"
+    );
+    expect(getChunkName(createChunk("task", ["/src/tasks/new.ts"]), n)).toBe("_chunks/[name].mjs");
+  });
+
+  it("invalidates cached handlers at each build start", () => {
+    const n = createNitro({
+      options: {
+        buildDir: "/build",
+        tasks: { first: { handler: "/src/tasks/first.ts" } },
+      },
+      routing: {
+        routes: {
+          routes: [
+            { data: [{ route: "/first", handler: "/src/routes/first.ts" }] },
+            { data: [{ route: "/duplicate", handler: "/src/routes/shared.ts" }] },
+          ],
+        },
+      },
+    } as any);
+    const chunkNames = createChunkNames(n);
+
+    expect(chunkNames.getChunkName(createChunk("route", ["/src/routes/first.ts"]))).toBe(
+      "_routes/first.mjs"
+    );
+    expect(chunkNames.getChunkName(createChunk("task", ["/src/tasks/first.ts"]))).toBe(
+      "_tasks/[name].mjs"
+    );
+
+    n.routing.routes.routes.push({
+      data: [{ route: "/second", handler: "/src/routes/second.ts" }],
+    } as any);
+    Object.assign(n.options.tasks, { second: { handler: "/src/tasks/second.ts" } });
+    chunkNames.buildStart();
+    expect(chunkNames.getChunkName(createChunk("route", ["/src/routes/second.ts"]))).toBe(
+      "_routes/second.mjs"
+    );
+    expect(chunkNames.getChunkName(createChunk("task", ["/src/tasks/second.ts"]))).toBe(
+      "_tasks/[name].mjs"
+    );
+
+    n.routing.routes.routes.splice(0, n.routing.routes.routes.length, {
+      data: [{ route: "/replacement", handler: "/src/routes/shared.ts" }],
+    } as any);
+    for (const task of Object.keys(n.options.tasks)) {
+      delete n.options.tasks[task];
+    }
+    chunkNames.buildStart();
+    expect(chunkNames.getChunkName(createChunk("route", ["/src/routes/shared.ts"]))).toBe(
+      "_routes/replacement.mjs"
+    );
+    expect(chunkNames.getChunkName(createChunk("task", ["/src/tasks/first.ts"]))).toBe(
+      "_chunks/[name].mjs"
+    );
+  });
+
+  it("preserves first-match route handler semantics in the cache", () => {
+    const n = createNitro({
+      routing: {
+        routes: {
+          routes: [
+            { data: [{ route: "/first", handler: "/src/routes/shared.ts" }] },
+            { data: [{ route: "/second", handler: "/src/routes/shared.ts" }] },
+          ],
+        },
+      },
+    } as any);
+    expect(createChunkNames(n).getChunkName(createChunk("route", ["/src/routes/shared.ts"]))).toBe(
+      "_routes/first.mjs"
     );
   });
 });

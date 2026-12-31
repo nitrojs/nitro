@@ -8,7 +8,7 @@ import type {
   RspackPluginInstance,
 } from "@rspack/core";
 import type { Nitro } from "nitro/types";
-import { getChunkName, libChunkName, NODE_MODULES_RE } from "../chunks.ts";
+import { createChunkNames, libChunkName, NODE_MODULES_RE } from "../chunks.ts";
 import { chunkModuleIds } from "./_modules.ts";
 
 const FALLBACK = "_chunks/[id].mjs";
@@ -73,6 +73,7 @@ export class ChunkNames implements RspackPluginInstance {
   }
 
   chunkFileNames(compilation: Compilation): Map<string | number, string> {
+    const chunkNames = createChunkNames(this.nitro);
     const used = new Set(this.reserved.map((name) => name.toLowerCase()));
     const names = new Map<string | number, string>();
     const chunks = [...compilation.chunks]
@@ -81,7 +82,7 @@ export class ChunkNames implements RspackPluginInstance {
     for (const chunk of chunks) {
       const moduleIds = chunkModuleIds(compilation, chunk, this.toId).map(chunkModuleId);
       const name = chunk.name || nameFromId(moduleIds.at(-1)) || String(chunk.id);
-      const fileName = getChunkName({ name, moduleIds }, this.nitro).replaceAll("[name]", name);
+      const fileName = chunkNames.getChunkName({ name, moduleIds }).replaceAll("[name]", name);
       names.set(chunk.id!, uniqueName(fileName, used));
     }
     return names;

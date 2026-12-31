@@ -11,11 +11,12 @@ import { assetUrls } from "../plugins/asset-urls.ts";
 import { isNodeBuiltin } from "../plugins/builtins.ts";
 import { baseBuildConfig } from "../config.ts";
 import { baseBuildPlugins, withBuildPlugins } from "../plugins.ts";
-import { getChunkName, libManualChunks } from "../chunks.ts";
+import { createChunkNames, libManualChunks } from "../chunks.ts";
 import { virtualFilters } from "./_virtual-filters.ts";
 
 export const getRollupConfig = async (nitro: Nitro): Promise<RollupConfig> => {
   const base = await baseBuildConfig(nitro);
+  const chunkNames = createChunkNames(nitro);
 
   const tsc = nitro.options.typescript.tsConfig?.compilerOptions;
 
@@ -23,6 +24,7 @@ export const getRollupConfig = async (nitro: Nitro): Promise<RollupConfig> => {
     input: nitro.options.entry,
     external: [...base.env.external],
     plugins: await withBuildPlugins(nitro, [
+      chunkNames,
       ...(await baseBuildPlugins(nitro, base)),
       await oxc(nitro, {
         sourcemap: !!nitro.options.sourcemap,
@@ -68,7 +70,7 @@ export const getRollupConfig = async (nitro: Nitro): Promise<RollupConfig> => {
       // `assert` was removed in Node.js v22; Rollup 5 defaults to `with` (rollup/rollup#6248).
       importAttributesKey: "with",
       entryFileNames: "index.mjs",
-      chunkFileNames: (chunk) => getChunkName(chunk, nitro),
+      chunkFileNames: chunkNames.getChunkName,
       dir: nitro.options.output.serverDir,
       inlineDynamicImports: nitro.options.inlineDynamicImports,
       generatedCode: { constBindings: true },
