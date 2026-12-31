@@ -1,12 +1,16 @@
 import { readFile } from "node:fs/promises";
 import { join } from "pathe";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { cleanupFixtures, prerenderFixture } from "./_utils.ts";
 
 describe("prerender dotenv", () => {
+  beforeAll(() => {
+    vi.stubEnv("NITRO_TEST_PRERENDER_DOTENV", undefined);
+  });
+
   afterAll(async () => {
     await cleanupFixtures(["dotenv-fixture"]);
-    delete process.env.NITRO_TEST_PRERENDER_DOTENV;
+    vi.unstubAllEnvs();
   });
 
   it("keeps the env files selected for the main build", async () => {
