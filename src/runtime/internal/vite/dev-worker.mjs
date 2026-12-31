@@ -116,6 +116,12 @@ class ViteEnvRunner {
         return;
       }
       try {
+        const reloadNitroApp =
+          this.name === "nitro" &&
+          (all || this.runner.evaluatedModules.getModulesByFile(this.entryPath)?.size > 0);
+        if (reloadNitroApp) {
+          await cleanupNitroBeforeReload();
+        }
         if (all) {
           // Nothing to scope the reload to (added or removed handlers): drop
           // every evaluation, the same way Vite's own full-reload handler does.
@@ -209,6 +215,26 @@ class ViteEnvRunner {
       throw httpError(503, `Vite environment "${this.name}" is unavailable`);
     }
     return this.entry;
+  }
+}
+
+async function cleanupNitroBeforeReload() {
+  const app = globalThis.__nitro__?.default;
+  if (!app) {
+    return;
+  }
+  try {
+    await app.ready;
+  } catch {
+    console.error("dev:reload initialization failed");
+  }
+  const hooks = app.hooks?._hooks?.["dev:reload"]?.slice() || [];
+  for (const hook of hooks) {
+    try {
+      await hook();
+    } catch (error) {
+      console.error("dev:reload hook failed", error);
+    }
   }
 }
 

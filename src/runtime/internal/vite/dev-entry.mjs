@@ -8,7 +8,6 @@ import {
   serverEntryExports as userExports,
 } from "#nitro/virtual/server-entry";
 
-await globalThis.__nitro__?.default?.hooks?.callHook("dev:reload");
 const nitroApp = useNitroApp();
 
 export const fetch = nitroApp.fetch;

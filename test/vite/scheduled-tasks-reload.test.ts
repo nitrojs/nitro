@@ -59,7 +59,8 @@ describe("vite: scheduled tasks across dev reloads", () => {
     }
 
     const reloads = readFileSync(reloadLog, "utf8").split("\n").filter(Boolean);
-    expect(reloads).toEqual(Array(3).fill("runtime:dev-reload"));
+    expect(reloads[0]).toBe("plugin:module");
+    expect(reloads.slice(1)).toEqual(Array(3).fill("runtime:dev-reload"));
 
     const start = Math.floor(Date.now() / 1000) + 1;
     await new Promise((resolve) => setTimeout(resolve, 3500));

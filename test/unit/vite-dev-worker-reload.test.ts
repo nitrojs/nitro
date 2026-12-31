@@ -35,10 +35,12 @@ const entry = (value: string) => ({
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
-  const promise = new Promise<T>((resolvePromise) => {
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((resolvePromise, rejectPromise) => {
     resolve = resolvePromise;
+    reject = rejectPromise;
   });
-  return { promise, resolve };
+  return { promise, resolve, reject };
 }
 
 async function createWorker() {
@@ -65,6 +67,7 @@ describe("Vite dev worker reloads", () => {
     vi.resetAllMocks();
     vi.resetModules();
     delete (globalThis as any).__nitro_vite_envs__;
+    delete (globalThis as any).__nitro__;
   });
 
   test("waits for an in-flight reload before fetching", async () => {
@@ -181,6 +184,12 @@ describe("Vite dev worker reloads", () => {
     expect(evaluatedModules.clear).not.toHaveBeenCalled();
     expect(evaluatedModules.invalidateModule).toHaveBeenCalledWith(dep);
     expect(evaluatedModules.invalidateModule).toHaveBeenCalledWith(route);
+    const cleanup = vi.fn();
+    (globalThis as any).__nitro__ = {
+      default: { hooks: { _hooks: { "dev:reload": [cleanup] } } },
+    };
+    await worker.fetch(new Request("http://localhost"));
+    expect(cleanup).not.toHaveBeenCalled();
   });
 
   test("drops every evaluation when the reload is not scoped to a file", async () => {
@@ -286,6 +295,74 @@ describe("Vite dev worker reloads", () => {
 
     expect(await (await worker.fetch(new Request("http://localhost"))).text()).toBe("v2");
     expect(errorSpy).toHaveBeenCalledOnce();
+  });
+
+  test("waits for async initialization before cleaning up the old app", async () => {
+    const worker = await createWorker();
+    const initialization = deferred<void>();
+    const events: string[] = [];
+    (globalThis as any).__nitro__ = {
+      default: {
+        ready: initialization.promise,
+        hooks: { _hooks: { "dev:reload": [] } },
+      },
+    };
+    importEntry.mockImplementationOnce(async () => {
+      events.push("import-new-app");
+      return entry("v2");
+    });
+
+    worker.ipc.onMessage({ type: "full-reload" });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(importEntry).toHaveBeenCalledTimes(1);
+
+    (globalThis as any).__nitro__.default.hooks._hooks["dev:reload"].push(async () => {
+      events.push("cleanup-old-app");
+    });
+    initialization.resolve();
+
+    expect(await (await worker.fetch(new Request("http://localhost"))).text()).toBe("v2");
+    expect(events).toEqual(["cleanup-old-app", "import-new-app"]);
+  });
+
+  test("runs later cleanup hooks and reloads after initialization and cleanup errors", async () => {
+    const worker = await createWorker();
+    const initialization = deferred<void>();
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const events: string[] = [];
+    (globalThis as any).__nitro__ = {
+      default: {
+        ready: initialization.promise,
+        hooks: {
+          _hooks: {
+            "dev:reload": [
+              async () => {
+                events.push("reject-cleanup");
+                throw new Error("cleanup failed");
+              },
+              async () => {
+                events.push("continue-cleanup");
+              },
+            ],
+          },
+        },
+      },
+    };
+    initialization.reject(new Error("initialization failed"));
+    importEntry.mockImplementationOnce(async () => {
+      events.push("import-new-app");
+      return entry("v2");
+    });
+
+    worker.ipc.onMessage({ type: "full-reload" });
+
+    expect(await (await worker.fetch(new Request("http://localhost"))).text()).toBe("v2");
+    expect(events).toEqual(["reject-cleanup", "continue-cleanup", "import-new-app"]);
+    expect(errorSpy).toHaveBeenCalledWith("dev:reload initialization failed");
+    expect(errorSpy).toHaveBeenCalledWith(
+      "dev:reload hook failed",
+      expect.objectContaining({ message: "cleanup failed" })
+    );
   });
 
   // The registration arrives over IPC, which is not ordered with requests (workerd
