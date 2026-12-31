@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
+import { HookableCore } from "../../src/runtime/internal/hookable.ts";
 
 const { importEntry, evaluatedModules } = vi.hoisted(() => ({
   importEntry: vi.fn(),
@@ -177,6 +178,11 @@ describe("Vite dev worker reloads", () => {
       id === "/route.ts" ? route : undefined
     );
 
+    const cleanup = vi.fn();
+    const hooks = new HookableCore();
+    hooks.hook("dev:reload", cleanup);
+    (globalThis as any).__nitro__ = { default: { hooks } };
+
     importEntry.mockResolvedValueOnce(entry("v2"));
     worker.ipc.onMessage({ type: "full-reload", viteEnv: "nitro", triggeredBy: "/dep.ts" });
     await vi.waitFor(() => expect(importEntry).toHaveBeenCalledTimes(2));
@@ -184,12 +190,45 @@ describe("Vite dev worker reloads", () => {
     expect(evaluatedModules.clear).not.toHaveBeenCalled();
     expect(evaluatedModules.invalidateModule).toHaveBeenCalledWith(dep);
     expect(evaluatedModules.invalidateModule).toHaveBeenCalledWith(route);
-    const cleanup = vi.fn();
-    (globalThis as any).__nitro__ = {
-      default: { hooks: { _hooks: { "dev:reload": [cleanup] } } },
-    };
-    await worker.fetch(new Request("http://localhost"));
     expect(cleanup).not.toHaveBeenCalled();
+  });
+
+  test("cleans a Windows entry path when the entry is in the invalidation closure", async () => {
+    const entryPath = String.raw`C:\project\entry.mjs`;
+    importEntry.mockResolvedValueOnce(entry("v1"));
+    const worker = await import("../../src/runtime/internal/vite/dev-worker.mjs");
+    worker.setModuleRunner(moduleRunner);
+    worker.ipc.onMessage({
+      type: "custom",
+      event: "nitro:vite-env",
+      data: { name: "nitro", entry: entryPath },
+    });
+    await vi.waitFor(() => expect(importEntry).toHaveBeenCalledTimes(1));
+
+    const root = { id: "C:/project/entry.mjs", importers: new Set<string>() };
+    const dep = { id: "/dep.ts", importers: new Set([root.id]) };
+    evaluatedModules.getModulesByFile.mockImplementation((file: string) =>
+      file === "/dep.ts" ? new Set([dep]) : undefined
+    );
+    evaluatedModules.getModuleById.mockImplementation((id: string) =>
+      id === root.id ? root : undefined
+    );
+    const events: string[] = [];
+    const hooks = new HookableCore();
+    hooks.hook("dev:reload", () => {
+      events.push("cleanup");
+    });
+    (globalThis as any).__nitro__ = { default: { hooks } };
+    importEntry.mockImplementationOnce(async () => {
+      events.push("import");
+      return entry("v2");
+    });
+
+    worker.ipc.onMessage({ type: "full-reload", viteEnv: "nitro", triggeredBy: "/dep.ts" });
+    await vi.waitFor(() => expect(importEntry).toHaveBeenCalledTimes(2));
+
+    expect(events).toEqual(["cleanup", "import"]);
+    expect(importEntry).toHaveBeenLastCalledWith(entryPath);
   });
 
   test("drops every evaluation when the reload is not scoped to a file", async () => {
@@ -301,10 +340,11 @@ describe("Vite dev worker reloads", () => {
     const worker = await createWorker();
     const initialization = deferred<void>();
     const events: string[] = [];
+    const hooks = new HookableCore();
     (globalThis as any).__nitro__ = {
       default: {
         ready: initialization.promise,
-        hooks: { _hooks: { "dev:reload": [] } },
+        hooks,
       },
     };
     importEntry.mockImplementationOnce(async () => {
@@ -316,7 +356,7 @@ describe("Vite dev worker reloads", () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(importEntry).toHaveBeenCalledTimes(1);
 
-    (globalThis as any).__nitro__.default.hooks._hooks["dev:reload"].push(async () => {
+    hooks.hook("dev:reload", async () => {
       events.push("cleanup-old-app");
     });
     initialization.resolve();
@@ -330,22 +370,18 @@ describe("Vite dev worker reloads", () => {
     const initialization = deferred<void>();
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     const events: string[] = [];
+    const hooks = new HookableCore();
+    hooks.hook("dev:reload", async () => {
+      events.push("reject-cleanup");
+      throw new Error("cleanup failed");
+    });
+    hooks.hook("dev:reload", async () => {
+      events.push("continue-cleanup");
+    });
     (globalThis as any).__nitro__ = {
       default: {
         ready: initialization.promise,
-        hooks: {
-          _hooks: {
-            "dev:reload": [
-              async () => {
-                events.push("reject-cleanup");
-                throw new Error("cleanup failed");
-              },
-              async () => {
-                events.push("continue-cleanup");
-              },
-            ],
-          },
-        },
+        hooks,
       },
     };
     initialization.reject(new Error("initialization failed"));

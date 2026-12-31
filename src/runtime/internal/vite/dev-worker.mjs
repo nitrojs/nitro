@@ -116,9 +116,11 @@ class ViteEnvRunner {
         return;
       }
       try {
+        const invalidatedModules = all ? new Set() : this.collectInvalidatedModules(files);
+        const entryId = this.entryPath.replace(/\\/g, "/");
         const reloadNitroApp =
           this.name === "nitro" &&
-          (all || this.runner.evaluatedModules.getModulesByFile(this.entryPath)?.size > 0);
+          (all || [...invalidatedModules].some((mod) => mod.id.replace(/\\/g, "/") === entryId));
         if (reloadNitroApp) {
           await cleanupNitroBeforeReload();
         }
@@ -127,8 +129,8 @@ class ViteEnvRunner {
           // every evaluation, the same way Vite's own full-reload handler does.
           this.runner.evaluatedModules.clear();
         } else {
-          for (const file of files) {
-            this.invalidateFile(file);
+          for (const mod of invalidatedModules) {
+            this.runner.evaluatedModules.invalidateModule(mod);
           }
         }
         this.entry = await this.runner.import(this.entryPath);
@@ -143,28 +145,24 @@ class ViteEnvRunner {
     return queuedReload;
   }
 
-  // Drops the evaluations of `file` and of everything importing it, so the next
-  // import re-evaluates them. Vite already invalidates them on the server, but
-  // a plugin that crawls (and re-transforms) a module's dependencies can
-  // repopulate their transform result before the runner re-fetches them, and
-  // `fetchModule` then answers `{cache: true}` and the stale evaluation is kept.
-  // Modules the change cannot affect keep their state (and their singletons).
-  invalidateFile(file) {
+  collectInvalidatedModules(files) {
     const { evaluatedModules } = this.runner;
     const seen = new Set();
-    const invalidate = (mod) => {
-      if (!mod || seen.has(mod.id)) {
+    const collect = (mod) => {
+      if (!mod || seen.has(mod)) {
         return;
       }
-      seen.add(mod.id);
+      seen.add(mod);
       for (const importer of mod.importers) {
-        invalidate(evaluatedModules.getModuleById(importer));
+        collect(evaluatedModules.getModuleById(importer));
       }
-      evaluatedModules.invalidateModule(mod);
     };
-    for (const mod of evaluatedModules.getModulesByFile(file) || []) {
-      invalidate(mod);
+    for (const file of files) {
+      for (const mod of evaluatedModules.getModulesByFile(file) || []) {
+        collect(mod);
+      }
     }
+    return seen;
   }
 
   // Whether `file` is part of this environment's evaluated module graph.
@@ -228,14 +226,7 @@ async function cleanupNitroBeforeReload() {
   } catch {
     console.error("dev:reload initialization failed");
   }
-  const hooks = app.hooks?._hooks?.["dev:reload"]?.slice() || [];
-  for (const hook of hooks) {
-    try {
-      await hook();
-    } catch (error) {
-      console.error("dev:reload hook failed", error);
-    }
-  }
+  await app.hooks?.callHookSettled?.("dev:reload");
 }
 
 // Trap unhandled errors to avoid worker crash
