@@ -76,6 +76,7 @@ export async function prerender(nitro: Nitro) {
   };
   await nitro.hooks.callHook("prerender:config", prerendererConfig);
   const nitroRenderer = await createNitro(prerendererConfig, {
+    dotenv: false,
     c12: { envName: [nitro.options.envName, "prerender"] },
   });
   nitroRenderer._pageTemplate = nitro._pageTemplate;
