@@ -1,9 +1,9 @@
-import type { DeepReadonly, NitroApp, NitroRuntimeHooks, ResolvedRouteRules } from "nitro/types";
+import type { DeepReadonly, NitroApp, ResolvedRouteRules } from "nitro/types";
 import type { ServerRequest } from "srvx";
 import type { ComposedMiddleware, H3Route, Middleware, WebSocketHooks } from "h3";
 import type { MatchedRoute } from "rou3";
 import { composeMiddleware, HTTPError } from "h3";
-import { HookableCore } from "hookable";
+import { HookableCore } from "./hookable.ts";
 import type { MatchedRouteRules } from "h3/rules";
 import { createMatcherFromFind, memoizeRouteRulesMatcher } from "h3/rules";
 import { createSubRequest, type FetchContext } from "./sub-request.ts";
@@ -32,13 +32,17 @@ export function useNitroApp(): NitroApp {
   return instance;
 }
 
-export function useNitroHooks(): NonNullable<NitroApp["hooks"]> {
+export function useNitroHooks(): NonNullable<NitroApp["hooks"]> &
+  Pick<HookableCore, "callHookSettled"> {
   const nitroApp = useNitroApp();
-  const hooks = nitroApp.hooks;
+  const hooks = nitroApp.hooks as (NonNullable<NitroApp["hooks"]> &
+    Pick<HookableCore, "callHookSettled">) | undefined;
   if (hooks) {
     return hooks;
   }
-  return (nitroApp.hooks = new HookableCore<NitroRuntimeHooks>());
+  const created = new HookableCore();
+  nitroApp.hooks = created;
+  return created;
 }
 
 /**
