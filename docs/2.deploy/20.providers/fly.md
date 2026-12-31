@@ -70,9 +70,9 @@ By default, `fly launch` configures machines to stop when there is no traffic, a
   min_machines_running = 1
 ```
 
-Then deploy and scale to one machine, so each task runs once:
+Then scale to one machine, so each task runs once, and deploy:
 
 ```bash
-fly deploy
 fly scale count 1
+fly deploy
 ```
