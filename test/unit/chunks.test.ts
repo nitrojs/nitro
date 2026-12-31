@@ -480,7 +480,12 @@ describe("getChunkName", () => {
       },
     } as any);
     const chunkNames = createChunkNames(n);
-    const config = { output: { chunkFileNames: chunkNames.getChunkName } };
+    const config = {
+      output: [
+        { chunkFileNames: () => "placeholder.mjs" },
+        { chunkFileNames: chunkNames.getChunkName },
+      ],
+    };
 
     expect(chunkNames.getChunkName(createChunk("route", ["/src/routes/first.ts"]))).toBe(
       "_routes/first.mjs"
