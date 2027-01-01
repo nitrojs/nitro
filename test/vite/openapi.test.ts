@@ -41,6 +41,22 @@ describe("openapi", () => {
     expect(await routeRes.json()).toEqual({ status: "OK" });
   });
 
+  test("merges explicit responses without dropping generated request metadata", async () => {
+    const res = await fetch(`${serverURL}/_openapi.json`);
+    expect(res.status).toBe(200);
+    const spec: any = await res.json();
+    const post = spec.paths["/api/schema-meta-merge/{id}"].post;
+    expect(post.summary).toBe("Explicit summary");
+    expect(post.parameters).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ in: "query", name: "preview", required: false }),
+        expect.objectContaining({ in: "path", name: "id", required: true }),
+      ])
+    );
+    expect(post.requestBody).toEqual({ description: "Explicit body override" });
+    expect(post.responses).toEqual({ "199": { description: "Custom created" } });
+  });
+
   test("generates request schemas from real Zod validators", async () => {
     const res = await fetch(`${serverURL}/_openapi.json`);
     expect(res.status).toBe(200);

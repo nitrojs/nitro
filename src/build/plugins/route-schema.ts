@@ -3,12 +3,24 @@ import type { OXC } from "../../utils/oxc.ts";
 
 const requestNames: readonly string[] = ["query", "params", "body"];
 
-export function transformRouteSchema(code: string, id: string, oxc: OXC) {
+export function transformRouteSchema(
+  code: string,
+  id: string,
+  oxc: OXC,
+  options: { warn?: (message: string) => void } = {}
+) {
   const transformRes = oxc.transformSync(id, code, { tsconfig: false });
   if (transformRes.errors.length > 0) return;
   const { program } = oxc.parseSync(id, code);
   const handlers = new Set<string>();
+  const importedNames = new Set<string>();
   for (const statement of program.body) {
+    if (statement.type === "ImportDeclaration" && statement.importKind !== "type") {
+      for (const specifier of statement.specifiers || []) {
+        if (specifier.type === "ImportSpecifier" && specifier.importKind === "type") continue;
+        importedNames.add(specifier.local.name);
+      }
+    }
     if (
       statement.type === "ImportDeclaration" &&
       ["nitro", "nitro/h3"].includes(statement.source.value)
@@ -26,6 +38,13 @@ export function transformRouteSchema(code: string, id: string, oxc: OXC) {
   const schema = findRouteSchema(program, handlers);
   if (!schema) return;
   const names = new Set<string>();
+  findIdentifiers(schema, names);
+  if ([...names].some((name) => !importedNames.has(name))) {
+    (options.warn || console.warn)(
+      `Cannot extract OpenAPI schema from \`${id}\`: schemas may only reference imported validators or inline literals. Import or inline them, or provide explicit local metadata with \`defineRouteMeta({ openAPI: ... })\`.`
+    );
+    return;
+  }
   const declarations: string[] = [];
   const requestProperties: string[] = [];
   for (const name of requestNames as ("query" | "params" | "body")[]) {
@@ -50,10 +69,15 @@ export function transformRouteSchema(code: string, id: string, oxc: OXC) {
 }
 
 function renderSchemaImport(statement: any, id: string, names: Set<string>) {
+  if (statement.importKind === "type") return;
   const parts: string[] = [];
   const named: string[] = [];
   for (const specifier of statement.specifiers || []) {
-    if (!names.has(specifier.local.name)) continue;
+    if (
+      !names.has(specifier.local.name) ||
+      (specifier.type === "ImportSpecifier" && specifier.importKind === "type")
+    )
+      continue;
     if (specifier.type === "ImportDefaultSpecifier") {
       parts.push(specifier.local.name);
     } else if (specifier.type === "ImportNamespaceSpecifier") {

@@ -1,5 +1,7 @@
 import type { H3Event } from "h3";
 
+type StandardJSONSchema = boolean | Record<string, any>;
+
 export interface StandardSchemaV1<Input = unknown, Output = Input> {
   readonly "~standard": {
     readonly version: 1;
@@ -10,7 +12,7 @@ export interface StandardSchemaV1<Input = unknown, Output = Input> {
       readonly input: (options: {
         readonly target: string;
         readonly libraryOptions?: Record<string, unknown>;
-      }) => Record<string, any> | Promise<Record<string, any>>;
+      }) => StandardJSONSchema | Promise<StandardJSONSchema>;
     };
   };
 }

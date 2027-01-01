@@ -3,6 +3,7 @@ import { defineHandler, defineSchemaHandler } from "nitro";
 import { H3Event } from "h3";
 import type { NitroRouteSchema, StandardResult } from "nitro/types";
 import { getRequestOpenAPI } from "../../src/runtime/internal/route-schema.ts";
+import { validate } from "../../src/runtime/internal/validation.ts";
 
 function schema<T>(validate: (value: unknown) => StandardResult<T>) {
   return { "~standard": { version: 1, vendor: "test", validate } } as const;
@@ -127,6 +128,50 @@ describe("request schemas", () => {
     const original = new Response("unchanged", { status: 201 });
     const handler = defineHandler(() => original);
     expect(await handler(new H3Event(new Request("http://localhost/")))).toBe(original);
+  });
+
+  it("omits conversion failures but preserves custom validation", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const custom = schema((value) => ({ value }));
+    const unsupported = schema((value) => ({ value: value as string }));
+    const async = schema((value) => ({ value }));
+    const failing = schema((value) => ({ value }));
+    Object.assign(async["~standard"], {
+      jsonSchema: { input: () => Promise.resolve({ type: "string" }) },
+    });
+    Object.assign(failing["~standard"], {
+      jsonSchema: {
+        input: () => {
+          throw new Error("sensitive conversion failure");
+        },
+      },
+    });
+    try {
+      expect(getRequestOpenAPI({ query: unsupported })).toEqual({});
+      expect(getRequestOpenAPI({ body: async })).toEqual({});
+      expect(getRequestOpenAPI({ body: failing })).toEqual({});
+      expect(warn).toHaveBeenCalledTimes(3);
+      expect(JSON.stringify(warn.mock.calls)).toContain("query");
+      expect(JSON.stringify(warn.mock.calls)).not.toContain("sensitive conversion failure");
+      await expect(validate(unsupported, "unchanged")).resolves.toEqual({
+        value: "unchanged",
+      });
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("preserves intentional empty and boolean JSON schemas", () => {
+    for (const jsonSchema of [{}, true, false]) {
+      expect(
+        getRequestOpenAPI({ body: convertibleSchema(jsonSchema as Record<string, any>) })
+      ).toEqual({
+        requestBody: {
+          content: { "application/json": { schema: jsonSchema } },
+          required: true,
+        },
+      });
+    }
   });
 
   it("does not stringify schemas or payload values when conversion fails", async () => {

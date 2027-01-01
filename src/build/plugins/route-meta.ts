@@ -92,7 +92,9 @@ export async function routeMeta(nitro: Nitro) {
           nitro.logger.warn(`[handlers-meta] Cannot extra route meta for: ${id}: ${error}`);
         }
 
-        const schema = transformRouteSchema(code, id.slice(PREFIX.length), oxc);
+        const schema = transformRouteSchema(code, id.slice(PREFIX.length), oxc, {
+          warn: (message) => nitro.logger.warn(message),
+        });
         if (schema) {
           return {
             code: `import { getRequestOpenAPI } from ${JSON.stringify(routeSchemaRuntime)};\n${schema.declarations}\nexport default { ...(${JSON.stringify(meta || {})}), openAPI: ${mergeOpenAPIMetadata((meta as any)?.openAPI, schema.openAPICode)} };`,
@@ -115,7 +117,8 @@ function mergeOpenAPIMetadata(
   explicit: NonNullable<NitroEventHandler["meta"]>["openAPI"],
   generated: string
 ): string {
-  return `{ ...(${generated}), ...(${JSON.stringify(explicit || {})}) }`;
+  const explicitMetadata = JSON.stringify(explicit || {});
+  return `((generated, explicit) => ({ ...generated, ...explicit, ...(generated.responses && explicit.responses ? { responses: { ...generated.responses, ...explicit.responses } } : {}) }))(${generated}, ${explicitMetadata})`;
 }
 
 function astToObject(node: Expression | Literal): any {
