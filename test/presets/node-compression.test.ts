@@ -1,5 +1,5 @@
 import { mkdtemp, rm } from "node:fs/promises";
-import { request } from "node:http";
+import { createServer, request } from "node:http";
 import type { IncomingMessage, OutgoingHttpHeaders } from "node:http";
 import { tmpdir } from "node:os";
 import { execa } from "execa";
@@ -22,6 +22,38 @@ afterAll(async () => {
 describe.skipIf(process.env.NITRO_BUILDER === "rspack")(
   "nitro:preset:node-server dynamic response compression",
   () => {
+    let upstreamUrl: string;
+
+    beforeAll(async () => {
+      const upstream = createServer((_request, response) => {
+        response.statusCode = 201;
+        response.statusMessage = "Upstream Status";
+        response.setHeader("content-type", "text/plain; charset=utf-8");
+        response.setHeader(
+          "content-length",
+          String(Buffer.byteLength("compressible response. ".repeat(100)))
+        );
+        response.setHeader("etag", '"upstream"');
+        response.setHeader("vary", "Origin");
+        response.end("compressible response. ".repeat(100));
+      });
+      await new Promise<void>((resolve, reject) => {
+        upstream.once("error", reject);
+        upstream.listen(0, "127.0.0.1", resolve);
+      });
+      const address = upstream.address();
+      if (!address || typeof address === "string") {
+        throw new Error("Expected a TCP upstream address");
+      }
+      upstreamUrl = `http://127.0.0.1:${address.port}/`;
+      servers.push(
+        () =>
+          new Promise<void>((resolve, reject) => {
+            upstream.close((error) => (error ? reject(error) : resolve()));
+          })
+      );
+    });
+
     describe.each([
       { enabled: false, label: "disabled by default" },
       { enabled: true, label: "explicitly enabled" },
@@ -49,7 +81,11 @@ describe.skipIf(process.env.NITRO_BUILDER === "rspack")(
         const port = await getRandomPort();
         const child = execa(process.execPath, [join(directory, "server/index.mjs")], {
           cwd: fixtureDir,
-          env: { NITRO_PORT: String(port), NITRO_HOST: "127.0.0.1" },
+          env: {
+            NITRO_PORT: String(port),
+            NITRO_HOST: "127.0.0.1",
+            RESPONSE_COMPRESSION_UPSTREAM_URL: upstreamUrl,
+          },
           reject: false,
         });
         child.stdout?.on("data", (chunk) => process.stdout.write(chunk));
@@ -89,6 +125,19 @@ describe.skipIf(process.env.NITRO_BUILDER === "rspack")(
         expect(response.headers.get("content-digest")).toBeNull();
         expect(response.headers.get("vary")).toBe("Origin, Accept-Encoding");
         expect(response.headers.get("etag")).toBe('W/"payload"');
+        expect(gunzipSync(body).toString()).toBe("compressible response. ".repeat(100));
+      });
+
+      it.runIf(enabled)("compresses a handler's unchanged upstream fetch response", async () => {
+        const { response, body } = await respond("/upstream", {
+          headers: { "accept-encoding": "gzip" },
+        });
+        expect(response.statusCode).toBe(201);
+        expect(response.statusMessage).toBe("Upstream Status");
+        expect(response.headers.get("content-encoding")).toBe("gzip");
+        expect(response.headers.get("content-length")).toBeNull();
+        expect(response.headers.get("etag")).toBe('W/"upstream"');
+        expect(response.headers.get("vary")).toBe("Origin, Accept-Encoding");
         expect(gunzipSync(body).toString()).toBe("compressible response. ".repeat(100));
       });
 

@@ -1,3 +1,4 @@
+import { createServer } from "node:http";
 import { gunzipSync, inflateSync } from "node:zlib";
 import { FastResponse } from "srvx";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -274,6 +275,50 @@ describe("response compression behavior", () => {
     const original = new Response(source, { headers: { "content-length": String(body.length) } });
     expect(original.headers.get("content-type")).toBeNull();
     expect(compressResponse(accepts("gzip"), original)).toBe(original);
+  });
+
+  it("compresses an immutable upstream fetch response without mutating its headers", async () => {
+    const server = createServer((_request, response) => {
+      response.statusCode = 201;
+      response.statusMessage = "Upstream Status";
+      response.setHeader("content-type", "text/plain");
+      response.setHeader("content-length", String(body.length));
+      response.setHeader("etag", '"upstream"');
+      response.setHeader("vary", "Origin");
+      response.end(body);
+    });
+    await new Promise<void>((resolve, reject) => {
+      server.once("error", reject);
+      server.listen(0, "127.0.0.1", resolve);
+    });
+    try {
+      const address = server.address();
+      if (!address || typeof address === "string") {
+        throw new Error("Expected a TCP upstream address");
+      }
+      const original = await fetch(`http://127.0.0.1:${address.port}/`, {
+        headers: { "accept-encoding": "identity" },
+      });
+      expect(() => original.headers.set("x-check", "1")).toThrow(TypeError);
+
+      const response = await compressResponse(accepts("gzip"), original);
+      expect(response).not.toBe(original);
+      expect(response.status).toBe(201);
+      expect(response.statusText).toBe("Upstream Status");
+      expect(response.headers.get("content-encoding")).toBe("gzip");
+      expect(response.headers.get("content-length")).toBeNull();
+      expect(response.headers.get("etag")).toBe('W/"upstream"');
+      expect(response.headers.get("vary")).toBe("Origin, Accept-Encoding");
+      expect(original.headers.get("content-encoding")).toBeNull();
+      expect(original.headers.get("content-length")).toBe(String(body.length));
+      expect(original.headers.get("etag")).toBe('"upstream"');
+      expect(original.headers.get("vary")).toBe("Origin");
+      expect(gunzipSync(Buffer.from(await response.arrayBuffer())).toString()).toBe(body);
+    } finally {
+      await new Promise<void>((resolve, reject) => {
+        server.close((error) => (error ? reject(error) : resolve()));
+      });
+    }
   });
 
   it("forwards wrapper arguments and preserves a wildcard Vary", async () => {

@@ -95,7 +95,7 @@ function encodedResponse(
   body: ReadableStream<Uint8Array>,
   encoding: "gzip" | "deflate"
 ): Response {
-  const headers = response.headers;
+  const headers = new Headers(response.headers);
   headers.set("content-encoding", encoding);
   headers.delete("content-length");
   headers.delete("content-md5");
@@ -103,7 +103,7 @@ function encodedResponse(
   headers.delete("content-digest");
   const etag = headers.get("etag");
   if (etag && !/^W\//i.test(etag)) headers.set("etag", `W/${etag}`);
-  const vary = response.headers.get("vary");
+  const vary = headers.get("vary");
   if (
     vary?.trim() !== "*" &&
     !vary?.split(",").some((value) => value.trim().toLowerCase() === "accept-encoding")

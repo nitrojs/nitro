@@ -80,6 +80,9 @@ export default defineHandler((event) => {
       headers: { "content-type": "text/plain", vary: "Origin" },
     });
   }
+  if (path === "/upstream") {
+    return fetch(process.env.RESPONSE_COMPRESSION_UPSTREAM_URL!);
+  }
   if (path === "/text") {
     event.res.statusText = "Original Status";
     for (const [name, value] of Object.entries(textHeaders)) {
