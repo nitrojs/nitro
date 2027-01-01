@@ -92,6 +92,7 @@ export function toJsonSchema(
   try {
     const result = converter.input({ target: "draft-2020-12" });
     if (typeof (result as PromiseLike<unknown>)?.then === "function") {
+      void Promise.resolve(result).catch(() => {});
       console.warn(
         `Route ${options.location} schema was omitted from OpenAPI because its input JSON Schema converter is asynchronous. Use a synchronous Standard Schema draft-2020-12 converter or provide explicit route metadata.`
       );

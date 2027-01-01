@@ -161,6 +161,25 @@ describe("request schemas", () => {
     }
   });
 
+  it("consumes rejected asynchronous JSON Schema conversions", async () => {
+    const rejected = schema((value) => ({ value }));
+    Object.assign(rejected["~standard"], {
+      jsonSchema: { input: () => Promise.reject(new Error("sensitive conversion failure")) },
+    });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const unhandled = vi.fn();
+    process.on("unhandledRejection", unhandled);
+    try {
+      expect(getRequestOpenAPI({ body: rejected })).toEqual({});
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(unhandled).not.toHaveBeenCalled();
+      expect(warn).toHaveBeenCalledOnce();
+    } finally {
+      process.off("unhandledRejection", unhandled);
+      warn.mockRestore();
+    }
+  });
+
   it("preserves intentional empty and boolean JSON schemas", () => {
     for (const jsonSchema of [{}, true, false]) {
       expect(
