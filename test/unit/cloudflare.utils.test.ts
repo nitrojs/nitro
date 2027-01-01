@@ -130,9 +130,24 @@ describe("writeWranglerConfig (cloudflare-module)", () => {
     await writeWranglerConfig(nitro, "module");
     const config = JSON.parse(readFileSync(join(root, ".output/server/wrangler.json"), "utf8"));
     expect(config.main).toBeUndefined();
-    expect(config.assets).toEqual({ directory: "../public" });
+    expect(config.assets).toEqual({
+      directory: "../public",
+      not_found_handling: "single-page-application",
+    });
     expect(config.no_bundle).toBeUndefined();
     expect(config.rules).toBeUndefined();
+  });
+
+  it("keeps an explicit assets.not_found_handling policy for a static build", async () => {
+    const { root, nitro } = createNitroStub({ static: true });
+    cleanup.push(root);
+    writeFileSync(
+      join(root, "wrangler.json"),
+      JSON.stringify({ assets: { not_found_handling: "404-page" } })
+    );
+    await writeWranglerConfig(nitro, "module");
+    const config = JSON.parse(readFileSync(join(root, ".output/server/wrangler.json"), "utf8"));
+    expect(config.assets).toEqual({ directory: "../public", not_found_handling: "404-page" });
   });
 
   it("writes POSIX relative paths in generated wrangler configs", async () => {

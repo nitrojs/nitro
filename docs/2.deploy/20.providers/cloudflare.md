@@ -46,6 +46,12 @@ Then you can deploy the application with:
 Nitro only reads a Wrangler config file (`wrangler.json`, `wrangler.jsonc` or `wrangler.toml`) from the project root, not from parent directories. In a monorepo where a parent directory has the config of another Worker, `wrangler deploy` refuses to run: use `nitro deploy`, or `wrangler deploy --config .output/server/wrangler.json`. `nitro preview` works too, but only loads `.dev.vars` when the project root has its own Wrangler config file.
 ::
 
+### Static Single-Page Applications
+
+Static-only builds with `cloudflare_module` generate `assets.not_found_handling: "single-page-application"` by default. This serves `/index.html` for unmatched navigation requests, enabling client-side routing. See [Cloudflare's SPA routing](https://developers.cloudflare.com/workers/static-assets/routing/single-page-application/) for its matching behavior.
+
+**This changes the default 404 behavior for these builds.** To serve a `404.html` page instead, set `assets.not_found_handling: "404-page"` explicitly in `cloudflare.wrangler` or the project-root Wrangler configuration; use `"none"` to disable fallback handling. Explicit configuration takes precedence over this default. Regular `cloudflare_module` builds with a Worker and the Cloudflare Pages presets are unchanged.
+
 ### Static Asset Headers
 
 Headers from [`routeRules`](/docs/routing#route-rules) are also written to a `_headers` file for static assets. Cloudflare joins the values of all rules that match a file, so a more specific rule detaches (`! name`) a header before it sets another value.

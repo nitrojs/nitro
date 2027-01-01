@@ -471,6 +471,7 @@ export async function writeWranglerConfig(nitro: Nitro, cfTarget: "pages" | "mod
       // No worker script is emitted; `main` and `assets.binding` only apply
       // when there is one. https://developers.cloudflare.com/workers/static-assets/
       overrides.assets = { directory: assetsDirectory };
+      defaults.assets = { not_found_handling: "single-page-application" };
     } else {
       overrides.main = relative(
         wranglerConfigDir,
