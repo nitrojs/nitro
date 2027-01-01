@@ -435,6 +435,9 @@ export interface NitroOptions extends PresetOptions {
      * JavaScript/TypeScript references may be emitted as assets. Leave disabled to preserve
      * Nitro's tolerant asset-path behavior.
      *
+     * This is a Node.js-only option and requires `node: true`. It is ignored for targets
+     * with `node: false`, preserving their existing output.
+     *
      * @default false
      */
     rolldownNativeAssetUrls?: boolean;

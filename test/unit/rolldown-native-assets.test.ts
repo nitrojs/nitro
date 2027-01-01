@@ -43,6 +43,43 @@ describe.skipIf(requestedBuilder && !["rollup", "rolldown"].includes(requestedBu
       }
     });
 
+    it.skipIf(builder !== "rolldown")("does not emit native assets without Node.js", async () => {
+      const outputDir = await temporaryDir("non-node");
+      const nitro = await createNitro({
+        rootDir: fixtureDir,
+        builder: "rolldown",
+        preset: "standard",
+        node: false,
+        buildDir: join(outputDir, ".build"),
+        output: { dir: outputDir },
+        experimental: { rolldownNativeAssetUrls: true },
+        logLevel: 0,
+      });
+      let config;
+      try {
+        config = await getRolldownConfig(nitro);
+        await prepare(nitro);
+        await build(nitro);
+      } finally {
+        await nitro.close();
+      }
+      const serverDir = nitro.options.output.serverDir;
+      const files = (await readdir(serverDir, { recursive: true })).map((file) =>
+        file.replaceAll("\\", "/")
+      );
+      const code = await Promise.all(
+        files
+          .filter((file) => file.endsWith(".mjs"))
+          .map((file) => readFile(join(serverDir, file), "utf8"))
+      );
+      expect(config?.experimental?.resolveNewUrlToAsset).not.toBe(true);
+      expect(config?.plugins).not.toContainEqual(
+        expect.objectContaining({ name: "nitro:asset-urls" })
+      );
+      expect(files.some((file) => file.startsWith("assets/"))).toBe(false);
+      expect(code.join("\n")).not.toContain('"assets/data-');
+    });
+
     it(`emits real production assets with ${builder}`, async () => {
       const { serverDir, response } = await buildFixture();
       const payload = await response.json();

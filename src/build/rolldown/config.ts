@@ -11,12 +11,11 @@ import { builtinExternals, builtins } from "../plugins/builtins.ts";
 export const getRolldownConfig = async (nitro: Nitro): Promise<RolldownConfig> => {
   const base = await baseBuildConfig(nitro);
 
+  const nativeAssetUrls = nitro.options.node && nitro.options.experimental.rolldownNativeAssetUrls;
   const tsc = nitro.options.typescript.tsConfig?.compilerOptions;
 
   let config: RolldownOptions = {
-    experimental: nitro.options.experimental.rolldownNativeAssetUrls
-      ? { resolveNewUrlToAsset: true }
-      : undefined,
+    experimental: nativeAssetUrls ? { resolveNewUrlToAsset: true } : undefined,
     platform: nitro.options.node ? "node" : "neutral",
     cwd: nitro.options.rootDir,
     input: nitro.options.entry,
@@ -37,9 +36,7 @@ export const getRolldownConfig = async (nitro: Nitro): Promise<RolldownConfig> =
       builtinExternals(base.env, { node: nitro.options.node }),
       ...((await baseBuildPlugins(nitro, base)) as RolldownPlugin[]),
       // Emitted files are read from the filesystem, which worker runtimes do not have
-      nitro.options.node &&
-        !nitro.options.experimental.rolldownNativeAssetUrls &&
-        ((await assetUrls(nitro)) as RolldownPlugin),
+      nitro.options.node && !nativeAssetUrls && ((await assetUrls(nitro)) as RolldownPlugin),
     ]),
     resolve: {
       alias: base.aliases,
