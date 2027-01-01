@@ -84,7 +84,7 @@ async function prepareUnknownLength(
       return reader.cancel(reason).finally(() => reader.releaseLock());
     },
   });
-  if (minLength > 0 && first.value && first.value.byteLength < minLength) {
+  if (minLength > 0 && (first.value?.byteLength ?? 0) < minLength) {
     return new Response(replay, responseInit(response));
   }
   return encodedResponse(response, replay, encoding);

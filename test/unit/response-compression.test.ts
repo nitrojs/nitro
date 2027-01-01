@@ -197,6 +197,22 @@ describe("response compression behavior", () => {
     expect(original.body!.locked).toBe(false);
   });
 
+  it("keeps an empty streamed response unchanged and releases its read lock", async () => {
+    const original = new Response(
+      new ReadableStream({
+        start(controller) {
+          controller.close();
+        },
+      }),
+      { headers: { "content-type": "text/plain" } }
+    );
+    const response = await compressResponse(accepts("gzip"), original);
+    expect(response.headers.get("content-encoding")).toBeNull();
+    expect(response.headers.get("vary")).toBeNull();
+    expect(await response.text()).toBe("");
+    expect(original.body!.locked).toBe(false);
+  });
+
   it("replays a small stream to its end and releases the source lock", async () => {
     const original = new Response("short", { headers: { "content-type": "text/plain" } });
     const response = await compressResponse(accepts("gzip"), original);
