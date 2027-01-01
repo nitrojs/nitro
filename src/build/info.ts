@@ -57,9 +57,11 @@ export async function findLastBuildDir(root: string): Promise<string> {
   return outputDir;
 }
 
+export type BuildOutput = RolldownOutput | RollupOutput | { serverEntry: string | undefined };
+
 export async function writeBuildInfo(
   nitro: Nitro,
-  output: RolldownOutput | RollupOutput | undefined
+  output: BuildOutput | undefined
 ): Promise<NitroBuildInfo> {
   const serverEntryName = resolveNitroServerEntry(nitro, output);
 
@@ -152,9 +154,15 @@ export async function getDevBuildInfo(rootDir: string): Promise<NitroBuildInfo |
 
 function resolveNitroServerEntry(
   nitro: Nitro,
-  output: RolldownOutput | RollupOutput | undefined
+  output: BuildOutput | undefined
 ): string | undefined {
-  const entries = output?.output.filter((item) => item.type === "chunk" && item.isEntry) ?? [];
+  if (!output) {
+    return;
+  }
+  if ("serverEntry" in output) {
+    return output.serverEntry;
+  }
+  const entries = output.output.filter((item) => item.type === "chunk" && item.isEntry);
   if (entries.length < 2) {
     return entries[0]?.fileName;
   }
