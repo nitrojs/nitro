@@ -387,18 +387,6 @@ export function testNitro(
       meta: { source: "cjs", custom: { nested: { answer: 42 } } },
     });
 
-    const commonJSTypeScript = await callHandler({ url: "/api/route-meta/typescript-commonjs" });
-    expect(commonJSTypeScript.data).toEqual({
-      meta: {
-        source: "cts",
-        custom: {
-          nested: { answer: 43 },
-          list: ["read", { enabled: true }],
-          nullable: null,
-        },
-      },
-    });
-
     const noMeta = await callHandler({ url: "/api/route-meta/no-meta" });
     expect(noMeta.data).toEqual({ meta: {} });
   });

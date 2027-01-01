@@ -27,11 +27,10 @@ export async function routeMeta(nitro: Nitro) {
       filter: { id: /^(?!\u0000)(.+)\?meta$/ },
       handler(id, importer, resolveOpts) {
         if (id.endsWith("?meta")) {
-          return chain(this.resolve(id.replace("?meta", ""), importer, resolveOpts), (resolved) =>
-            resolved
-              ? PREFIX + resolved.id + (/\.c[jt]s$/i.test(resolved.id) ? ".mjs" : "")
-              : undefined
-          );
+          return chain(this.resolve(id.replace("?meta", ""), importer, resolveOpts), (resolved) => {
+            const source = resolved?.meta?.commonjs?.resolved?.id || resolved?.id;
+            return source ? PREFIX + source + (/\.c[jt]s$/i.test(source) ? ".mjs" : "") : undefined;
+          });
         }
       },
     },
