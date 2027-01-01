@@ -9,16 +9,19 @@ export default function serverEntry(nitro: Nitro) {
     template: async () => {
       const entry = nitro.options.serverEntry;
       const builtinExports = _builtinWorkerExports(nitro);
+      const defaultOptions = JSON.stringify(
+        nitro.options._vite?.port === undefined ? {} : { port: nitro.options._vite.port }
+      );
       if (!entry || !entry.handler || entry.format === "node") {
         return /* js */ `${builtinExports}
-export const serverEntryOptions = {};
+export const serverEntryOptions = ${defaultOptions};
 export const serverEntryExports = {};`;
       }
       if (!(await hasServerEntryDefaultExport(nitro))) {
         return /* js */ `${builtinExports}
 import * as serverEntryExports from "${entry.handler}";
 export { serverEntryExports };
-export const serverEntryOptions = {};`;
+export const serverEntryOptions = ${defaultOptions};`;
       }
       return /* js */ `${builtinExports}
 import serverEntry from "${entry.handler}";
@@ -26,7 +29,7 @@ import * as serverEntryExports from "${entry.handler}";
 export { serverEntryExports };
 const proto = serverEntry && Object.getPrototypeOf(serverEntry);
 const allowedKeys = new Set(["port", "hostname", "reusePort", "protocol", "tls", "silent", "gracefulShutdown", "maxRequestBodySize", "trustProxy", "node", "bun", "deno"]);
-export const serverEntryOptions = {};
+export const serverEntryOptions = ${defaultOptions};
 if (proto === Object.prototype || proto === null) {
   for (const key in serverEntry) {
     if (allowedKeys.has(key)) {

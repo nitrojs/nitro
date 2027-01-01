@@ -60,6 +60,7 @@ export interface NitroOptions extends PresetOptions {
   };
   _vite?: {
     mode?: string;
+    port?: number;
   };
 
   /**
