@@ -4,9 +4,6 @@ import type { DenoExternalsOptions } from "nitro/types";
 import { readFileSync } from "node:fs";
 import { isAbsolute } from "pathe";
 import { getPackageScope, resolveModulePath } from "exsolve";
-import valid from "semver/functions/valid.js";
-import validRange from "semver/ranges/valid.js";
-import satisfies from "semver/functions/satisfies.js";
 
 export function denoExternals(
   opts: DenoExternalsOptions & { rootDir: string; conditions?: string[] }
@@ -17,7 +14,7 @@ export function denoExternals(
     name: "nitro:deno-externals",
     resolveId: {
       order: "pre",
-      handler(id, importer) {
+      async handler(id, importer) {
         const denoId = isDenoSpecifier(id)
           ? id
           : opts.packages?.some((name) => id === name || id.startsWith(`${name}/`))
@@ -29,11 +26,22 @@ export function denoExternals(
         if (!opts.resolveInstalledVersions) {
           return { id: denoId, external: true, resolvedBy: "nitro:deno-externals" };
         }
+        const [{ default: valid }, { default: validRange }, { default: satisfies }] =
+          await Promise.all([
+            import("semver/functions/valid.js"),
+            import("semver/ranges/valid.js"),
+            import("semver/functions/satisfies.js"),
+          ]);
         const from = importer && isAbsolute(importer) ? importer : opts.rootDir;
         const cacheKey = `${from}\0${denoId}`;
         let resolvedId = cache.get(cacheKey);
         if (!resolvedId) {
-          resolvedId = resolveInstalledVersion(denoId, from, opts.conditions);
+          resolvedId = await resolveInstalledVersion(
+            denoId,
+            from,
+            { valid, validRange, satisfies },
+            opts.conditions
+          );
           cache.set(cacheKey, resolvedId);
         }
         return { id: resolvedId, external: true, resolvedBy: "nitro:deno-externals" };
@@ -42,20 +50,31 @@ export function denoExternals(
   };
 }
 
-function resolveInstalledVersion(id: string, from: string, conditions?: string[]): string {
+async function resolveInstalledVersion(
+  id: string,
+  from: string,
+  semver: SemverFunctions,
+  conditions?: string[]
+): Promise<string> {
+  const { valid, validRange, satisfies } = semver;
   const specifier = parseDenoSpecifier(id);
   if (!specifier || (specifier.range && valid(specifier.range))) {
     return id;
   }
   const { protocol, name, range, subpath } = specifier;
-  const version = findInstalledVersion(`${name}${subpath}`, from, conditions);
+  const version = findInstalledVersion(`${name}${subpath}`, from, valid, conditions);
   if (!version || (range && (!validRange(range) || !satisfies(version, range)))) {
     return id;
   }
   return `${protocol}:${name}@${version}${subpath}`;
 }
 
-function findInstalledVersion(id: string, from: string, conditions?: string[]): string | undefined {
+function findInstalledVersion(
+  id: string,
+  from: string,
+  valid: SemverFunctions["valid"],
+  conditions?: string[]
+): string | undefined {
   const resolveOptions = {
     try: true,
     from,
@@ -97,6 +116,12 @@ function packageName(id: string): string {
 function isDenoSpecifier(id: string): boolean {
   return /^(?:npm|jsr):/.test(id);
 }
+
+type SemverFunctions = {
+  valid: (version: string) => string | null;
+  validRange: (range: string) => string | null;
+  satisfies: (version: string, range: string) => boolean;
+};
 
 const DENO_SPECIFIER_RE =
   /^(?<protocol>npm|jsr):(?<name>@[^/]+\/[^/@]+|[^/@]+)(?:@(?<range>[^/]+))?(?<subpath>\/.*)?$/;
