@@ -18,6 +18,7 @@ export * from "./global.ts";
 export * from "./h3.ts";
 export * from "./handler.ts";
 export * from "./hooks.ts";
+export * from "./vite-devtools.ts";
 export * from "./module.ts";
 export * from "./nitro.ts";
 export * from "./prerender.ts";
