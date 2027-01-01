@@ -1,6 +1,7 @@
 import type { H3Event } from "h3";
 
 type StandardJSONSchema = boolean | Record<string, any>;
+type ResponseSchemas = Record<number | `${number}`, StandardSchemaV1>;
 
 export interface StandardSchemaV1<Input = unknown, Output = Input> {
   readonly "~standard": {
@@ -10,6 +11,10 @@ export interface StandardSchemaV1<Input = unknown, Output = Input> {
     readonly types?: { readonly input: Input; readonly output: Output } | undefined;
     readonly jsonSchema?: {
       readonly input: (options: {
+        readonly target: string;
+        readonly libraryOptions?: Record<string, unknown>;
+      }) => StandardJSONSchema | Promise<StandardJSONSchema>;
+      readonly output?: (options: {
         readonly target: string;
         readonly libraryOptions?: Record<string, unknown>;
       }) => StandardJSONSchema | Promise<StandardJSONSchema>;
@@ -31,6 +36,7 @@ export interface NitroRouteSchema {
   query?: StandardSchemaV1;
   params?: StandardSchemaV1;
   body?: StandardSchemaV1;
+  responses?: ResponseSchemas;
 }
 
 export type NitroValidationResult<T> = StandardResult<T>;
@@ -55,10 +61,25 @@ type StandardSchemaOutput<Schema extends StandardSchemaV1> = NonNullable<
   ? Output
   : never;
 
+/** @experimental Response output inferred from the route's status schemas. */
+export type NitroRouteResponse<Responses extends ResponseSchemas> =
+  NonNullable<Responses[keyof Responses]> extends infer Schema extends StandardSchemaV1
+    ? StandardSchemaOutput<Schema>
+    : never;
+
 /** @internal */
 export interface NitroRouteSchemaMeta {
   openAPI?: {
     requestBody?: Record<string, unknown>;
     parameters?: Record<string, unknown>[];
+    responses?: Record<string, unknown>;
   };
 }
+
+export type RequestParameter = {
+  description?: string;
+  in: "path" | "query";
+  name: string;
+  required: boolean;
+  schema?: Record<string, unknown>;
+};

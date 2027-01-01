@@ -191,7 +191,28 @@ describe("openapi", () => {
     });
   });
 
-  test("preserves explicit OpenAPI metadata over generated request schemas", async () => {
+  test("generates response schemas and safely validates real responses", async () => {
+    const res = await fetch(`${serverURL}/_openapi.json`);
+    const spec: any = await res.json();
+    expect(spec.paths["/api/schema-responses/{id}"].get.responses[200]).toMatchObject({
+      content: {
+        "application/json": {
+          schema: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: { id: { type: "string" }, name: { type: "string" } },
+            },
+          },
+        },
+      },
+    });
+    const response = await fetch(`${serverURL}/api/schema-responses/1`);
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual([{ id: "1", name: "Ada" }]);
+  });
+
+  test("preserves explicit OpenAPI metadata over generated request and response schemas", async () => {
     const res = await fetch(`${serverURL}/_openapi.json`);
     expect(res.status).toBe(200);
     const spec: any = await res.json();
@@ -218,7 +239,51 @@ describe("openapi", () => {
       },
     });
     expect(post.responses["200"].description).toBe("OK");
+
+    expect(spec.paths["/api/schema-response-precedence/{id}"].get).toMatchObject({
+      responses: {
+        "200": {
+          description: "List of users",
+          content: {
+            "application/json": {
+              schema: { $ref: "#/components/schemas/Error" },
+            },
+          },
+        },
+      },
+    });
   });
+
+  test("preserves generated response schemas next to explicit statuses", async () => {
+    const res = await fetch(`${serverURL}/_openapi.json`);
+    const spec: any = await res.json();
+    expect(spec.paths["/api/schema-response-merge/{id}"].get).toMatchObject({
+      responses: {
+        "200": {
+          content: { "application/json": { schema: expect.objectContaining({ type: "object" }) } },
+        },
+        "199": { description: "Early hints", content: {} },
+        "400": {
+          description: "Invalid identifier",
+          content: {
+            "application/json": { schema: { $ref: "#/components/schemas/Error" } },
+          },
+        },
+        "404": {
+          description: "Missing user",
+          content: {
+            "application/json": { schema: { $ref: "#/components/schemas/Error" } },
+          },
+        },
+      },
+    });
+    expect(spec.paths["/api/schema-response-merge/{id}"].get.parameters).toEqual(
+      expect.arrayContaining([
+        { in: "path", name: "id", required: true, schema: { type: "string" } },
+      ])
+    );
+  });
+
   test("serves swagger UI with meta", async () => {
     const res = await fetch(`${serverURL}/_swagger`);
     expect(res.status).toBe(200);

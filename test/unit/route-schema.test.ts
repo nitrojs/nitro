@@ -1,15 +1,15 @@
 import { describe, expect, it, vi } from "vitest";
 import { defineHandler, defineSchemaHandler } from "nitro";
-import { H3Event } from "h3";
-import type { NitroRouteSchema, StandardResult } from "nitro/types";
-import { getRequestOpenAPI } from "../../src/runtime/internal/route-schema.ts";
-import { validate } from "../../src/runtime/internal/validation.ts";
+import { H3Event, setResponseStatus } from "h3";
+import type { StandardResult } from "nitro/types";
+import { getRequestOpenAPI, getResponseOpenAPI } from "../../src/runtime/internal/route-schema.ts";
+import { safeResponse, validate } from "../../src/runtime/internal/validation.ts";
 
 function schema<T>(validate: (value: unknown) => StandardResult<T>) {
   return { "~standard": { version: 1, vendor: "test", validate } } as const;
 }
 
-function convertibleSchema(jsonSchema: Record<string, any>) {
+function convertibleSchema(jsonSchema: any) {
   return {
     "~standard": {
       version: 1,
@@ -214,5 +214,148 @@ describe("request schemas", () => {
     } finally {
       warn.mockRestore();
     }
+  });
+});
+
+describe("response schemas", () => {
+  const responseSchema = (jsonSchema: any) => {
+    const converted = convertibleSchema(jsonSchema);
+    return {
+      "~standard": {
+        ...converted["~standard"],
+        jsonSchema: { ...converted["~standard"].jsonSchema, output: () => jsonSchema },
+      },
+    };
+  };
+
+  it("documents converted output schemas for numeric and numeric-string statuses", () => {
+    expect(
+      getResponseOpenAPI({
+        200: responseSchema({ type: "string" }),
+        "201": responseSchema({}),
+        202: responseSchema(true),
+        204: responseSchema(false),
+      })
+    ).toMatchObject({
+      "200": {
+        description: "OK",
+        content: { "application/json": { schema: { type: "string" } } },
+      },
+      "201": { content: { "application/json": { schema: {} } } },
+      "202": { content: { "application/json": { schema: true } } },
+      "204": { content: { "application/json": { schema: false } } },
+    });
+  });
+
+  it("omits only missing, asynchronous, and failed response conversions", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const converted = responseSchema({});
+    const unsupported = (jsonSchema: any) => ({
+      "~standard": { ...converted["~standard"], jsonSchema },
+    });
+    try {
+      expect(
+        getResponseOpenAPI({
+          200: converted,
+          201: schema(() => ({ value: "ok" })),
+          202: unsupported({ output: () => Promise.resolve({}) }),
+          203: unsupported({
+            output: () => {
+              throw new Error("private");
+            },
+          }),
+          204: converted,
+        })
+      ).toMatchObject({
+        "200": { description: "OK" },
+        "204": { description: "OK" },
+      });
+      expect(
+        getResponseOpenAPI({
+          201: schema(() => ({ value: "ok" })),
+          202: unsupported({ output: () => Promise.resolve({}) }),
+          203: unsupported({
+            output: () => {
+              throw new Error("private");
+            },
+          }),
+        })
+      ).toBeUndefined();
+      expect(getResponseOpenAPI({ 201: schema(() => ({ value: "ok" })) })).toBeUndefined();
+      expect(warn).toHaveBeenCalledTimes(7);
+      expect(JSON.stringify(warn.mock.calls)).toContain("response 201");
+      expect(JSON.stringify(warn.mock.calls)).toContain("converter missing");
+      expect(JSON.stringify(warn.mock.calls)).toContain("asynchronous");
+      expect(JSON.stringify(warn.mock.calls)).toContain("converter threw");
+      expect(JSON.stringify(warn.mock.calls)).not.toContain("private");
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("uses output conversion for response schemas", () => {
+    const inputOnly = convertibleSchema({ type: "string" });
+    expect(getResponseOpenAPI({ 200: inputOnly })).toBeUndefined();
+    const output = {
+      "~standard": {
+        ...inputOnly["~standard"],
+        jsonSchema: { input: () => ({}), output: () => ({ type: "object" }) },
+      },
+    };
+    expect(getResponseOpenAPI({ 200: output })).toMatchObject({
+      "200": { content: { "application/json": { schema: { type: "object" } } } },
+    });
+  });
+
+  it("sanitizes response validation failures and validates the selected status", async () => {
+    const handler = defineSchemaHandler(
+      {
+        responses: {
+          404: schema<{ value: string }>(() => ({
+            issues: [{ message: "Invalid response", path: [] }],
+          })),
+        },
+      },
+      async (event) => {
+        setResponseStatus(event, 404);
+        return safeResponse(event, { value: "must-not-be-exposed" });
+      }
+    );
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const response = await handler.fetch(new Request("http://localhost/"));
+      expect(response.status).toBe(500);
+      const text = await response.text();
+      expect(text).toContain("Response validation failed");
+      expect(text).not.toContain("must-not-be-exposed");
+      expect(JSON.stringify(consoleError.mock.calls)).not.toContain("must-not-be-exposed");
+    } finally {
+      consoleError.mockRestore();
+    }
+  });
+
+  it("preserves ordinary responses without implicit validation", async () => {
+    const validator = vi.fn((value: unknown) => ({ value: value as { value: string } }));
+    const handler = defineSchemaHandler(
+      { responses: { 200: schema<{ value: string }>(validator) } },
+      async () => ({ value: "ordinary" })
+    );
+    const response = await handler.fetch(new Request("http://localhost/"));
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual({ value: "ordinary" });
+    expect(validator).not.toHaveBeenCalled();
+  });
+
+  it("rejects a missing response schema", async () => {
+    const handler = defineSchemaHandler(
+      { responses: { 200: responseSchema({}) } },
+      async (event) => {
+        setResponseStatus(event, 201);
+        return safeResponse(event, {});
+      }
+    );
+    await expect(handler(new H3Event(new Request("http://localhost/")))).rejects.toThrow(
+      "Response schema not found"
+    );
   });
 });

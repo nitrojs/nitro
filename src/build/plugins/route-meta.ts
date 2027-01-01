@@ -97,7 +97,7 @@ export async function routeMeta(nitro: Nitro) {
         });
         if (schema) {
           return {
-            code: `import { getRequestOpenAPI } from ${JSON.stringify(routeSchemaRuntime)};\n${schema.declarations}\nexport default { ...(${JSON.stringify(meta || {})}), openAPI: ${mergeOpenAPIMetadata((meta as any)?.openAPI, schema.openAPICode)} };`,
+            code: `import { getRequestOpenAPI, getResponseOpenAPI } from ${JSON.stringify(routeSchemaRuntime)};\n${schema.declarations}\nexport default { ...(${JSON.stringify(meta || {})}), openAPI: ${mergeOpenAPIMetadata((meta as any)?.openAPI, schema.openAPICode)} };`,
             map: null,
             moduleType: "js",
           };

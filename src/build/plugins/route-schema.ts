@@ -1,7 +1,8 @@
 import { dirname, resolve } from "pathe";
 import type { OXC } from "../../utils/oxc.ts";
 
-const requestNames: readonly string[] = ["query", "params", "body"];
+const schemaNames: readonly string[] = ["query", "params", "body", "responses"];
+const requestNames = ["query", "params", "body"] as const;
 
 export function transformRouteSchema(
   code: string,
@@ -47,14 +48,16 @@ export function transformRouteSchema(
   }
   const declarations: string[] = [];
   const requestProperties: string[] = [];
-  for (const name of requestNames as ("query" | "params" | "body")[]) {
+  let hasResponses = false;
+  for (const name of schemaNames) {
     const property = getProperty(schema, name);
     if (property) {
       findIdentifiers(property.value, names);
       declarations.push(
         `const _nitro_${name} = ${code.slice(property.value.start, property.value.end)};`
       );
-      requestProperties.push(`${name}: _nitro_${name}`);
+      if (isRequestName(name)) requestProperties.push(`${name}: _nitro_${name}`);
+      if (name === "responses") hasResponses = true;
     }
   }
   const imports = program.body
@@ -62,9 +65,12 @@ export function transformRouteSchema(
     .map((statement: any) => renderSchemaImport(statement, id, names))
     .filter(Boolean)
     .join("\n");
+  const requests = `getRequestOpenAPI({ ${requestProperties.join(", ")} })`;
   return {
     declarations: `${imports}\n${declarations.join("\n")}`,
-    openAPICode: `getRequestOpenAPI({ ${requestProperties.join(", ")} })`,
+    openAPICode: hasResponses
+      ? `((responses) => ({ ...${requests}, ...(responses ? { responses } : {}) }))(getResponseOpenAPI(_nitro_responses))`
+      : requests,
   };
 }
 
@@ -127,13 +133,7 @@ function findRouteSchema(program: any, handlers: Set<string>): any | undefined {
     const call = statement.declaration;
     if (call.callee.type !== "Identifier" || !handlers.has(call.callee.name)) return;
     const args = call.arguments;
-    if (args.length === 2 && args[0].type === "ObjectExpression") {
-      return args[0].properties.some((property: any) =>
-        (requestNames as readonly string[]).includes(getPropertyName(property) || "")
-      )
-        ? args[0]
-        : undefined;
-    }
+    if (args.length === 2 && args[0].type === "ObjectExpression") return args[0];
     if (args.length === 1 && args[0].type === "ObjectExpression") {
       const property = args[0].properties.find(
         (property: any) => getPropertyName(property) === "schema"
@@ -141,6 +141,10 @@ function findRouteSchema(program: any, handlers: Set<string>): any | undefined {
       return property?.value?.type === "ObjectExpression" ? property.value : undefined;
     }
   }
+}
+
+function isRequestName(name: string): name is (typeof requestNames)[number] {
+  return requestNames.includes(name as (typeof requestNames)[number]);
 }
 
 function getProperty(object: any, name: string): any {

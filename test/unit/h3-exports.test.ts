@@ -12,6 +12,14 @@ describe("H3 exports", () => {
     expect(nitroH3.defineEventHandler).toBe(h3.defineEventHandler);
   });
 
+  it("keeps schema wrappers fetchable without changing bare handlers", async () => {
+    const { defineSchemaHandler } = await import("nitro");
+    const handler = () => "OK";
+    expect(defineSchemaHandler(handler).fetch).toBeTypeOf("function");
+    const response = await defineSchemaHandler({}, handler).fetch(new Request("http://localhost/"));
+    expect(await response.text()).toBe("OK");
+  });
+
   it("exposes only the explicit schema helper and not internal OpenAPI getters", async () => {
     const nitro = await import("nitro");
     const nitroH3 = await import("nitro/h3");
@@ -24,5 +32,6 @@ describe("H3 exports", () => {
     expect(nitroH3.defineSchemaHandler).toBe(nitro.defineSchemaHandler);
     expect(h3).not.toHaveProperty("defineSchemaHandler");
     expect(h3).not.toHaveProperty("getRequestOpenAPI");
+    expect(h3).not.toHaveProperty("getResponseOpenAPI");
   });
 });
