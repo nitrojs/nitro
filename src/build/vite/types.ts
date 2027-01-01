@@ -1,4 +1,4 @@
-import type { TransformResult, Plugin as VitePlugin } from "vite";
+import type { TransformResult, Plugin as VitePlugin, UserConfig } from "vite";
 import type { getBundlerConfig } from "./bundler.ts";
 import type { Nitro, NitroConfig, NitroModule, NitroServiceConfig } from "nitro/types";
 import type { RunnerManager } from "env-runner";
@@ -18,6 +18,18 @@ declare module "vite" {
   interface Plugin {
     nitro?: NitroModule;
   }
+}
+
+/** Experimental Vite DevTools integration contributed by a Nitro module. */
+export interface ViteDevToolsIntegration<Context = unknown> {
+  /** Integration name. */
+  name: string;
+  /** Non-plugin Vite config. Root `plugins` and `devtools` options are ignored. */
+  config?: Omit<UserConfig, "plugins" | "devtools">;
+  /** Receives the context of the user's own `vite:devtools` plugin. */
+  devtools?: {
+    setup(context: Context): void | Promise<void>;
+  };
 }
 
 export interface NitroPluginConfig extends NitroConfig {

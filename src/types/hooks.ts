@@ -1,3 +1,4 @@
+import type { ViteDevToolsIntegration } from "../build/vite/types.ts";
 import type { EnvRunnerData, EnvRunnerPluginOption } from "env-runner";
 import type { NitroConfig } from "./config.ts";
 import type { Nitro } from "./nitro.ts";
@@ -15,6 +16,7 @@ export interface NitroHooks {
    * depending on the builder and bundler in use.
    */
   "build:config": (nitro: Nitro, config: NitroBuildConfig) => HookResult;
+  "vite:devtools": (integrations: ViteDevToolsIntegration[]) => HookResult;
   "vite:compile:before": (nitro: Nitro) => HookResult;
   compiled: (nitro: Nitro) => HookResult;
   "dev:reload": (payload?: {

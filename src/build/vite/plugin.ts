@@ -40,6 +40,7 @@ import { nitroRequireExternals } from "./_require-externals.ts";
 import { nitroServerAliases } from "./_server-aliases.ts";
 import { nitroServiceWasm } from "./_service-wasm.ts";
 import { resolveNitroFsDeny } from "./_fs-deny.ts";
+import { nitroDevTools } from "./_devtools.ts";
 import { importVite, setRunningVite, viteImportOptions } from "./_import.ts";
 import { isVitest, nitroVitest } from "./vitest.ts";
 
@@ -59,6 +60,7 @@ export function nitro(pluginConfig: NitroPluginConfig = {}): VitePlugin[] {
   return [
     nitroAPI(ctx),
     nitroInit(ctx),
+    nitroDevTools(() => useNitro(ctx)),
     nitroEnv(ctx),
     nitroRootOutDir(),
     nitroServerAliases(ctx),
