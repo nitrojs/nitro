@@ -109,7 +109,24 @@ class DevServer extends NitroDevApp implements NitroDevServer, RunnerRPCHooks {
           return this.#generateError();
         }
         const runner = this.#runner;
-        const response = await this.#manager.fetch(req);
+        let response: Response;
+        try {
+          response = await this.#manager.fetch(req);
+        } catch (error) {
+          const pendingReload = this.#reloadPromise;
+          // A closing worker can reset an idempotent request before the replacement takes over.
+          if (
+            pendingReload &&
+            (req.method === "GET" || req.method === "HEAD") &&
+            !req.bodyUsed &&
+            !req.signal?.aborted &&
+            isWorkerConnectionReset(error)
+          ) {
+            await pendingReload;
+            continue;
+          }
+          throw error;
+        }
         if (response.status === 503) {
           // A reload (e.g. a rebuild) closed the worker before it booted, so the app did not handle
           // the request (the next worker may already be ready), while a booted worker's 503 is the app's
@@ -384,12 +401,13 @@ class DevServer extends NitroDevApp implements NitroDevServer, RunnerRPCHooks {
     const nextReload = (this.#reloadPromise ?? Promise.resolve())
       .catch(() => {})
       .then(() => this.#reload());
-    this.#reloadPromise = nextReload.finally(() => {
-      if (this.#reloadPromise === nextReload) {
+    const trackedReload = nextReload.finally(() => {
+      if (this.#reloadPromise === trackedReload) {
         this.#reloadPromise = undefined;
       }
     });
-    return nextReload;
+    this.#reloadPromise = trackedReload;
+    return trackedReload;
   }
 
   async #reload() {
@@ -433,6 +451,7 @@ class DevServer extends NitroDevApp implements NitroDevServer, RunnerRPCHooks {
     });
     this.#runner = runner;
     await this.#manager.reload(runner, { drain });
+    await (runner as EnvRunner & { start?: () => unknown }).start?.();
   }
 
   sendMessage(message: unknown) {
@@ -571,4 +590,17 @@ function trackRunnerExchange(manager: RunnerManager, addr: ProxyAddr) {
     throw new Error("The dev worker changed before the WebSocket connected");
   }
   return internal._beginExchange(runner);
+}
+
+function isWorkerConnectionReset(error: unknown): boolean {
+  if (!error || typeof error !== "object") {
+    return false;
+  }
+  const fields = error as { code?: unknown; cause?: { code?: unknown } };
+  return (
+    fields.code === "ECONNRESET" ||
+    fields.code === "UND_ERR_SOCKET" ||
+    fields.cause?.code === "ECONNRESET" ||
+    fields.cause?.code === "UND_ERR_SOCKET"
+  );
 }
