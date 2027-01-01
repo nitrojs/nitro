@@ -314,7 +314,7 @@ export async function prerender(nitro: Nitro) {
     // Check if route is skipped or has errors
     if (_route.skip || _route.error) {
       await nitro.hooks.callHook("prerender:route", _route);
-      nitro.logger.log(formatPrerenderRoute(_route));
+      nitro.logger.log(formatPrerenderRoute(_route, { verbose: nitro.options.debug }));
       dataBuff = undefined; // Free memory
       return _route;
     }
@@ -367,7 +367,7 @@ export async function prerender(nitro: Nitro) {
     }
 
     await nitro.hooks.callHook("prerender:route", _route);
-    nitro.logger.log(formatPrerenderRoute(_route));
+    nitro.logger.log(formatPrerenderRoute(_route, { verbose: nitro.options.debug }));
 
     dataBuff = undefined; // Free memory
     return _route;
@@ -399,7 +399,7 @@ export async function prerender(nitro: Nitro) {
       };
       _route.linkedFrom = getLinkParents(_route.route);
       failedRoutes.add(_route);
-      nitro.logger.log(formatPrerenderRoute(_route));
+      nitro.logger.log(formatPrerenderRoute(_route, { verbose: nitro.options.debug }));
       throw error;
     }
   };
@@ -509,7 +509,7 @@ async function createPrerenderer(nitroRenderer: Nitro): Promise<EnvServer> {
 function logPrerenderErrors(nitro: Nitro, failedRoutes: Set<PrerenderRoute>) {
   nitro.logger.log("\nErrors prerendering:");
   for (const route of failedRoutes) {
-    nitro.logger.log(formatPrerenderRoute(route));
+    nitro.logger.log(formatPrerenderRoute(route, { verbose: nitro.options.debug }));
   }
   nitro.logger.log("");
 }
