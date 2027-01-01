@@ -8,6 +8,7 @@ import { viteDepPaths } from "../vite/_import.ts";
 import { importOXC } from "../../utils/oxc.ts";
 import { escapeRegExp } from "../../utils/regex.ts";
 import { chain } from "../../utils/sync.ts";
+import { transformRouteSchema } from "./route-schema.ts";
 
 const PREFIX = "\0nitro:route-meta:";
 
@@ -87,6 +88,15 @@ export async function routeMeta(nitro: Nitro) {
           }
         } catch (error) {
           nitro.logger.warn(`[handlers-meta] Cannot extra route meta for: ${id}: ${error}`);
+        }
+
+        const schema = transformRouteSchema(code, id.slice(PREFIX.length), oxc);
+        if (schema) {
+          return {
+            code: `import { getRequestOpenAPI } from "nitro/h3";\n${schema.declarations}\nexport default { ...(${JSON.stringify(meta || {})}), openAPI: { ...(${JSON.stringify((meta as any)?.openAPI || {})}), ...${schema.openAPICode} } };`,
+            map: null,
+            moduleType: "js",
+          };
         }
 
         return {

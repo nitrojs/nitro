@@ -13,14 +13,8 @@ export { defineErrorHandler } from "./internal/error/utils.ts";
 export { defineServerEntry } from "./internal/server-entry.ts";
 
 // H3
-export {
-  defineHandler,
-  defineMiddleware,
-  defineWebSocketHandler,
-  html,
-  HTTPError,
-  HTTPResponse,
-} from "h3";
+export { defineHandler, defineEventHandler } from "./internal/handler.ts";
+export { defineMiddleware, defineWebSocketHandler, html, HTTPError, HTTPResponse } from "h3";
 export type { H3Event, EventHandlerRequest, EventHandlerWithFetch } from "h3";
 
 // srvx

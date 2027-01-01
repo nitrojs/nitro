@@ -41,6 +41,66 @@ describe("openapi", () => {
     expect(await routeRes.json()).toEqual({ status: "OK" });
   });
 
+  test("generates request schemas from real Zod validators", async () => {
+    const res = await fetch(`${serverURL}/_openapi.json`);
+    expect(res.status).toBe(200);
+    const spec: any = await res.json();
+    const post = spec.paths["/api/schema-requests"].post;
+    expect(post.parameters).toEqual([
+      {
+        in: "query",
+        name: "search",
+        required: false,
+        schema: { type: "string" },
+      },
+    ]);
+    expect(post.requestBody.required).toBe(true);
+
+    const paramsRoute = spec.paths["/api/schema-params/{id}"].get;
+    const idParameter = paramsRoute.parameters.find(
+      (parameter: any) => parameter.name === "id" && parameter.in === "path"
+    );
+    expect(idParameter).toMatchObject({ required: true, schema: { type: "string" } });
+    await expect((await fetch(`${serverURL}/api/schema-params/42`)).json()).resolves.toEqual({
+      value: { id: 42 },
+    });
+
+    const validResponse = await fetch(`${serverURL}/api/schema-requests?search=test`, {
+      method: "POST",
+      body: JSON.stringify({ user: { id: "1", name: "Test" } }),
+    });
+    expect(validResponse.status).toBe(200);
+    expect(await validResponse.json()).toMatchObject({
+      query: { value: { search: "test" } },
+      body: { value: { user: { id: "1", name: "Test" } } },
+    });
+
+    const invalidResponse = await fetch(`${serverURL}/api/schema-requests?search=test`, {
+      method: "POST",
+      body: "super-secret-payload",
+    });
+    expect(invalidResponse.status).toBe(400);
+    const error = await invalidResponse.text();
+    expect(error).not.toContain("super-secret-payload");
+    expect(error).toContain("body");
+    expect(post.requestBody.content["application/json"]).toMatchObject({
+      schema: {
+        type: "object",
+        required: ["user"],
+        properties: {
+          user: {
+            type: "object",
+            required: ["id", "name"],
+            properties: {
+              id: { type: "string", minLength: 1 },
+              name: { type: "string" },
+            },
+          },
+        },
+      },
+    });
+  });
+
   test("serves swagger UI with meta", async () => {
     const res = await fetch(`${serverURL}/_swagger`);
     expect(res.status).toBe(200);

@@ -1,0 +1,77 @@
+import type { OpenAPIV3_1 } from "@scalar/openapi-types";
+import type { NitroRouteSchema, StandardSchemaV1 } from "../../types/router-schema.ts";
+
+type ParameterObject = OpenAPIV3_1.ParameterObject;
+type RequestBodyObject = OpenAPIV3_1.RequestBodyObject;
+type RequestObject = Pick<OpenAPIV3_1.OperationObject, "parameters" | "requestBody">;
+
+/** @internal Used by generated route metadata. */
+export function getRequestOpenAPI(schema: NitroRouteSchema): RequestObject {
+  const parameters = [
+    ...getParameters(schema.query, "query"),
+    ...getParameters(schema.params, "path"),
+  ];
+  const requestBody = getRequestBody(schema);
+  return { ...(parameters.length > 0 && { parameters }), ...(requestBody && { requestBody }) };
+}
+
+const schemaCache = new WeakMap<
+  StandardSchemaV1,
+  { parameters?: ParameterObject[]; requestBody?: RequestBodyObject }
+>();
+
+export function getParameters(
+  schema: StandardSchemaV1 | undefined,
+  location: "query" | "path"
+): ParameterObject[] {
+  if (!schema) return [];
+  const cached = schemaCache.get(schema);
+  if (cached?.parameters) return cached.parameters;
+  const jsonSchema = toJsonSchema(schema);
+  const properties = jsonSchema.type === "object" ? jsonSchema.properties || {} : {};
+  const required = new Set(jsonSchema.required || []);
+  const parameters: ParameterObject[] = [];
+  for (const [name, property] of Object.entries(properties)) {
+    const value = property as { $ref?: string; description?: string };
+    if (value.$ref) {
+      console.warn(`Skipping unresolved $ref in the route ${location} schema.`);
+      continue;
+    }
+    parameters.push({
+      in: location,
+      name,
+      required: location === "path" || required.has(name),
+      ...(value.description && { description: value.description }),
+      schema: { type: "string" },
+    });
+  }
+  schemaCache.set(schema, { ...cached, parameters });
+  return parameters;
+}
+
+export function getRequestBody(schema: NitroRouteSchema): RequestBodyObject | undefined {
+  if (!schema.body) return;
+  const cached = schemaCache.get(schema.body);
+  if (cached?.requestBody) return cached.requestBody;
+  const jsonSchema = toJsonSchema(schema.body);
+  const requestBody: RequestBodyObject = {
+    content: { "application/json": { schema: jsonSchema } },
+    required: true,
+  };
+  schemaCache.set(schema.body, { ...cached, requestBody });
+  return requestBody;
+}
+
+export function toJsonSchema(schema: StandardSchemaV1): Record<string, any> {
+  const converter = schema["~standard"].jsonSchema;
+  if (!converter || typeof converter.input !== "function") {
+    console.warn("Route schema does not support Standard Schema JSON Schema conversion.");
+    return {};
+  }
+  try {
+    return converter.input({ target: "draft-2020-12" });
+  } catch {
+    console.warn("Route schema could not be converted to JSON Schema.");
+    return {};
+  }
+}
