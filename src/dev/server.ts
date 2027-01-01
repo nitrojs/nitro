@@ -451,7 +451,6 @@ class DevServer extends NitroDevApp implements NitroDevServer, RunnerRPCHooks {
     });
     this.#runner = runner;
     await this.#manager.reload(runner, { drain });
-    await (runner as EnvRunner & { start?: () => unknown }).start?.();
   }
 
   sendMessage(message: unknown) {
