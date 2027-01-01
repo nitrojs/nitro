@@ -5,6 +5,7 @@ import { parseURL, withoutBase } from "ufo";
 import { parse as parseHTML, walk } from "ultrahtml";
 
 const allowedExtensions = new Set(["", ".json"]);
+const REDIRECT_STATUS_CODES = new Set([301, 302, 303, 307, 308]);
 
 const linkParents = new Map<string, Set<string>>();
 
@@ -47,6 +48,19 @@ export async function extractLinks(
         _links.push(link);
       }
     });
+  }
+
+  if (REDIRECT_STATUS_CODES.has(res.status)) {
+    const location = res.headers.get("location")?.trim();
+    const decodedLocation = location && tryDecodeURIComponent(location);
+    if (
+      location &&
+      decodedLocation &&
+      !decodedLocation.startsWith("#") &&
+      allowedExtensions.has(getExtension(location))
+    ) {
+      _links.push(location);
+    }
   }
 
   // Extract from x-nitro-prerender headers

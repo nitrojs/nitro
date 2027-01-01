@@ -66,6 +66,25 @@ describe("prerender utils", () => {
     expect(links).toEqual(["/api/System.String"]);
   });
 
+  it.each([301, 302, 303, 307, 308])("follows internal %i redirect locations", async (status) => {
+    const res = new Response(null, { status, headers: { location: "../target/" } });
+    expect(await extractLinks("", "/nested/deep/redirect", res, false)).toEqual([
+      "/nested/target/",
+    ]);
+  });
+
+  it("skips external redirect locations", async () => {
+    for (const location of ["https://example.com/target", "//example.com/target"]) {
+      const res = new Response(null, { status: 302, headers: { location } });
+      expect(await extractLinks("", "/redirect", res, false)).toEqual([]);
+    }
+  });
+
+  it("does not follow a location on a 304 response", async () => {
+    const res = new Response(null, { status: 304, headers: { location: "/target" } });
+    expect(await extractLinks("", "/redirect", res, false)).toEqual([]);
+  });
+
   it("skips header links it cannot decode", async () => {
     const res = new Response(null, { headers: { "x-nitro-prerender": "/ignored%,/api/ok" } });
     expect(await extractLinks("", "/", res, false)).toEqual(["/api/ok"]);
