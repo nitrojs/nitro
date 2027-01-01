@@ -13,6 +13,8 @@ export interface NitroImportMeta {
   _asyncContext?: boolean;
   _tasks?: boolean;
   _websocket?: boolean;
+  _responseCompression?: boolean;
+  _responseCompressionOptions?: import("./srvx.ts").ResponseCompressionOptions;
 }
 
 declare global {

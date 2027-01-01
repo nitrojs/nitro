@@ -26,6 +26,13 @@ export async function baseBuildConfig(nitro: Nitro) {
     _asyncContext: nitro.options.experimental.asyncContext,
     _tasks: nitro.options.experimental.tasks,
     _websocket: nitro.options.features.websocket ?? nitro.options.experimental.websocket,
+    _responseCompression: Boolean(nitro.options.responseCompression),
+    _responseCompressionOptions: {
+      minLength:
+        (typeof nitro.options.responseCompression === "object"
+          ? nitro.options.responseCompression.minLength
+          : undefined) ?? 1024,
+    },
   };
 
   const replacements = {

@@ -29,6 +29,7 @@ import type { NitroHooks } from "./hooks.ts";
 import type { NitroModuleInput } from "./module.ts";
 import type { Nitro, NitroFrameworkInfo } from "./nitro.ts";
 import type { NitroOpenAPIConfig } from "./openapi.ts";
+import type { ResponseCompressionOptions } from "./srvx.ts";
 export type { NitroOpenAPIConfig } from "./openapi.ts";
 import type { NitroPreset } from "./preset.ts";
 import type {
@@ -539,6 +540,16 @@ export interface NitroOptions extends PresetOptions {
    * @see https://nitro.build/config/features#virtual
    */
   virtual: Record<string, string | (() => string | Promise<string>)>;
+
+  /**
+   * Compress eligible dynamic production responses for the Node server preset.
+   *
+   * Disabled by default. Only `node-server` supports this option.
+   * See the documentation for streaming and media-type safeguards.
+   *
+   * @see https://nitro.build/config/compression
+   */
+  responseCompression?: boolean | ResponseCompressionOptions;
 
   /**
    * Pre-compress public assets and prerendered routes.

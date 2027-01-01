@@ -33,6 +33,7 @@ export const NitroDefaults: NitroConfig = {
   scheduledTasks: {},
   scheduler: {},
   virtual: {},
+  responseCompression: false,
   compressPublicAssets: false,
   assetsMtime: true,
   ignore: [],

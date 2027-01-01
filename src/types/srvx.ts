@@ -2,6 +2,15 @@ import type { ServerOptions, ServerRequest } from "srvx";
 
 export type { ServerRequest, ServerRequestContext, ServerRuntimeContext } from "srvx";
 
+export interface ResponseCompressionOptions {
+  /**
+   * Minimum response size in bytes. Smaller responses remain unchanged.
+   *
+   * @default 1024
+   */
+  minLength?: number;
+}
+
 /**
  * Default export of a server entry (`server.ts`).
  *

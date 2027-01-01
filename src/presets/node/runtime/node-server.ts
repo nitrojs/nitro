@@ -5,13 +5,18 @@ import wsAdapter from "crossws/adapters/node";
 import { useNitroApp } from "nitro/app";
 import { startScheduleRunner } from "#nitro/runtime/task";
 import { trapUnhandledErrors } from "#nitro/runtime/error/hooks";
+import { wrapFetchWithResponseCompression } from "#nitro/runtime/compression";
 import { resolveWebsocketHooks } from "#nitro/runtime/app";
 import { resolveServeOptions } from "#nitro/runtime/serve";
 import { setupCloseHooks } from "#nitro/runtime/shutdown";
 
 const nitroApp = useNitroApp();
 
-const server = serve(resolveServeOptions({ fetch: nitroApp.fetch }));
+const fetchHandler = import.meta._responseCompression
+  ? wrapFetchWithResponseCompression(nitroApp.fetch, import.meta._responseCompressionOptions)
+  : nitroApp.fetch;
+
+const server = serve(resolveServeOptions({ fetch: fetchHandler }));
 
 // srvx only sets `process.exitCode` on listen errors; other handles (e.g. scheduled tasks) would keep the process alive.
 server.ready().catch((error) => {
