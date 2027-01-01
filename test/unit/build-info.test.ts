@@ -115,4 +115,11 @@ describe("writeBuildInfo", () => {
     const info = await writeBuildInfo(createNitro(), output);
     expect(info.serverEntry).toBe("server/b.mjs");
   });
+
+  it("accepts a pre-resolved server entry file name", async () => {
+    const info = await writeBuildInfo(createNitro(), { serverEntry: "index.mjs" });
+    const saved = JSON.parse(await readFile(join(rootDir, ".output/nitro.json"), "utf8"));
+    expect(info.serverEntry).toBe("server/index.mjs");
+    expect(saved.serverEntry).toBe("server/index.mjs");
+  });
 });
