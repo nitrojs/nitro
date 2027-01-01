@@ -17,8 +17,11 @@ describe("H3 exports", () => {
     const nitroH3 = await import("nitro/h3");
 
     expect(nitro.defineSchemaHandler).toBeTypeOf("function");
+    for (const module of [nitro, nitroH3]) {
+      expect(module).not.toHaveProperty("getRequestOpenAPI");
+      expect(module).not.toHaveProperty("getResponseOpenAPI");
+    }
     expect(nitroH3.defineSchemaHandler).toBe(nitro.defineSchemaHandler);
-    expect(nitroH3).not.toHaveProperty("getRequestOpenAPI");
     expect(h3).not.toHaveProperty("defineSchemaHandler");
     expect(h3).not.toHaveProperty("getRequestOpenAPI");
   });
