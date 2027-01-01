@@ -44,6 +44,19 @@ describe("virtual/routing with late-registered windows handler paths", () => {
     ]);
   });
 
+  it.each(["cjs", "cts"])("emits valid CommonJS metadata imports (.%s)", async (extension) => {
+    const nitro = createNitro();
+    nitro.options.handlers.push({
+      route: "/hello",
+      handler: windowsPath.replace("handler.mjs", `handler.${extension}`),
+    });
+    nitro.routing.sync();
+
+    const path = `C:/app/.nitro/workflow/handler.${extension}?meta`;
+    expect(importSpecifiers(await routing(nitro).template())).toContain(path);
+    expect(importSpecifiers(await routingMeta(nitro).template())).toContain(path);
+  });
+
   it("emits a valid import specifier for middleware", async () => {
     const nitro = createNitro();
     nitro.options.handlers.push({ route: "/**", middleware: true, handler: windowsPath });

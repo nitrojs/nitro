@@ -11,7 +11,6 @@ type MaybeArray<T> = T | T[];
  * @see https://nitro.build/docs/routing
  */
 export interface NitroRouteMeta {
-  [key: string]: unknown;
   openAPI?: OperationObject & {
     $global?: Pick<OpenAPI3, "components"> & Extensible;
   };

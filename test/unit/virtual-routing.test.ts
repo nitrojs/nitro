@@ -61,6 +61,14 @@ describe("virtual/routing template", () => {
     expect(template).not.toContain("wrapHandlerWithTracing");
   });
 
+  it.each(["cjs", "cts"])("includes metadata imports for .%s routes", async (extension) => {
+    const code = await routing(
+      createNitroStub({ handler: { handler: `/path/to/handler.${extension}` } })
+    ).template();
+    expect(code).toContain(`import _abc123_meta from "/path/to/handler.${extension}?meta";`);
+    expect(code).toContain("...(_abc123_meta&&{meta:_abc123_meta})");
+  });
+
   it("wraps route handlers with wrapHandlerWithTracing when tracingChannel.h3 is true", async () => {
     const template = await routing(
       createNitroStub({ tracingChannel: { srvx: true, h3: true, unstorage: true } })

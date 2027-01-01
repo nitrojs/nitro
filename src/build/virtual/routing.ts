@@ -115,11 +115,7 @@ function uniqueBy<T>(arr: T[], key: keyof T): T[] {
 }
 
 function routeMetaName(nitro: Nitro, handler: NitroEventHandler & { _importHash: string }) {
-  if (
-    handler.meta ||
-    handler.handler in nitro.options.virtual ||
-    /\.c[jt]s$/i.test(handler.handler)
-  ) {
+  if (handler.meta || handler.handler in nitro.options.virtual) {
     return;
   }
   return `${handler._importHash}_meta`;

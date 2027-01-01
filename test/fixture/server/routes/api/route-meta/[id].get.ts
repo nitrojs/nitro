@@ -10,6 +10,4 @@ defineRouteMeta({
   },
 });
 
-export default defineHandler((event) => {
-  return { meta: getRouteMeta(event) ?? null };
-});
+export default defineHandler((event) => ({ meta: getRouteMeta(event) }));

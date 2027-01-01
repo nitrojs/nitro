@@ -28,7 +28,9 @@ export async function routeMeta(nitro: Nitro) {
       handler(id, importer, resolveOpts) {
         if (id.endsWith("?meta")) {
           return chain(this.resolve(id.replace("?meta", ""), importer, resolveOpts), (resolved) =>
-            resolved ? PREFIX + resolved.id : undefined
+            resolved
+              ? PREFIX + resolved.id + (/\.c[jt]s$/i.test(resolved.id) ? ".mjs" : "")
+              : undefined
           );
         }
       },
@@ -40,7 +42,7 @@ export async function routeMeta(nitro: Nitro) {
       },
       handler(id) {
         if (id.startsWith(PREFIX)) {
-          const fullPath = id.slice(PREFIX.length);
+          const fullPath = sourcePath(id);
           if (isAbsolute(fullPath)) {
             return readFileSync(fullPath, "utf8");
           } else {
@@ -58,8 +60,9 @@ export async function routeMeta(nitro: Nitro) {
         const { parseSync, transformSync } = oxc;
         let meta: NitroEventHandler["meta"] | null = null;
 
+        const source = sourcePath(id);
         try {
-          const transformRes = transformSync(id, code, { tsconfig: false });
+          const transformRes = transformSync(source, code, { tsconfig: false });
           if (transformRes.errors?.length > 0) {
             for (const error of transformRes.errors) {
               this.warn(error as unknown as RollupLog);
@@ -97,6 +100,13 @@ export async function routeMeta(nitro: Nitro) {
       },
     },
   } satisfies Plugin & Pick<VitePlugin, "perEnvironmentStartEndDuringDev">;
+}
+
+function sourcePath(id: string): string {
+  return id
+    .slice(PREFIX.length)
+    .replace(/(\.c[jt]s)(?:\?meta)?\.mjs$/i, "$1")
+    .replace(/\?meta$/, "");
 }
 
 function astToObject(node: Expression | Literal): any {
