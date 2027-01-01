@@ -67,6 +67,7 @@ export async function writeBuildInfo(
   const buildInfoPath = resolve(nitro.options.output.dir, "nitro.json");
   const buildInfo: NitroBuildInfo = {
     date: (getSourceDateEpoch() || new Date()).toJSON(),
+    sourceDateEpoch: process.env.SOURCE_DATE_EPOCH !== undefined || undefined,
     preset: nitro.options.preset,
     envName: nitro.options.envName,
     framework: nitro.options.framework,

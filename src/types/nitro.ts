@@ -151,6 +151,8 @@ export interface NitroFrameworkInfo {
  */
 export interface NitroBuildInfo {
   date: string;
+  /** Set when `date` was pinned by `SOURCE_DATE_EPOCH`, not the actual build start time. */
+  sourceDateEpoch?: true;
   preset: PresetName;
   envName?: string;
   framework: NitroFrameworkInfo;

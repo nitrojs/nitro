@@ -55,6 +55,33 @@ describe("reproducible build timestamps", () => {
     expect(saved.date).toBe(expected);
   });
 
+  it("accepts an ISO date, leap day, and an explicit timezone offset", async () => {
+    for (const [value, expected] of [
+      ["2024-01-02", "2024-01-02T00:00:00.000Z"],
+      ["2024-02-29T23:59:59Z", "2024-02-29T23:59:59.000Z"],
+      ["2024-01-02T03:04:05.678+05:30", "2024-01-01T21:34:05.678Z"],
+      ["+275760-09-13T00:00:00.000Z", "+275760-09-13T00:00:00.000Z"],
+      ["-271821-04-20T00:00:00.000Z", "-271821-04-20T00:00:00.000Z"],
+    ] as const) {
+      vi.stubEnv("SOURCE_DATE_EPOCH", value);
+      const { info } = await writeNitroJSON();
+      expect(info.date).toBe(expected);
+    }
+  });
+
+  it.each([
+    "2024-02-30T03:04:05Z",
+    "2023-02-29T00:00:00Z",
+    "2024-01-02T03:04:05",
+    "2024-01-02T24:00:00Z",
+    "2024-01-02T03:04:05+03:60",
+    "-271821-04-19T00:00:00.000Z",
+    "Tue, 02 Jan 2024 03:04:05 GMT",
+  ])("rejects malformed or non-ISO timestamp %j", async (value) => {
+    vi.stubEnv("SOURCE_DATE_EPOCH", value);
+    await expect(writeNitroJSON()).rejects.toBeInstanceOf(TypeError);
+  });
+
   it("rejects an invalid SOURCE_DATE_EPOCH value", async () => {
     vi.stubEnv("SOURCE_DATE_EPOCH", "not-a-date");
 

@@ -51,7 +51,7 @@ export async function startPreview(opts: PreviewOptions): Promise<PreviewInstanc
     printBuildInfo(outputDir, buildInfo);
   }
 
-  if (buildInfo.date) {
+  if (buildInfo.date && !buildInfo.sourceDateEpoch) {
     await warnOutdatedBuild(opts.rootDir, buildInfo.date);
   }
 
