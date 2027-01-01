@@ -66,7 +66,11 @@ describe("route metadata in CommonJS route modules", () => {
     "loads .%s source as an ESM virtual metadata module",
     async (extension) => {
       const route = extension === "cjs" ? "commonjs" : "typescript-commonjs";
-      const id = `\0nitro:route-meta:${process.cwd()}/test/fixture/server/routes/api/route-meta/${route}.get.${extension}.mjs`;
+      const fixture =
+        extension === "cjs"
+          ? `test/fixture/server/routes/api/route-meta/${route}.get.${extension}`
+          : `test/unit/fixture/route-meta/${route}.get.${extension}`;
+      const id = `\0nitro:route-meta:${process.cwd()}/${fixture}.mjs`;
       const nitro = {
         options: { rootDir: process.cwd() },
         logger: { warn: vi.fn() },

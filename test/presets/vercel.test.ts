@@ -597,6 +597,18 @@ describe("nitro:preset:vercel:web", async () => {
                 "src": "^\\/api\\/storage\\/env\\/?$",
               },
               {
+                "dest": "/api/route-meta/no-meta",
+                "src": "^\\/api\\/route-meta\\/no-meta\\/?$",
+              },
+              {
+                "dest": "/api/route-meta/commonjs",
+                "src": "^\\/api\\/route-meta\\/commonjs\\/?$",
+              },
+              {
+                "dest": "/api/route-meta/[id]",
+                "src": "^\\/api\\/route-meta\\/(?<id>[^/]+)\\/?$",
+              },
+              {
                 "dest": "/api/param/[test_id]",
                 "src": "^\\/api\\/param\\/(?<test_id>[^/]+)\\/?$",
               },
@@ -930,6 +942,9 @@ describe("nitro:preset:vercel:web", async () => {
             "functions/api/methods/search.func (symlink)",
             "functions/api/middleware-order.func (symlink)",
             "functions/api/param/[test_id].func (symlink)",
+            "functions/api/route-meta/[id].func (symlink)",
+            "functions/api/route-meta/commonjs.func (symlink)",
+            "functions/api/route-meta/no-meta.func (symlink)",
             "functions/api/storage/env.func (symlink)",
             "functions/api/storage/item.func (symlink)",
             "functions/api/storage/legacy.func (symlink)",
