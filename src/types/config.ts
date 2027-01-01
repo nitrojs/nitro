@@ -33,6 +33,7 @@ export type { NitroOpenAPIConfig } from "./openapi.ts";
 import type { NitroPreset } from "./preset.ts";
 import type {
   BunConfig,
+  DenoExternalsOptions,
   NitroBuildPluginOption,
   OXCOptions,
   RolldownConfig,
@@ -1067,6 +1068,14 @@ export interface NitroOptions extends PresetOptions {
    * @see https://nitro.build/config/build#exportconditions
    */
   exportConditions?: string[];
+
+  /**
+   * Externalize direct dependencies for Deno-based runtimes using `npm:`/`jsr:` specifiers.
+   * This is independent of Node.js dependency tracing and does not copy package files.
+   *
+   * @experimental
+   */
+  denoExternals?: DenoExternalsOptions;
 
   /**
    * Prevent packages from being externalized.

@@ -18,6 +18,22 @@ import type {
 import type { OptionalDepType } from "./_utils.ts";
 import type { TransformOptions as OXCTransformOptions } from "oxbox";
 
+/** @experimental */
+export interface DenoExternalsOptions {
+  /**
+   * Bare package names to keep external using `npm:` specifiers.
+   * Subpath imports of each package are included.
+   */
+  packages?: string[];
+  /**
+   * Resolve direct `npm:`/`jsr:` external ranges to the versions installed in the project.
+   *
+   * Transitive dependencies are not pinned separately, so the result is not lockfile-equivalent.
+   * @default false
+   */
+  resolveInstalledVersions?: boolean;
+}
+
 /**
  * A build plugin (Rollup plugin interface), applied with every builder.
  *

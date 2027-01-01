@@ -13,6 +13,7 @@ import { raw } from "./plugins/raw.ts";
 import { replace } from "./plugins/replace.ts";
 import { importAttributes } from "./plugins/import-attributes.ts";
 import { externals } from "./plugins/externals.ts";
+import { denoExternals } from "../utils/deno-externals.ts";
 import { unenv } from "./plugins/unenv.ts";
 import { runtimeDeps } from "./plugins/runtime-deps.ts";
 import { tsconfigPaths } from "./plugins/tsconfig-paths.ts";
@@ -57,6 +58,17 @@ export async function baseBuildPlugins(nitro: Nitro, base: BaseBuildConfig) {
 
   // Replace
   plugins.push(replace(base.replacements, base));
+
+  // Deno externals (without Node.js file-copy tracing)
+  if (nitro.options.denoExternals) {
+    plugins.push(
+      denoExternals({
+        rootDir: nitro.options.rootDir,
+        conditions: nitro.options.exportConditions!,
+        ...nitro.options.denoExternals,
+      })
+    );
+  }
 
   // Externals (require Node.js compatible resolution)
   if (nitro.options.node && nitro.options.noExternals !== true) {
