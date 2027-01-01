@@ -93,7 +93,7 @@ export async function routeMeta(nitro: Nitro) {
         const schema = transformRouteSchema(code, id.slice(PREFIX.length), oxc);
         if (schema) {
           return {
-            code: `import { getRequestOpenAPI } from "nitro/h3";\n${schema.declarations}\nexport default { ...(${JSON.stringify(meta || {})}), openAPI: { ...(${JSON.stringify((meta as any)?.openAPI || {})}), ...${schema.openAPICode} } };`,
+            code: `import { getRequestOpenAPI } from "nitro/h3";\n${schema.declarations}\nexport default { ...(${JSON.stringify(meta || {})}), openAPI: ${mergeOpenAPIMetadata((meta as any)?.openAPI, schema.openAPICode)} };`,
             map: null,
             moduleType: "js",
           };
@@ -107,6 +107,13 @@ export async function routeMeta(nitro: Nitro) {
       },
     },
   } satisfies Plugin & Pick<VitePlugin, "perEnvironmentStartEndDuringDev">;
+}
+
+function mergeOpenAPIMetadata(
+  explicit: NonNullable<NitroEventHandler["meta"]>["openAPI"],
+  generated: string
+): string {
+  return `{ ...(${generated}), ...(${JSON.stringify(explicit || {})}) }`;
 }
 
 function astToObject(node: Expression | Literal): any {

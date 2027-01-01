@@ -101,6 +101,34 @@ describe("openapi", () => {
     });
   });
 
+  test("preserves explicit OpenAPI metadata over generated request schemas", async () => {
+    const res = await fetch(`${serverURL}/_openapi.json`);
+    expect(res.status).toBe(200);
+    const spec: any = await res.json();
+    const post = spec.paths["/api/schema-precedence"].post;
+    expect(post.parameters).toEqual([
+      {
+        in: "query",
+        name: "search",
+        required: true,
+        description: "Explicit query metadata",
+        schema: { type: "string", description: "Explicit query schema" },
+      },
+    ]);
+    expect(post.requestBody).toMatchObject({
+      required: true,
+      content: {
+        "application/json": {
+          schema: {
+            type: "object",
+            required: ["user"],
+            properties: { user: { type: "object" } },
+          },
+        },
+      },
+    });
+    expect(post.responses["200"].description).toBe("OK");
+  });
   test("serves swagger UI with meta", async () => {
     const res = await fetch(`${serverURL}/_swagger`);
     expect(res.status).toBe(200);
