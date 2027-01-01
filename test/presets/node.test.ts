@@ -22,9 +22,11 @@ describe("nitro:preset:node-middleware", async () => {
 
   testNitro(ctx, async () => {
     const entryPath = resolve(ctx.outDir, "server/index.mjs");
-    const { middleware } = await import(entryPath);
+    const entry = await import(entryPath);
+    expect(entry.middleware).toBeTypeOf("function");
+    expect(entry).toHaveProperty("handleUpgrade");
 
-    await startServer(ctx, middleware);
+    await startServer(ctx, entry.middleware);
 
     return async ({ url, ...opts }) => {
       const res = await ctx.fetch(url, opts);
@@ -85,6 +87,8 @@ describe("nitro:preset:node-middleware without source maps", async () => {
     expect(ctx.nitro?.options.sourcemap).toBe(false);
     expect(existsSync(`${entryPath}.map`)).toBe(false);
     expect(await readFile(entryPath, "utf8")).not.toContain("sourceMappingURL=");
+    expect(await readFile(entryPath, "utf8")).not.toContain("setSourceMapsEnabled");
+    expect(existsSync(resolve(ctx.outDir, "server/_app.mjs"))).toBe(false);
   });
 });
 
@@ -93,7 +97,12 @@ describe("nitro:preset:node-server", async () => {
     config: {
       sourcemap: true,
       features: { websocket: true },
+      plugins: [resolve(presetFixturesDir, "source-map-static-plugin.ts")],
       handlers: [
+        {
+          route: "/_sourcemap-static",
+          handler: resolve(presetFixturesDir, "source-map-static-route.ts"),
+        },
         { route: "/_ws", handler: resolve(presetFixturesDir, "websocket.ts") },
         { route: "/_ws-protocol", handler: resolve(presetFixturesDir, "websocket-protocol.ts") },
         { route: "/_ws-denied", handler: resolve(presetFixturesDir, "websocket-denied.ts") },
@@ -106,13 +115,20 @@ describe("nitro:preset:node-server", async () => {
   it.skipIf(isBun)(
     "maps production error stacks to authored sources without exposing request data",
     async () => {
-      expect(existsSync(resolve(ctx.outDir, "server/index.mjs.map"))).toBe(true);
+      expect(existsSync(resolve(ctx.outDir, "server/_app.mjs.map"))).toBe(true);
       const entryPath = resolve(ctx.outDir, "server/index.mjs");
       const entry = await readFile(entryPath, "utf8");
-      expect(entry).toMatch(/\/\/# sourceMappingURL=index\.mjs\.map\s*$/);
+      expect(entry.indexOf("process.setSourceMapsEnabled(true)")).toBeLessThan(
+        entry.indexOf('import("./_app.mjs")')
+      );
+      expect(entry.indexOf("process.setSourceMapsEnabled(true)")).toBeGreaterThanOrEqual(0);
       expect(entry).not.toContain("sourceMappingURL=data:");
-      expect((await stat(`${entryPath}.map`)).size).toBeGreaterThan(0);
-      const sourceMap = JSON.parse(await readFile(`${entryPath}.map`, "utf8"));
+      const appPath = resolve(ctx.outDir, "server/_app.mjs");
+      const app = await readFile(appPath, "utf8");
+      expect(app).toMatch(/\/\/# sourceMappingURL=_app\.mjs\.map\s*$/);
+      expect((await stat(`${appPath}.map`)).size).toBeGreaterThan(0);
+      const sourceMap = JSON.parse(await readFile(`${appPath}.map`, "utf8"));
+      expect(sourceMap.file).toBe("_app.mjs");
       expect(sourceMap.sourcesContent).toBeUndefined();
 
       const port = await getRandomPort();
@@ -137,6 +153,10 @@ describe("nitro:preset:node-server", async () => {
         expect(data).toEqual({ stack: expect.any(String) });
         expect(data.stack).toContain("test/fixture/server/routes/errors/stack.ts:3:");
         expect(data.stack).not.toContain("do-not-expose");
+
+        const staticRes = await fetch(`http://127.0.0.1:${port}/_sourcemap-static`);
+        const staticData = await staticRes.json<{ stack: string }>();
+        expect(staticData.stack).toContain("test/presets/fixtures/source-map-static.ts:2:");
       } finally {
         child.kill("SIGKILL");
       }
@@ -254,7 +274,51 @@ describe("nitro:preset:node-server", async () => {
 
 describe("nitro:preset:node-cluster", async () => {
   const ctx = await setupTest("node-cluster", {
-    config: { sourcemap: true },
+    config: {
+      sourcemap: true,
+      plugins: [resolve(presetFixturesDir, "source-map-static-plugin.ts")],
+      handlers: [
+        {
+          route: "/_sourcemap-static",
+          handler: resolve(presetFixturesDir, "source-map-static-route.ts"),
+        },
+      ],
+    },
+  });
+
+  it.skipIf(isWindows || isBun)("maps static worker frames with source maps", async () => {
+    const entry = await readFile(resolve(ctx.outDir, "server/index.mjs"), "utf8");
+    expect(entry.indexOf("process.setSourceMapsEnabled(true)")).toBe(1);
+    expect(entry.indexOf("process.setSourceMapsEnabled(true)")).toBeLessThan(
+      entry.indexOf('import("./worker.mjs")')
+    );
+    const worker = await readFile(resolve(ctx.outDir, "server/worker.mjs"), "utf8");
+    expect(worker).toMatch(/\/\/# sourceMappingURL=worker\.mjs\.map\s*$/);
+    expect(existsSync(resolve(ctx.outDir, "server/_app.mjs"))).toBe(false);
+
+    const port = await getRandomPort();
+    const child = execa(process.execPath, [resolve(ctx.outDir, "server/index.mjs")], {
+      env: {
+        NITRO_CLUSTER_WORKERS: "1",
+        NITRO_PORT: String(port),
+        NITRO_HOST: "127.0.0.1",
+        NODE_OPTIONS: "",
+      },
+      stdio: process.env.TEST_DEBUG ? "inherit" : "ignore",
+      reject: false,
+    });
+    try {
+      await waitForServer(`http://127.0.0.1:${port}/`, child.nodeChildProcess);
+      const res = await fetch(`http://127.0.0.1:${port}/errors/stack`);
+      const dynamicStack = await res.json<{ stack: string }>();
+      expect(dynamicStack.stack).toContain("test/fixture/server/routes/errors/stack.ts:3:");
+      const staticRes = await fetch(`http://127.0.0.1:${port}/_sourcemap-static`);
+      const staticStack = await staticRes.json<{ stack: string }>();
+      expect(staticStack.stack).toContain("test/presets/fixtures/source-map-static.ts:2:");
+    } finally {
+      child.kill("SIGTERM");
+      await child;
+    }
   });
 
   // Signals sent to the primary (`index.mjs`) must be forwarded to workers, and the

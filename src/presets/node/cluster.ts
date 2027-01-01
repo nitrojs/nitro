@@ -14,7 +14,10 @@ export const nodeCluster = defineNitroPreset(
     },
     hooks: {
       async compiled(nitro) {
-        await writeFile(resolve(nitro.options.output.serverDir, "index.mjs"), nodeClusterEntry());
+        await writeFile(
+          resolve(nitro.options.output.serverDir, "index.mjs"),
+          nodeClusterEntry({ sourceMap: nitro.options.sourcemap })
+        );
       },
     },
   },
@@ -23,8 +26,9 @@ export const nodeCluster = defineNitroPreset(
   }
 );
 
-function nodeClusterEntry() {
+function nodeClusterEntry(opts: { sourceMap: boolean }) {
   return /* js */ `
+${opts.sourceMap ? "process.setSourceMapsEnabled(true);" : ""}
 import cluster from "node:cluster";
 import os from "node:os";
 
