@@ -151,41 +151,45 @@ describe("writeWranglerConfig (cloudflare-module)", () => {
   });
 
   for (const handling of ["single-page-application", "404-page"] as const) {
-    it(`serves assets with native ${handling} handling`, { timeout: 30_000 }, async () => {
-      const { root, nitro } = createNitroStub({ static: true });
-      cleanup.push(root);
-      if (handling === "404-page") {
-        writeFileSync(
-          join(root, "wrangler.json"),
-          JSON.stringify({ assets: { not_found_handling: handling } })
-        );
-      }
-      await writeWranglerConfig(nitro, "module");
-      mkdirSync(nitro.options.output.publicDir, { recursive: true });
-      writeFileSync(join(nitro.options.output.publicDir, "index.html"), "<h1>SPA shell</h1>");
-      writeFileSync(join(nitro.options.output.publicDir, "404.html"), "<h1>Not Found</h1>");
-      writeFileSync(join(nitro.options.output.publicDir, "existing.txt"), "existing asset");
+    it.runIf(process.versions.bun === undefined)(
+      `serves assets with native ${handling} handling`,
+      { timeout: 30_000 },
+      async () => {
+        const { root, nitro } = createNitroStub({ static: true });
+        cleanup.push(root);
+        if (handling === "404-page") {
+          writeFileSync(
+            join(root, "wrangler.json"),
+            JSON.stringify({ assets: { not_found_handling: handling } })
+          );
+        }
+        await writeWranglerConfig(nitro, "module");
+        mkdirSync(nitro.options.output.publicDir, { recursive: true });
+        writeFileSync(join(nitro.options.output.publicDir, "index.html"), "<h1>SPA shell</h1>");
+        writeFileSync(join(nitro.options.output.publicDir, "404.html"), "<h1>Not Found</h1>");
+        writeFileSync(join(nitro.options.output.publicDir, "existing.txt"), "existing asset");
 
-      const { unstable_startWorker } = await import("wrangler");
-      const worker = await unstable_startWorker({
-        config: join(nitro.options.output.serverDir, "wrangler.json"),
-        bindings: {},
-        dev: { remote: false },
-      });
-      try {
-        await worker.ready;
-        const missing = await worker.fetch("http://localhost/missing/route");
-        expect(missing.status).toBe(handling === "single-page-application" ? 200 : 404);
-        expect(await missing.text()).toBe(
-          handling === "single-page-application" ? "<h1>SPA shell</h1>" : "<h1>Not Found</h1>"
-        );
-        const existing = await worker.fetch("http://localhost/existing.txt");
-        expect(existing.status).toBe(200);
-        expect(await existing.text()).toBe("existing asset");
-      } finally {
-        await worker.dispose();
+        const { unstable_startWorker } = await import("wrangler");
+        const worker = await unstable_startWorker({
+          config: join(nitro.options.output.serverDir, "wrangler.json"),
+          bindings: {},
+          dev: { remote: false },
+        });
+        try {
+          await worker.ready;
+          const missing = await worker.fetch("http://localhost/missing/route");
+          expect(missing.status).toBe(handling === "single-page-application" ? 200 : 404);
+          expect(await missing.text()).toBe(
+            handling === "single-page-application" ? "<h1>SPA shell</h1>" : "<h1>Not Found</h1>"
+          );
+          const existing = await worker.fetch("http://localhost/existing.txt");
+          expect(existing.status).toBe(200);
+          expect(await existing.text()).toBe("existing asset");
+        } finally {
+          await worker.dispose();
+        }
       }
-    });
+    );
   }
 
   it("writes POSIX relative paths in generated wrangler configs", async () => {
