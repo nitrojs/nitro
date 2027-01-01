@@ -1,10 +1,10 @@
-import { defineHandler } from "nitro";
+import { defineSchemaHandler } from "nitro";
 import { z } from "zod";
-import { UserSchema } from "../schema-user.ts";
+import { RequestQuerySchema, UserSchema } from "../schema-user.ts";
 
-export default defineHandler(
+export default defineSchemaHandler(
   {
-    query: z.object({ search: z.string().optional() }),
+    query: RequestQuerySchema,
     body: z.object({ user: UserSchema }),
   },
   async (event) => {

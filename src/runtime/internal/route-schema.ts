@@ -17,7 +17,10 @@ export function getRequestOpenAPI(schema: NitroRouteSchema): RequestObject {
 
 const schemaCache = new WeakMap<
   StandardSchemaV1,
-  { parameters?: ParameterObject[]; requestBody?: RequestBodyObject }
+  {
+    parameters?: Partial<Record<"query" | "path", ParameterObject[]>>;
+    requestBody?: RequestBodyObject;
+  }
 >();
 
 export function getParameters(
@@ -26,13 +29,14 @@ export function getParameters(
 ): ParameterObject[] {
   if (!schema) return [];
   const cached = schemaCache.get(schema);
-  if (cached?.parameters) return cached.parameters;
+  const cachedParameters = cached?.parameters?.[location];
+  if (cachedParameters) return cachedParameters;
   const jsonSchema = toJsonSchema(schema);
   const properties = jsonSchema.type === "object" ? jsonSchema.properties || {} : {};
   const required = new Set(jsonSchema.required || []);
   const parameters: ParameterObject[] = [];
   for (const [name, property] of Object.entries(properties)) {
-    const value = property as { $ref?: string; description?: string };
+    const value = property as OpenAPIV3_1.SchemaObject & { $ref?: string };
     if (value.$ref) {
       console.warn(`Skipping unresolved $ref in the route ${location} schema.`);
       continue;
@@ -42,10 +46,13 @@ export function getParameters(
       name,
       required: location === "path" || required.has(name),
       ...(value.description && { description: value.description }),
-      schema: { type: "string" },
+      schema: value,
     });
   }
-  schemaCache.set(schema, { ...cached, parameters });
+  schemaCache.set(schema, {
+    ...cached,
+    parameters: { ...cached?.parameters, [location]: parameters },
+  });
   return parameters;
 }
 

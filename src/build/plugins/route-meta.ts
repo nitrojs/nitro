@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
-import { isAbsolute } from "pathe";
+import { isAbsolute, join } from "pathe";
+import { runtimeDir } from "#nitro/meta";
 import type { Expression, Literal } from "estree";
 import type { Nitro, NitroEventHandler } from "nitro/types";
 import type { Plugin, RollupLog } from "rollup";
@@ -11,6 +12,7 @@ import { chain } from "../../utils/sync.ts";
 import { transformRouteSchema } from "./route-schema.ts";
 
 const PREFIX = "\0nitro:route-meta:";
+const routeSchemaRuntime = join(runtimeDir, "internal/route-schema");
 
 export async function routeMeta(nitro: Nitro) {
   let oxc = await importOXC({ dir: nitro.options.rootDir, paths: viteDepPaths(nitro) });
@@ -93,7 +95,7 @@ export async function routeMeta(nitro: Nitro) {
         const schema = transformRouteSchema(code, id.slice(PREFIX.length), oxc);
         if (schema) {
           return {
-            code: `import { getRequestOpenAPI } from "nitro/h3";\n${schema.declarations}\nexport default { ...(${JSON.stringify(meta || {})}), openAPI: ${mergeOpenAPIMetadata((meta as any)?.openAPI, schema.openAPICode)} };`,
+            code: `import { getRequestOpenAPI } from ${JSON.stringify(routeSchemaRuntime)};\n${schema.declarations}\nexport default { ...(${JSON.stringify(meta || {})}), openAPI: ${mergeOpenAPIMetadata((meta as any)?.openAPI, schema.openAPICode)} };`,
             map: null,
             moduleType: "js",
           };

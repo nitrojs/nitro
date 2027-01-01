@@ -1,15 +1,72 @@
 import { describe, expect, it, vi } from "vitest";
-import { defineHandler } from "nitro";
+import { defineHandler, defineSchemaHandler } from "nitro";
 import { H3Event } from "h3";
 import type { NitroRouteSchema, StandardResult } from "nitro/types";
+import { getRequestOpenAPI } from "../../src/runtime/internal/route-schema.ts";
 
 function schema<T>(validate: (value: unknown) => StandardResult<T>) {
   return { "~standard": { version: 1, vendor: "test", validate } } as const;
 }
 
+function convertibleSchema(jsonSchema: Record<string, any>) {
+  return {
+    "~standard": {
+      version: 1,
+      vendor: "test",
+      validate: (value: unknown) => ({ value }),
+      jsonSchema: { input: () => jsonSchema },
+    },
+  } as const;
+}
+
 describe("request schemas", () => {
+  it("keeps parameter locations independent for a shared schema", () => {
+    const shared = convertibleSchema({
+      type: "object",
+      properties: { id: { type: "string" } },
+    });
+    const query = { in: "query", name: "id", required: false, schema: { type: "string" } };
+    const path = { in: "path", name: "id", required: true, schema: { type: "string" } };
+
+    expect(getRequestOpenAPI({ params: shared }).parameters).toEqual([path]);
+    expect(getRequestOpenAPI({ query: shared, params: shared }).parameters).toEqual([query, path]);
+    expect(getRequestOpenAPI({ query: shared }).parameters).toEqual([query]);
+  });
+
+  it("preserves converted property schemas on parameters", () => {
+    const query = convertibleSchema({
+      type: "object",
+      required: ["page"],
+      properties: {
+        page: {
+          type: "integer",
+          format: "int32",
+          enum: [1, 2],
+          minimum: 1,
+          description: "Page number",
+        },
+      },
+    });
+
+    expect(getRequestOpenAPI({ query }).parameters).toEqual([
+      {
+        in: "query",
+        name: "page",
+        required: true,
+        description: "Page number",
+        schema: {
+          type: "integer",
+          format: "int32",
+          enum: [1, 2],
+          minimum: 1,
+          description: "Page number",
+        },
+      },
+    ]);
+  });
+
   it("returns query, params, and body results with validation paths", async () => {
-    const handler = defineHandler(
+    const handler = defineSchemaHandler(
       {
         query: schema<{ page: number }>(() => ({
           issues: [{ message: "Expected number", path: ["page"] }],
@@ -43,7 +100,7 @@ describe("request schemas", () => {
   });
 
   it("returns sanitized validation issues without exposing the request payload", async () => {
-    const handler = defineHandler(
+    const handler = defineSchemaHandler(
       { body: schema(() => ({ issues: [{ message: "Invalid body", path: ["secret"] }] })) },
       (event) => event.context.safeBody()
     );
@@ -73,7 +130,6 @@ describe("request schemas", () => {
   });
 
   it("does not stringify schemas or payload values when conversion fails", async () => {
-    const { getRequestOpenAPI } = await import("nitro/h3");
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
       const operation = getRequestOpenAPI({

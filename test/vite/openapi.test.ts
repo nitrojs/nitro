@@ -51,27 +51,101 @@ describe("openapi", () => {
         in: "query",
         name: "search",
         required: false,
-        schema: { type: "string" },
+        description: "Search text",
+        schema: expect.objectContaining({
+          type: "string",
+          minLength: 1,
+          description: "Search text",
+        }),
+      },
+      {
+        in: "query",
+        name: "page",
+        required: false,
+        description: "Page number",
+        schema: expect.objectContaining({
+          type: "integer",
+          minimum: 1,
+          description: "Page number",
+        }),
+      },
+      {
+        in: "query",
+        name: "state",
+        required: false,
+        description: "Result state",
+        schema: expect.objectContaining({
+          type: "string",
+          enum: ["active", "archived"],
+          description: "Result state",
+        }),
+      },
+      {
+        in: "query",
+        name: "contact",
+        required: false,
+        description: "Contact email",
+        schema: expect.objectContaining({
+          type: "string",
+          format: "email",
+          description: "Contact email",
+        }),
       },
     ]);
     expect(post.requestBody.required).toBe(true);
 
     const paramsRoute = spec.paths["/api/schema-params/{id}"].get;
-    const idParameter = paramsRoute.parameters.find(
-      (parameter: any) => parameter.name === "id" && parameter.in === "path"
-    );
-    expect(idParameter).toMatchObject({ required: true, schema: { type: "string" } });
+    const parameterSchema = expect.objectContaining({
+      type: "integer",
+      minimum: 1,
+      description: "Identifier",
+    });
+    expect(paramsRoute.parameters).toEqual([
+      {
+        in: "query",
+        name: "id",
+        required: true,
+        description: "Identifier",
+        schema: parameterSchema,
+      },
+      {
+        in: "path",
+        name: "id",
+        required: true,
+        description: "Identifier",
+        schema: parameterSchema,
+      },
+    ]);
     await expect((await fetch(`${serverURL}/api/schema-params/42`)).json()).resolves.toEqual({
       value: { id: 42 },
     });
 
-    const validResponse = await fetch(`${serverURL}/api/schema-requests?search=test`, {
-      method: "POST",
-      body: JSON.stringify({ user: { id: "1", name: "Test" } }),
-    });
+    const sharedQueryRoute = spec.paths["/api/schema-location-query"].get;
+    expect(sharedQueryRoute.parameters).toEqual([
+      {
+        in: "query",
+        name: "id",
+        required: true,
+        description: "Identifier",
+        schema: parameterSchema,
+      },
+    ]);
+    await expect(
+      (await fetch(`${serverURL}/api/schema-location-query?id=42`)).json()
+    ).resolves.toEqual({ value: { id: 42 } });
+
+    const validResponse = await fetch(
+      `${serverURL}/api/schema-requests?search=test&page=2&state=active&contact=test%40example.com`,
+      {
+        method: "POST",
+        body: JSON.stringify({ user: { id: "1", name: "Test" } }),
+      }
+    );
     expect(validResponse.status).toBe(200);
     expect(await validResponse.json()).toMatchObject({
-      query: { value: { search: "test" } },
+      query: {
+        value: { search: "test", page: 2, state: "active", contact: "test@example.com" },
+      },
       body: { value: { user: { id: "1", name: "Test" } } },
     });
 

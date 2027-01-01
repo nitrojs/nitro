@@ -1,4 +1,4 @@
-import { defineHandler, defineRouteMeta } from "nitro";
+import { defineSchemaHandler, defineRouteMeta } from "nitro";
 import { z } from "zod";
 import { UserSchema } from "../schema-user.ts";
 
@@ -16,7 +16,7 @@ defineRouteMeta({
   },
 });
 
-export default defineHandler(
+export default defineSchemaHandler(
   {
     query: z.object({ search: z.string().optional() }),
     body: z.object({ user: UserSchema }),

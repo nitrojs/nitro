@@ -1,7 +1,8 @@
-import { defineHandler } from "nitro";
+import { defineSchemaHandler } from "nitro";
 import { z } from "zod";
+import { LocationSchema } from "../../schema-user.ts";
 
-export default defineHandler(
-  { params: z.object({ id: z.coerce.number() }) },
+export default defineSchemaHandler(
+  { query: LocationSchema, params: LocationSchema },
   async (event) => await event.context.safeParams()
 );

@@ -22,31 +22,20 @@ type SchemaHandlerObject<
   handler?: SchemaHandler<Schema, Response>;
 };
 
-export function defineHandler<
+export function defineSchemaHandler<
   const Schema extends NitroRouteSchema,
   Response extends EventHandlerResponse,
 >(
   schema: Schema,
   handler: SchemaHandler<Schema, Response>
 ): EventHandlerWithFetch<EventHandlerRequest, Response> & { schema: Schema };
-export function defineHandler<
+export function defineSchemaHandler<
   const Schema extends NitroRouteSchema,
   Response extends EventHandlerResponse,
 >(
   options: SchemaHandlerObject<Schema, Response>
 ): EventHandlerWithFetch<EventHandlerRequest, Response> & { schema: Schema };
-export function defineHandler<
-  Request extends EventHandlerRequest = EventHandlerRequest,
-  Response extends EventHandlerResponse = EventHandlerResponse,
->(handler: EventHandler<Request, Response>): EventHandlerWithFetch<Request, Response>;
-export function defineHandler<
-  Request extends EventHandlerRequest = EventHandlerRequest,
-  Response extends EventHandlerResponse = EventHandlerResponse,
->(options: EventHandlerObject<Request, Response>): EventHandlerWithFetch<Request, Response>;
-export function defineHandler(first: object | Function, second?: Function) {
-  if (!second && !("schema" in first && (first as { schema?: unknown }).schema)) {
-    return defineH3Handler(first as EventHandler);
-  }
+export function defineSchemaHandler(first: object, second?: Function) {
   const schema = second ? first : (first as SchemaHandlerObject<NitroRouteSchema, unknown>).schema;
   const options = second ? { handler: second as EventHandler } : (first as EventHandlerObject);
   const handler = defineH3Handler({
@@ -65,5 +54,3 @@ export function defineHandler(first: object | Function, second?: Function) {
   });
   return Object.assign(handler, { schema });
 }
-
-export const defineEventHandler: typeof defineHandler = defineHandler;
