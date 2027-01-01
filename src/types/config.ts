@@ -429,6 +429,17 @@ export interface NitroOptions extends PresetOptions {
     tasks?: boolean;
 
     /**
+     * @experimental Use Rolldown's native `resolveNewUrlToAsset` instead of Nitro's asset URL plugin.
+     *
+     * Native handling requires compatible inputs: missing files fail the build and absolute or
+     * JavaScript/TypeScript references may be emitted as assets. Leave disabled to preserve
+     * Nitro's tolerant asset-path behavior.
+     *
+     * @default false
+     */
+    rolldownNativeAssetUrls?: boolean;
+
+    /**
      * Log Nitro tracing-channel spans to the console.
      *
      * Enables a built-in, dependency-free telemetry sink that `console.log`s
