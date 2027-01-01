@@ -242,6 +242,45 @@ describe("sourcemapExcludeSources", () => {
   });
 });
 
+describe("production source map runtime support", () => {
+  const runtimeSupport = async (config: NitroConfig) => {
+    const nitro = await createNitro({
+      rootDir: mkdtempSync(join(tmpdir(), "nitro-sourcemap-")),
+      compatibilityDate: "latest",
+      preset: "node-server",
+      ...config,
+    });
+    const base = await baseBuildConfig(nitro);
+    const result = {
+      sourcemap: nitro.options.sourcemap,
+      replacement: base.replacements["import.meta._sourcemap"],
+    };
+    await nitro.close();
+    return result;
+  };
+
+  it("is enabled by default for Node production builds", async () => {
+    expect(await runtimeSupport({})).toEqual({ sourcemap: true, replacement: "true" });
+  });
+
+  it("can be disabled for Node production builds", async () => {
+    expect(await runtimeSupport({ sourcemap: false })).toEqual({
+      sourcemap: false,
+      replacement: "false",
+    });
+  });
+
+  it("does not enable source maps for other runtimes", async () => {
+    const nitro = await createNitro({
+      rootDir: mkdtempSync(join(tmpdir(), "nitro-sourcemap-")),
+      compatibilityDate: "latest",
+      preset: "bun",
+    });
+    expect(nitro.options.sourcemap).toBe(false);
+    await nitro.close();
+  });
+});
+
 describe("transformSourcemaps", () => {
   const transformSourcemaps = async (config: NitroConfig) => {
     const nitro = await createNitro({

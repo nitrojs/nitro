@@ -5,6 +5,7 @@ const nodeServer = defineNitroPreset(
   {
     entry: "./node/runtime/node-server",
     serveStatic: true,
+    sourcemap: true,
     commands: {
       preview: "node ./server/index.mjs",
     },
@@ -18,6 +19,7 @@ const nodeServer = defineNitroPreset(
 const nodeMiddleware = defineNitroPreset(
   {
     entry: "./node/runtime/node-middleware",
+    sourcemap: true,
   },
   {
     name: "node-middleware" as const,

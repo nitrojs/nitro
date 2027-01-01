@@ -1,3 +1,4 @@
+import "./_sourcemap.ts";
 import "#nitro/virtual/polyfills";
 import { toNodeHandler } from "srvx/node";
 import wsAdapter from "crossws/adapters/node";

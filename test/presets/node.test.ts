@@ -88,6 +88,40 @@ describe("nitro:preset:node-server", async () => {
     },
   });
 
+  it.skipIf(isBun)(
+    "maps production error stacks to authored sources without exposing request data",
+    async () => {
+      expect(existsSync(resolve(ctx.outDir, "server/index.mjs.map"))).toBe(true);
+
+      const port = await getRandomPort();
+      const child = execa(process.execPath, [resolve(ctx.outDir, "server/index.mjs")], {
+        env: {
+          NITRO_PORT: String(port),
+          NITRO_HOST: "127.0.0.1",
+          NODE_OPTIONS: "",
+        },
+        stdio: process.env.TEST_DEBUG ? "inherit" : "ignore",
+        reject: false,
+      });
+      try {
+        await waitForServer(`http://127.0.0.1:${port}/`, child.nodeChildProcess);
+        const res = await fetch(`http://127.0.0.1:${port}/errors/stack`, {
+          headers: {
+            cookie: "sourcemap-secret=do-not-expose",
+            "x-sourcemap-request-secret": "do-not-expose",
+          },
+        });
+        const data = await res.json<{ stack: string }>();
+        expect(data).toEqual({ stack: expect.any(String) });
+        expect(data.stack).toContain("test/fixture/server/routes/errors/stack.ts:3:");
+        expect(data.stack).not.toContain("do-not-expose");
+      } finally {
+        child.kill("SIGKILL");
+      }
+    },
+    40_000
+  );
+
   it("passes server entry options to srvx", async ({ skip }) => {
     skip(isBun);
     const port = await getRandomPort();

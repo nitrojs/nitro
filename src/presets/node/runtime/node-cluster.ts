@@ -1,3 +1,4 @@
+import "./_sourcemap.ts";
 import "#nitro/virtual/polyfills";
 import cluster from "node:cluster";
 import { NodeRequest, serve } from "srvx/node";

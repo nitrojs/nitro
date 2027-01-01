@@ -13,6 +13,7 @@ export interface NitroImportMeta {
   _asyncContext?: boolean;
   _tasks?: boolean;
   _websocket?: boolean;
+  _sourcemap?: boolean;
 }
 
 declare global {

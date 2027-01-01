@@ -106,7 +106,11 @@ describe("import attributes transform", () => {
   it("returns a source map only when source maps are enabled", async () => {
     const code = `import txt from "./a.txt" with { type: "text" };`;
     const ctx = { warn: () => {} };
-    const withoutMap = (await transformHook()).handler.call(ctx, code, "/src/index.ts");
+    const withoutMap = (await transformHook({ sourcemap: false })).handler.call(
+      ctx,
+      code,
+      "/src/index.ts"
+    );
     expect(withoutMap?.code).toContain('"text:./a.txt"');
     expect(withoutMap?.map).toBeUndefined();
 

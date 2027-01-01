@@ -78,7 +78,9 @@ async function analyzeDir(cwd: string) {
   await Promise.all(
     files.map(async (file) => {
       const { size } = await stat(join(cwd, file));
-      sizeBytes += size;
+      if (!file.endsWith(".map")) {
+        sizeBytes += size;
+      }
     })
   );
 
