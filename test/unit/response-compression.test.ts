@@ -1,6 +1,6 @@
-import { createServer } from "node:http";
+import { createServer, request as httpRequest } from "node:http";
 import { gunzipSync, inflateSync } from "node:zlib";
-import { FastResponse } from "srvx";
+import { FastResponse, serve } from "srvx";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { canCompressResponse, hasNoTransform } from "../../src/runtime/internal/_compression.ts";
 import {
@@ -196,6 +196,275 @@ describe("response compression behavior", () => {
     await reader.cancel("stop");
     expect(canceled).toBe("stop");
     expect(original.body!.locked).toBe(false);
+  });
+
+  it("cancels an unknown-length source when the request aborts before the first chunk", async () => {
+    let canceled: unknown;
+    let pulled = false;
+    let resolveCanceled!: () => void;
+    const canceledReady = new Promise<void>((resolve) => {
+      resolveCanceled = resolve;
+    });
+    const original = new Response(
+      new ReadableStream(
+        {
+          pull() {
+            pulled = true;
+            return new Promise<void>(() => {});
+          },
+          cancel(reason) {
+            canceled = reason;
+            resolveCanceled();
+          },
+        },
+        { highWaterMark: 0 }
+      ),
+      { headers: { "content-type": "text/plain" } }
+    );
+    const controller = new AbortController();
+    const pending = compressResponse(
+      new Request("http://localhost", {
+        headers: { "accept-encoding": "gzip" },
+        signal: controller.signal,
+      }),
+      original
+    );
+    await vi.waitFor(() => expect(pulled).toBe(true));
+    controller.abort("client gone");
+    const response = await pending;
+    await canceledReady;
+    expect(canceled).toBe("client gone");
+    expect(response).toBe(original);
+    expect(response.headers.get("content-encoding")).toBeNull();
+    expect(original.body!.locked).toBe(false);
+    const reader = response.body!.getReader();
+    expect(await reader.read()).toEqual({ done: true, value: undefined });
+    reader.releaseLock();
+  });
+
+  it("cancels an already-aborted unknown-length source without reading it", async () => {
+    let canceled: unknown;
+    let pulled = false;
+    const original = new Response(
+      new ReadableStream(
+        {
+          pull() {
+            pulled = true;
+            return new Promise<void>(() => {});
+          },
+          cancel(reason) {
+            canceled = reason;
+          },
+        },
+        { highWaterMark: 0 }
+      ),
+      { headers: { "content-type": "text/plain" } }
+    );
+    const controller = new AbortController();
+    controller.abort("already gone");
+    const response = await compressResponse(
+      new Request("http://localhost", {
+        headers: { "accept-encoding": "gzip" },
+        signal: controller.signal,
+      }),
+      original
+    );
+    expect(canceled).toBe("already gone");
+    expect(pulled).toBe(false);
+    expect(response).toBe(original);
+    expect(response.headers.get("content-encoding")).toBeNull();
+    expect(original.body!.locked).toBe(false);
+  });
+
+  it("handles abort cancellation rejection and still releases the source lock", async () => {
+    let canceled: unknown;
+    const original = new Response(
+      new ReadableStream(
+        {
+          pull() {
+            return new Promise<void>(() => {});
+          },
+          cancel(reason) {
+            canceled = reason;
+            return Promise.reject(new Error("cancel failed"));
+          },
+        },
+        { highWaterMark: 0 }
+      ),
+      { headers: { "content-type": "text/plain" } }
+    );
+    const controller = new AbortController();
+    const pending = compressResponse(
+      new Request("http://localhost", {
+        headers: { "accept-encoding": "gzip" },
+        signal: controller.signal,
+      }),
+      original
+    );
+    controller.abort("stop");
+    const response = await pending;
+    expect(canceled).toBe("stop");
+    expect(response).toBe(original);
+    expect(original.body!.locked).toBe(false);
+  });
+
+  it("removes the abort listener once the first read settles", async () => {
+    let added = 0;
+    let removed = 0;
+    const listeners = new Set<() => void>();
+    const signal = {
+      aborted: false,
+      reason: undefined,
+      addEventListener(_type: string, listener: () => void) {
+        added++;
+        listeners.add(listener);
+      },
+      removeEventListener(_type: string, listener: () => void) {
+        removed++;
+        listeners.delete(listener);
+      },
+    } as unknown as AbortSignal;
+    const original = new Response(body, { headers: { "content-type": "text/plain" } });
+    const request = {
+      method: "GET",
+      headers: new Headers({ "accept-encoding": "gzip" }),
+      signal,
+    } as unknown as Request;
+    const response = await compressResponse(request, original);
+    expect(response.headers.get("content-encoding")).toBe("gzip");
+    expect(added).toBe(1);
+    expect(removed).toBe(1);
+    expect(listeners.size).toBe(0);
+    expect(gunzipSync(Buffer.from(await response.arrayBuffer())).toString()).toBe(body);
+    expect(original.body!.locked).toBe(false);
+  });
+
+  it("compresses unknown-length responses when request.signal is absent", async () => {
+    const original = new Response(body, { headers: { "content-type": "text/plain" } });
+    const request = {
+      method: "GET",
+      headers: new Headers({ "accept-encoding": "gzip" }),
+    } as unknown as Request;
+    const response = await compressResponse(request, original);
+    expect(response.headers.get("content-encoding")).toBe("gzip");
+    expect(gunzipSync(Buffer.from(await response.arrayBuffer())).toString()).toBe(body);
+  });
+
+  it("releases the source lock and returns the original response when the first read fails", async () => {
+    let canceled = false;
+    const original = new Response(
+      new ReadableStream(
+        {
+          pull() {
+            throw new Error("stream failed");
+          },
+          cancel() {
+            canceled = true;
+          },
+        },
+        { highWaterMark: 0 }
+      ),
+      { headers: { "content-type": "text/plain" } }
+    );
+    const response = await compressResponse(accepts("gzip"), original);
+    expect(response).toBe(original);
+    expect(response.headers.get("content-encoding")).toBeNull();
+    expect(canceled).toBe(false);
+    expect(original.body!.locked).toBe(false);
+  });
+
+  it("forwards cancellation after the first chunk of an unknown-length compressed stream", async () => {
+    let canceled: unknown;
+    const original = new Response(
+      new ReadableStream({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode("x".repeat(1100)));
+        },
+        pull() {
+          return new Promise<void>(() => {});
+        },
+        cancel(reason) {
+          canceled = reason;
+        },
+      }),
+      { headers: { "content-type": "text/plain" } }
+    );
+    const response = await compressResponse(accepts("gzip"), original);
+    expect(response.headers.get("content-encoding")).toBe("gzip");
+    await response.body!.cancel("stop");
+    await vi.waitFor(() => expect(canceled).toBe("stop"));
+    expect(original.body!.locked).toBe(false);
+  });
+
+  it("cancels an upstream source when a Node client aborts before the first chunk", async () => {
+    let canceled: unknown;
+    let signal: AbortSignal | undefined;
+    let returned: Response | undefined;
+    let resolvePulled!: () => void;
+    const pulled = new Promise<void>((resolve) => {
+      resolvePulled = resolve;
+    });
+    let resolveCanceled!: () => void;
+    const canceledReady = new Promise<void>((resolve) => {
+      resolveCanceled = resolve;
+    });
+    const original = new Response(
+      new ReadableStream(
+        {
+          pull() {
+            resolvePulled();
+            return new Promise<void>(() => {});
+          },
+          cancel(reason) {
+            canceled = reason;
+            resolveCanceled();
+          },
+        },
+        { highWaterMark: 0 }
+      ),
+      { status: 201, statusText: "Upstream Status", headers: { "content-type": "text/plain" } }
+    );
+    const compressedFetch = wrapFetchWithResponseCompression((request) => {
+      signal = request.signal;
+      return original;
+    });
+    const server = serve({
+      port: 0,
+      hostname: "127.0.0.1",
+      silent: true,
+      fetch: async (request) => {
+        returned = await compressedFetch(request);
+        return returned;
+      },
+    });
+    await server.ready();
+    try {
+      const url = new URL(server.url!);
+      const client = httpRequest({
+        hostname: url.hostname,
+        port: Number(url.port),
+        path: "/",
+        headers: { "accept-encoding": "gzip" },
+      });
+      client.on("error", () => {});
+      client.end();
+      await pulled;
+      expect(signal).toBeDefined();
+      expect(signal!.aborted).toBe(false);
+      client.destroy();
+      await Promise.race([
+        canceledReady,
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error("source stream was not canceled")), 1000)
+        ),
+      ]);
+      expect(signal!.aborted).toBe(true);
+      expect(canceled).toBe(signal!.reason);
+      await vi.waitFor(() => expect(returned).toBe(original));
+      expect(returned!.headers.get("content-encoding")).toBeNull();
+    } finally {
+      await server.close(true);
+    }
   });
 
   it("keeps an empty streamed response unchanged and releases its read lock", async () => {

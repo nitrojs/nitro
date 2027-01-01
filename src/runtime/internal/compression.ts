@@ -41,20 +41,48 @@ export function compressResponse(
     }
     return encodedResponse(response, response.body!, encoding);
   }
-  return prepareUnknownLength(response, encoding, minLength);
+  return prepareUnknownLength(response, encoding, minLength, request.signal);
 }
 
 async function prepareUnknownLength(
   response: Response,
   encoding: "gzip" | "deflate",
-  minLength: number
+  minLength: number,
+  signal?: AbortSignal
 ): Promise<Response> {
-  const reader = response.body!.getReader();
-  let first: ReadableStreamReadResult<Uint8Array>;
+  const body = response.body!;
+  if (signal?.aborted) {
+    await body.cancel(signal.reason).catch(() => {});
+    return response;
+  }
+  const reader = body.getReader();
+  let aborted = false;
+  let cancellation: Promise<void> | undefined;
+  const onAbort = () => {
+    if (cancellation) return;
+    aborted = true;
+    cancellation = reader.cancel(signal?.reason).catch(() => {});
+  };
+  signal?.addEventListener("abort", onAbort, { once: true });
+  if (signal?.aborted) onAbort();
+  let first: ReadableStreamReadResult<Uint8Array> | undefined;
   try {
     first = await reader.read();
   } catch {
-    await reader.cancel().catch(() => {});
+    first = undefined;
+  } finally {
+    signal?.removeEventListener("abort", onAbort);
+  }
+  if (!first) {
+    if (!cancellation) {
+      cancellation = reader.cancel().catch(() => {});
+    }
+    await cancellation;
+    reader.releaseLock();
+    return response;
+  }
+  if (aborted) {
+    await cancellation;
     reader.releaseLock();
     return response;
   }

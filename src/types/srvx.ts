@@ -4,7 +4,9 @@ export type { ServerRequest, ServerRequestContext, ServerRuntimeContext } from "
 
 export interface ResponseCompressionOptions {
   /**
-   * Minimum response size in bytes. Smaller responses remain unchanged.
+   * Minimum response size in bytes. Smaller responses preserve their payload and authored metadata.
+   * Unknown-length responses reconstructed for identity replay may use different HTTP transfer
+   * framing, such as chunked encoding.
    *
    * @default 1024
    */
