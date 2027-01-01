@@ -51,9 +51,7 @@ export async function baseBuildPlugins(nitro: Nitro, base: BaseBuildConfig) {
   plugins.push(await importAttributes(nitro, base), raw());
 
   // Route meta
-  if (nitro.options.experimental.openAPI) {
-    plugins.push(await routeMeta(nitro));
-  }
+  plugins.push(await routeMeta(nitro));
 
   // Replace
   plugins.push(replace(base.replacements, base));

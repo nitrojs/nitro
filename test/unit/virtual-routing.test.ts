@@ -25,6 +25,7 @@ function createNitroStub(
       tracingChannel: opts.tracingChannel,
       baseURL: "/",
       routeRules: {},
+      virtual: {},
     },
     routing: {
       routes: {

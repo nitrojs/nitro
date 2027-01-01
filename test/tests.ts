@@ -369,6 +369,23 @@ export function testNitro(
     expect(paramsData2).toBe("foo/bar/baz");
   });
 
+  it("exposes arbitrary route metadata", async () => {
+    const { data } = await callHandler({ url: "/api/route-meta/test" });
+    expect(data).toEqual({
+      meta: {
+        public: true,
+        custom: {
+          nested: { answer: 42 },
+          list: ["read", { enabled: true }],
+          nullable: null,
+        },
+      },
+    });
+
+    const noMeta = await callHandler({ url: "/api/route-meta/no-meta" });
+    expect(noMeta.data).toEqual({ meta: null });
+  });
+
   it("named catch-all route matches its base path", async () => {
     const base = await callHandler({ url: "/api/catch-all" });
     expect(base.status).toBe(200);

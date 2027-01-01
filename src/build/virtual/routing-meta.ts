@@ -14,7 +14,7 @@ export default function routingMeta(nitro: Nitro) {
   ${routeHandlers
     .map((h) =>
       // Virtual handlers have no source to read the meta from
-      h.handler in nitro.options.virtual
+      h.handler in nitro.options.virtual || /\.c[jt]s$/i.test(h.handler)
         ? /* js */ `const ${h._importHash}Meta = undefined;`
         : /* js */ `import ${h._importHash}Meta from ${JSON.stringify(h.handler + "?meta")};`
     )

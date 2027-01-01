@@ -13,6 +13,10 @@ export default function routing(nitro: Nitro) {
         ...nitro.routing.globalMiddleware,
       ];
       const allHandlers = uniqueBy(handlers, "_importHash");
+      const routeHandlers = [
+        ...Object.values(nitro.routing.routes.routes).flatMap((h) => h.data),
+        ...nitro.routing.webSocketRoutes.routes.map((h) => h.data),
+      ];
 
       const traceH3 = !!nitro.options.tracingChannel?.h3;
 
@@ -60,9 +64,25 @@ ${allHandlers
   )
   .join("\n")}
 
-export const findRoute = ${nitro.routing.routes.compileToString({ serialize: (h) => serializeHandler(h, { tracing: traceH3 }) })}
+${uniqueBy(routeHandlers, "_importHash")
+  .filter((h) => routeMetaName(nitro, h))
+  .map((h) => `import ${routeMetaName(nitro, h)} from ${JSON.stringify(`${h.handler}?meta`)};`)
+  .join("\n")}
+export const findRoute = ${nitro.routing.routes.compileToString({
+        serialize: (h) =>
+          serializeHandler(h, {
+            tracing: traceH3,
+            routeMeta: routeMetaName(nitro, Array.isArray(h) ? h[0] : h),
+          }),
+      })}
 
-export const findWebSocketRoute = ${nitro.routing.webSocketRoutes.compileToString({ serialize: (h) => serializeHandler(h, { tracing: traceH3 }) })}
+export const findWebSocketRoute = ${nitro.routing.webSocketRoutes.compileToString({
+        serialize: (h) =>
+          serializeHandler(h, {
+            tracing: traceH3,
+            routeMeta: routeMetaName(nitro, h),
+          }),
+      })}
 
 export const findRoutedMiddleware = ${nitro.routing.routedMiddleware.compileToString({ serialize: serializeHandlerFn, matchAll: true })};
 
@@ -94,13 +114,24 @@ function uniqueBy<T>(arr: T[], key: keyof T): T[] {
   return [...new Map(arr.map((item) => [item[key], item])).values()];
 }
 
+function routeMetaName(nitro: Nitro, handler: NitroEventHandler & { _importHash: string }) {
+  if (
+    handler.meta ||
+    handler.handler in nitro.options.virtual ||
+    /\.c[jt]s$/i.test(handler.handler)
+  ) {
+    return;
+  }
+  return `${handler._importHash}_meta`;
+}
+
 // --- Serializing ---
 
 type MaybeArray<T> = T | T[];
 
 function serializeHandler(
   h: MaybeArray<NitroEventHandler & { _importHash: string }>,
-  opts: { tracing?: boolean } = {}
+  opts: { tracing?: boolean; routeMeta?: string } = {}
 ): string {
   const meta = Array.isArray(h) ? h[0] : h;
   const handler = Array.isArray(h)
@@ -110,7 +141,9 @@ function serializeHandler(
   return `{${[
     `route:${JSON.stringify(meta.route)}`,
     meta.method && `method:${JSON.stringify(meta.method)}`,
-    meta.meta && `meta:${JSON.stringify(meta.meta)}`,
+    meta.meta
+      ? `meta:${JSON.stringify(meta.meta)}`
+      : opts.routeMeta && `...(${opts.routeMeta}&&{meta:${opts.routeMeta}})`,
     `handler:${opts.tracing ? `wrapHandlerWithTracing(${handler})` : handler}`,
   ]
     .filter(Boolean)

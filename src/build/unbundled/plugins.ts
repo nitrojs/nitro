@@ -75,9 +75,7 @@ export async function unbundledPlugins(
     plugins.push(fromRollup(tsconfigPathsPlugin));
   }
 
-  if (nitro.options.experimental.openAPI) {
-    plugins.push(fromRollup(await routeMeta(nitro)));
-  }
+  plugins.push(fromRollup(await routeMeta(nitro)));
 
   // The workerd runner has its own plugin (`resolveRunnerDeps`)
   if (nitro.options.wasm !== false && !isWorkerdDev(nitro)) {
