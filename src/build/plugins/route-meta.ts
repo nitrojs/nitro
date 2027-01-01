@@ -126,6 +126,15 @@ function astToObject(node: Expression | Literal): any {
     case "Literal": {
       return node.value;
     }
+    case "UnaryExpression": {
+      if (node.operator === "-" && node.argument.type === "Literal") {
+        const value = node.argument.value;
+        if (typeof value === "number" && Number.isFinite(value)) {
+          return -value;
+        }
+      }
+      break;
+    }
     // No default
   }
 }

@@ -8,6 +8,24 @@ import { virtualFilters } from "../../src/build/rollup/_virtual-filters.ts";
 import { routeMeta } from "../../src/build/plugins/route-meta.ts";
 
 describe("route metadata in CommonJS route modules", () => {
+  it("preserves negative numeric literals in static metadata", async () => {
+    const nitro = {
+      options: { rootDir: process.cwd() },
+      logger: { warn: vi.fn() },
+    } as unknown as Nitro;
+    const plugin = await routeMeta(nitro);
+    const context = { warn: vi.fn() } as unknown as TransformPluginContext;
+    const result = plugin.transform.handler.call(
+      context,
+      `defineRouteMeta({ source: "numeric", custom: { amount: -1.75 } });`,
+      "\0nitro:route-meta:/app/route.ts?meta"
+    );
+
+    expect(JSON.parse(result.code.slice("export default ".length, -1))).toEqual({
+      source: "numeric",
+      custom: { amount: -1.75 },
+    });
+  });
   it.each([
     [
       "cjs",
