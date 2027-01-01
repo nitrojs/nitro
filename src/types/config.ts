@@ -1022,8 +1022,7 @@ export interface NitroOptions extends PresetOptions {
   /**
    * Enable source map generation.
    *
-   * Enabled by default for Node.js production presets. Set to `false` to opt out.
-   * Other presets default to `false`.
+   * Disabled by default. Node.js enables native source-map support when enabled.
    *
    * @see https://nitro.build/config/build#sourcemap
    */

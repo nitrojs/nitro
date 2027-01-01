@@ -259,8 +259,15 @@ describe("production source map runtime support", () => {
     return result;
   };
 
-  it("is enabled by default for Node production builds", async () => {
-    expect(await runtimeSupport({})).toEqual({ sourcemap: true, replacement: "true" });
+  it("is opt-in for Node production builds", async () => {
+    expect(await runtimeSupport({})).toEqual({ sourcemap: false, replacement: "false" });
+  });
+
+  it("enables startup support when source maps are explicitly enabled", async () => {
+    expect(await runtimeSupport({ sourcemap: true })).toEqual({
+      sourcemap: true,
+      replacement: "true",
+    });
   });
 
   it("can be disabled for Node production builds", async () => {

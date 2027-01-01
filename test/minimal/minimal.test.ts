@@ -1,4 +1,5 @@
 import { afterAll, describe, expect, it } from "vitest";
+import { existsSync } from "node:fs";
 import { createNitro, build, prepare } from "nitro/builder";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -50,6 +51,10 @@ describe("minimal fixture", () => {
           expect(await res.text()).toBe("ok");
         });
 
+        it("source maps are opt-in", () => {
+          expect(existsSync(join(outDir, "server/index.mjs.map"))).toBe(false);
+        });
+
         it("bundle size", async () => {
           const { sizeKB } = await analyzeDir(outDir);
           const expectedSize = bundleSizes[builder]![minify ? 1 : 0];
@@ -78,9 +83,7 @@ async function analyzeDir(cwd: string) {
   await Promise.all(
     files.map(async (file) => {
       const { size } = await stat(join(cwd, file));
-      if (!file.endsWith(".map")) {
-        sizeBytes += size;
-      }
+      sizeBytes += size;
     })
   );
 

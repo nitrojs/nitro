@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { readFile } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import { request } from "node:http";
 import { execa } from "execa";
 import { getRandomPort } from "get-port-please";
@@ -74,9 +74,24 @@ describe("nitro:preset:node-middleware", async () => {
   });
 });
 
+describe("nitro:preset:node-middleware without source maps", async () => {
+  const ctx = await setupTest("node-middleware", {
+    outDirSuffix: "-no-sourcemaps",
+    config: { sourcemap: false },
+  });
+
+  it("does not publish maps for an opt-out build", async () => {
+    const entryPath = resolve(ctx.outDir, "server/index.mjs");
+    expect(ctx.nitro?.options.sourcemap).toBe(false);
+    expect(existsSync(`${entryPath}.map`)).toBe(false);
+    expect(await readFile(entryPath, "utf8")).not.toContain("sourceMappingURL=");
+  });
+});
+
 describe("nitro:preset:node-server", async () => {
   const ctx = await setupTest("node-server", {
     config: {
+      sourcemap: true,
       features: { websocket: true },
       handlers: [
         { route: "/_ws", handler: resolve(presetFixturesDir, "websocket.ts") },
@@ -92,6 +107,13 @@ describe("nitro:preset:node-server", async () => {
     "maps production error stacks to authored sources without exposing request data",
     async () => {
       expect(existsSync(resolve(ctx.outDir, "server/index.mjs.map"))).toBe(true);
+      const entryPath = resolve(ctx.outDir, "server/index.mjs");
+      const entry = await readFile(entryPath, "utf8");
+      expect(entry).toMatch(/\/\/# sourceMappingURL=index\.mjs\.map\s*$/);
+      expect(entry).not.toContain("sourceMappingURL=data:");
+      expect((await stat(`${entryPath}.map`)).size).toBeGreaterThan(0);
+      const sourceMap = JSON.parse(await readFile(`${entryPath}.map`, "utf8"));
+      expect(sourceMap.sourcesContent).toBeUndefined();
 
       const port = await getRandomPort();
       const child = execa(process.execPath, [resolve(ctx.outDir, "server/index.mjs")], {
@@ -231,7 +253,9 @@ describe("nitro:preset:node-server", async () => {
 });
 
 describe("nitro:preset:node-cluster", async () => {
-  const ctx = await setupTest("node-cluster");
+  const ctx = await setupTest("node-cluster", {
+    config: { sourcemap: true },
+  });
 
   // Signals sent to the primary (`index.mjs`) must be forwarded to workers, and the
   // primary must exit once every worker has shut down.
