@@ -59,7 +59,10 @@ export async function extractLinks(
       !decodedLocation.startsWith("#") &&
       allowedExtensions.has(getExtension(location))
     ) {
-      _links.push(location);
+      const normalizedLocation = resolveInternalRedirect(location, from);
+      if (normalizedLocation) {
+        _links.push(normalizedLocation);
+      }
     }
   }
 
@@ -114,6 +117,22 @@ const EXT_REGEX = /\.(?:[\da-z]+|[\dA-Z]+)$/;
 function getExtension(link: string): string {
   const pathname = parseURL(link).pathname;
   return (pathname.match(EXT_REGEX) || [])[0]?.toLowerCase() || "";
+}
+
+function resolveInternalRedirect(location: string, from: string): string | undefined {
+  if (location.startsWith("//")) {
+    return;
+  }
+  try {
+    const fromURL = new URL(from, "http://localhost");
+    const resolved = new URL(location, fromURL);
+    if (resolved.origin !== fromURL.origin) {
+      return;
+    }
+    return resolved.pathname + resolved.search;
+  } catch {
+    return;
+  }
 }
 
 export function getLinkParents(route: string): string[] {

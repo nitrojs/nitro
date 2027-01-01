@@ -73,15 +73,48 @@ describe("prerender utils", () => {
     ]);
   });
 
+  it.each([
+    ["/a/../admin", "/redirect"],
+    ["/x/%2E%2E/admin", "/redirect"],
+    ["/x/%2e%2e/admin", "/nested/deep/redirect"],
+  ])("normalizes redirect location %s before extraction", async (location, from) => {
+    const res = new Response(null, { status: 302, headers: { location } });
+    expect(await extractLinks("", from, res, false)).toEqual(["/admin"]);
+  });
+
   it("skips external redirect locations", async () => {
-    for (const location of ["https://example.com/target", "//example.com/target"]) {
+    for (const location of [
+      "https://example.com/target",
+      "//example.com/target",
+      "///external.example/admin",
+      "////external.example/admin",
+      "/\\external.example/admin",
+    ]) {
       const res = new Response(null, { status: 302, headers: { location } });
       expect(await extractLinks("", "/redirect", res, false)).toEqual([]);
     }
   });
 
-  it("does not follow a location on a 304 response", async () => {
-    const res = new Response(null, { status: 304, headers: { location: "/target" } });
+  it("keeps relative redirect queries and allowed extensions", async () => {
+    const queryRes = new Response(null, {
+      status: 302,
+      headers: { location: "../target/?q=caf%C3%A9" },
+    });
+    expect(await extractLinks("", "/nested/deep/redirect", queryRes, false)).toEqual([
+      "/nested/target/?q=caf%C3%A9",
+    ]);
+
+    const jsonRes = new Response(null, {
+      status: 302,
+      headers: { location: "../blob-target.json" },
+    });
+    expect(await extractLinks("", "/nested/deep/redirect", jsonRes, false)).toEqual([
+      "/nested/blob-target.json",
+    ]);
+  });
+
+  it.each([200, 204, 304])("does not follow a location on a %i response", async (status) => {
+    const res = new Response(null, { status, headers: { location: "/target" } });
     expect(await extractLinks("", "/redirect", res, false)).toEqual([]);
   });
 
