@@ -117,12 +117,16 @@ class DevServer extends NitroDevApp implements NitroDevServer, RunnerRPCHooks {
           // A closing worker can reset an idempotent request before the replacement takes over.
           if (
             pendingReload &&
+            this.#runnerName !== "self" &&
             (req.method === "GET" || req.method === "HEAD") &&
             !req.bodyUsed &&
             !req.signal?.aborted &&
             isWorkerConnectionReset(error)
           ) {
             await pendingReload;
+            if (req.signal?.aborted) {
+              throw error;
+            }
             continue;
           }
           throw error;
