@@ -14,9 +14,9 @@ import { createNitro } from "../../src/nitro.ts";
 import { nitro } from "../../src/vite.ts";
 import type { ViteDevToolsIntegration } from "../../src/vite.ts";
 
-const { resolveConfig } = (await import(
-  process.env.NITRO_VITE_PKG || "vite"
-)) as typeof import("vite");
+const vitePkg = process.env.NITRO_VITE_PKG || "vite";
+const { resolveConfig } = (await import(vitePkg)) as typeof import("vite");
+const vitePath = process.env.NITRO_VITE_PKG ? import.meta.resolve(vitePkg) : undefined;
 const rootDir = fileURLToPath(new URL("./plugin-options-fixture", import.meta.url));
 
 type DevToolsContext = { docks: { register: (dock: unknown) => void } };
@@ -31,8 +31,8 @@ afterEach(async () => {
   instances.clear();
 });
 
-function devToolsPlugin(): VitePlugin {
-  return { name: "vite:devtools" };
+function devToolsPlugin(apply?: VitePlugin["apply"]): VitePlugin {
+  return apply ? { name: "vite:devtools", apply } : { name: "vite:devtools" };
 }
 
 function findBridge(config: ResolvedConfig): IntegrationBridge | undefined {
@@ -76,7 +76,11 @@ async function resolveWith(options: {
     ...options.config,
     plugins: [
       ...(options.before ?? [devToolsPlugin()]),
-      nitro({ rootDir, modules: [module] }),
+      nitro({
+        rootDir,
+        modules: [module],
+        ...(vitePath ? { vite: { path: vitePath } } : {}),
+      }),
       ...(options.after || []),
     ],
   } as InlineConfig;
@@ -91,7 +95,11 @@ async function resolveWith(options: {
   return { bridge: findBridge(config), collect, config, inlineConfig };
 }
 
-async function invokeConfig(plugin: IntegrationBridge, config: UserConfig) {
+async function invokeConfig(
+  plugin: IntegrationBridge,
+  config: UserConfig,
+  env: ConfigEnv = { command: "serve", mode: "development" } as ConfigEnv
+) {
   const hook = plugin.config;
   const handler = typeof hook === "object" ? hook.handler : hook;
   if (!handler) {
@@ -100,7 +108,6 @@ async function invokeConfig(plugin: IntegrationBridge, config: UserConfig) {
   const context = {
     meta: { rolldownVersion: "1", rollupVersion: "5", viteVersion: "8" },
   } as unknown as ConfigPluginContext;
-  const env = { command: "serve", mode: "development" } as ConfigEnv;
   return handler.call(context, config, env);
 }
 
@@ -176,13 +183,165 @@ describe("vite: DevTools integrations", () => {
     const setup = vi.fn();
     const { bridge } = await resolveWith({
       integrations: [{ name: "nested", devtools: { setup } }],
-      before: [[Promise.resolve(devToolsPlugin())]],
+      before: [[Promise.resolve(devToolsPlugin("serve"))]],
     });
     expect(bridge).toBeDefined();
     const context = { docks: { register: vi.fn() } };
     await bridge!.devtools.setup(context);
     expect(setup).toHaveBeenCalledOnce();
     expect(setup).toHaveBeenCalledWith(context);
+  });
+
+  test.each([
+    [
+      "object then array",
+      { resolve: { alias: { "@a": "/a", "@shared": "/first" } } },
+      {
+        resolve: {
+          alias: [
+            { find: "@b", replacement: "/b" },
+            { find: "@shared", replacement: "/second" },
+          ],
+        },
+      },
+      [
+        { find: "@b", replacement: "/b" },
+        { find: "@shared", replacement: "/second" },
+        { find: "@a", replacement: "/a" },
+        { find: "@shared", replacement: "/first" },
+      ],
+    ],
+    [
+      "array then object",
+      {
+        resolve: {
+          alias: [
+            { find: "@b", replacement: "/b" },
+            { find: "@shared", replacement: "/second" },
+          ],
+        },
+      },
+      { resolve: { alias: { "@a": "/a", "@shared": "/first" } } },
+      [
+        { find: "@a", replacement: "/a" },
+        { find: "@shared", replacement: "/first" },
+        { find: "@b", replacement: "/b" },
+        { find: "@shared", replacement: "/second" },
+      ],
+    ],
+  ])(
+    "merges mixed object and array resolve aliases (%s)",
+    async (_name, firstConfig, secondConfig, expectedAliases) => {
+      const { config } = await resolveWith({
+        integrations: [
+          { name: "first", config: firstConfig as Integration["config"] },
+          { name: "second", config: secondConfig as Integration["config"] },
+        ],
+      });
+      const aliases = config.resolve.alias.filter(
+        (alias) => typeof alias.find === "string" && ["@a", "@b", "@shared"].includes(alias.find)
+      );
+      expect(aliases).toEqual(expectedAliases);
+      expect(aliases.find((alias) => alias.find === "@shared")?.replacement).toBe(
+        expectedAliases[1]!.replacement
+      );
+    }
+  );
+
+  test("does not mutate integration configs while merging with Vite", async () => {
+    const integration: Integration = {
+      name: "immutable",
+      config: {
+        build: { rollupOptions: { input: "entry.js" } },
+        environments: {
+          customEnv: {
+            build: { rollupOptions: { external: ["external-pkg"] } },
+          },
+        },
+      } as Integration["config"],
+    };
+    const original = structuredClone(integration.config);
+    const { config } = await resolveWith({ integrations: [integration] });
+    expect(integration.config).toEqual(original);
+    expect(config.build.rollupOptions?.input).toBe("entry.js");
+    expect(config.environments.customEnv?.build?.rollupOptions?.external).toContain("external-pkg");
+  });
+
+  test.each([
+    ["apply: build", devToolsPlugin("build")],
+    ["apply: () => false", devToolsPlugin(() => false)],
+  ])("ignores excluded root DevTools plugin (%s)", async (_name, rootPlugin) => {
+    const collect = vi.fn();
+    const setup = vi.fn();
+    const { bridge, config } = await resolveWith({
+      before: [rootPlugin],
+      integrations: [
+        {
+          name: "excluded-root",
+          config: {
+            define: { EXCLUDED_ROOT: "true" },
+            resolve: { alias: { "@excluded": "/excluded" } },
+          },
+          devtools: { setup },
+        },
+      ],
+      collect,
+    });
+    expect(collect).not.toHaveBeenCalled();
+    expect(config.define?.EXCLUDED_ROOT).toBeUndefined();
+    expect(config.resolve.alias.some((alias) => alias.find === "@excluded")).toBe(false);
+    await bridge?.devtools.setup({ docks: { register: vi.fn() } });
+    expect(setup).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    ["apply: serve", devToolsPlugin("serve")],
+    ["apply: () => true", devToolsPlugin(() => true)],
+    ["apply: undefined", devToolsPlugin()],
+  ])("activates active root DevTools plugin (%s)", async (_name, rootPlugin) => {
+    const collect = vi.fn();
+    const setup = vi.fn();
+    const { bridge, config } = await resolveWith({
+      before: [rootPlugin],
+      integrations: [
+        {
+          name: "active-root",
+          config: { define: { ACTIVE_ROOT: "true" } },
+          devtools: { setup },
+        },
+      ],
+      collect,
+    });
+    expect(bridge).toBeDefined();
+    expect(collect).toHaveBeenCalledOnce();
+    expect(config.define?.ACTIVE_ROOT).toBe("true");
+    const context = { docks: { register: vi.fn() } };
+    await bridge!.devtools.setup(context);
+    expect(setup).toHaveBeenCalledWith(context);
+  });
+
+  test("passes the config and environment unchanged to the root plugin apply predicate", async () => {
+    const apply = vi.fn(() => true);
+    const { bridge } = await resolveWith({
+      before: [devToolsPlugin(apply)],
+      integrations: [{ name: "predicate", devtools: { setup: vi.fn() } }],
+    });
+    apply.mockClear();
+    const env = {
+      command: "serve",
+      mode: "staging",
+      isSsrBuild: false,
+      isPreview: false,
+    } as ConfigEnv;
+    const config = {
+      root: rootDir,
+      mode: "staging",
+      define: { PREDICATE: "true" },
+      plugins: [devToolsPlugin(apply)],
+    } as UserConfig;
+    await invokeConfig(bridge!, config, env);
+    expect(apply).toHaveBeenCalledOnce();
+    expect(apply).toHaveBeenCalledWith({ ...config, mode: env.mode }, env);
   });
 
   test.each([true, { enabled: true }])("honors explicit DevTools option %j", async (devtools) => {
