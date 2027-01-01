@@ -544,7 +544,7 @@ export interface NitroOptions extends PresetOptions {
   /**
    * Compress eligible dynamic production responses for the Node server preset.
    *
-   * Disabled by default. Only `node-server` supports this option.
+   * Disabled by default. Applies to `node-server` and presets that inherit its server entry.
    * See the documentation for streaming and media-type safeguards.
    *
    * @see https://nitro.build/config/compression

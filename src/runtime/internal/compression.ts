@@ -52,37 +52,45 @@ async function prepareUnknownLength(
 ): Promise<Response> {
   const body = response.body!;
   if (signal?.aborted) {
-    await body.cancel(signal.reason).catch(() => {});
+    body.cancel(signal.reason).catch(() => {});
     return response;
   }
   const reader = body.getReader();
   let aborted = false;
-  let cancellation: Promise<void> | undefined;
+  let listening = false;
   const onAbort = () => {
-    if (cancellation) return;
+    if (!listening) return;
+    listening = false;
+    signal?.removeEventListener("abort", onAbort);
     aborted = true;
-    cancellation = reader.cancel(signal?.reason).catch(() => {});
+    reader.cancel(signal?.reason).catch(() => {});
   };
-  signal?.addEventListener("abort", onAbort, { once: true });
-  if (signal?.aborted) onAbort();
+  if (signal) {
+    listening = true;
+    signal.addEventListener("abort", onAbort, { once: true });
+    if (signal.aborted) onAbort();
+  }
+  if (aborted) {
+    reader.releaseLock();
+    return response;
+  }
   let first: ReadableStreamReadResult<Uint8Array> | undefined;
   try {
     first = await reader.read();
   } catch {
     first = undefined;
   } finally {
-    signal?.removeEventListener("abort", onAbort);
-  }
-  if (!first) {
-    if (!cancellation) {
-      cancellation = reader.cancel().catch(() => {});
+    if (listening) {
+      listening = false;
+      signal?.removeEventListener("abort", onAbort);
     }
-    await cancellation;
+  }
+  if (aborted) {
     reader.releaseLock();
     return response;
   }
-  if (aborted) {
-    await cancellation;
+  if (!first) {
+    await reader.cancel().catch(() => {});
     reader.releaseLock();
     return response;
   }
@@ -129,6 +137,7 @@ function encodedResponse(
   headers.delete("content-md5");
   headers.delete("digest");
   headers.delete("content-digest");
+  headers.delete("repr-digest");
   const etag = headers.get("etag");
   if (etag && !/^W\//i.test(etag)) headers.set("etag", `W/${etag}`);
   const vary = headers.get("vary");

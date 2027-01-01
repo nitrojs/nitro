@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { createServer, request } from "node:http";
 import type { IncomingMessage, OutgoingHttpHeaders } from "node:http";
@@ -34,6 +35,7 @@ describe.skipIf(process.env.NITRO_BUILDER === "rspack")(
           String(Buffer.byteLength("compressible response. ".repeat(100)))
         );
         response.setHeader("etag", '"upstream"');
+        response.setHeader("repr-digest", "sha-256=:upstream:");
         response.setHeader("vary", "Origin");
         response.end("compressible response. ".repeat(100));
       });
@@ -109,6 +111,7 @@ describe.skipIf(process.env.NITRO_BUILDER === "rspack")(
         });
         expect(response.headers.get("content-encoding")).toBeNull();
         expect(response.headers.get("vary")).toBe("Origin");
+        expect(response.headers.get("repr-digest")).toBe("sha-256=original");
         expect(body.toString()).toBe("compressible response. ".repeat(100));
       });
 
@@ -123,6 +126,7 @@ describe.skipIf(process.env.NITRO_BUILDER === "rspack")(
         expect(response.headers.get("content-md5")).toBeNull();
         expect(response.headers.get("digest")).toBeNull();
         expect(response.headers.get("content-digest")).toBeNull();
+        expect(response.headers.get("repr-digest")).toBeNull();
         expect(response.headers.get("vary")).toBe("Origin, Accept-Encoding");
         expect(response.headers.get("etag")).toBe('W/"payload"');
         expect(gunzipSync(body).toString()).toBe("compressible response. ".repeat(100));
@@ -136,6 +140,7 @@ describe.skipIf(process.env.NITRO_BUILDER === "rspack")(
         expect(response.statusMessage).toBe("Upstream Status");
         expect(response.headers.get("content-encoding")).toBe("gzip");
         expect(response.headers.get("content-length")).toBeNull();
+        expect(response.headers.get("repr-digest")).toBeNull();
         expect(response.headers.get("etag")).toBe('W/"upstream"');
         expect(response.headers.get("vary")).toBe("Origin, Accept-Encoding");
         expect(gunzipSync(body).toString()).toBe("compressible response. ".repeat(100));
@@ -199,7 +204,12 @@ describe.skipIf(process.env.NITRO_BUILDER === "rspack")(
             expect(response.headers.get("content-encoding"), path).toBe(
               path === "/encoded" ? "custom" : null
             );
-            expect(body.toString(), path).toBe(path.startsWith("/status/") ? "" : "sentinel");
+            if (path === "/type/missing") {
+              expect(response.headers.get("content-type"), path).toBeNull();
+              expect(body.equals(Buffer.alloc(1500, 7)), path).toBe(true);
+            } else {
+              expect(body.toString(), path).toBe(path.startsWith("/status/") ? "" : "sentinel");
+            }
           }
           const head = await respond("/text", {
             method: "HEAD",
@@ -225,31 +235,64 @@ describe.skipIf(process.env.NITRO_BUILDER === "rspack")(
       });
 
       it.runIf(enabled)(
-        "streams SSE without buffering and skips a slow short-prefixed stream",
+        "streams SSE and a short-prefixed stream live with Accept-Encoding",
         async () => {
+          const sseFirst = `data: ${"sse".repeat(350)}\n\n`;
           for (const path of ["/sse", "/stream"]) {
-            const { response, message } = await rawRequest(url, path, undefined, true);
+            const firstPayload = path === "/sse" ? sseFirst : "first marker; ";
+            const secondPayload = path === "/sse" ? "data: done\n\n" : "second marker";
+            const id = randomUUID();
+            const { response, message } = await rawRequest(
+              url,
+              `${path}?id=${id}`,
+              { headers: { "accept-encoding": "gzip" } },
+              true
+            );
             expect(response.headers.get("content-encoding"), path).toBeNull();
+            expect(response.headers.get("content-type"), path).toBe(
+              path === "/sse" ? "text/event-stream" : "text/plain"
+            );
             const chunks = message[Symbol.asyncIterator]();
-            const started = performance.now();
-            const first = await Promise.race([
-              chunks.next(),
-              new Promise<never>((_, reject) =>
-                setTimeout(() => reject(new Error("first stream chunk was delayed")), 1000)
-              ),
-            ]);
-            expect(first.done).toBe(false);
-            expect(first.value.toString(), path).toBe("first marker; ");
-            const second = await chunks.next();
-            expect(second.value.toString(), path).toBe("second marker");
-            expect(performance.now() - started).toBeGreaterThanOrEqual(50);
-            expect((await chunks.next()).done, path).toBe(true);
+            const firstChunks: Buffer[] = [];
+            let firstBytes = Buffer.alloc(0);
+            while (firstBytes.length < Buffer.byteLength(firstPayload)) {
+              const next = await nextChunk(chunks, path);
+              if (next.done) throw new Error(`${path} stream ended before the first marker`);
+              firstChunks.push(Buffer.from(next.value));
+              firstBytes = Buffer.concat(firstChunks);
+            }
+            expect(firstBytes.toString(), path).toBe(firstPayload);
+            const released = await rawRequest(url, `/release/${id}`, { method: "POST" });
+            expect(released.response.statusCode, path).toBe(204);
+            const restChunks: Buffer[] = [];
+            for (;;) {
+              const next = await nextChunk(chunks, path);
+              if (next.done) break;
+              restChunks.push(Buffer.from(next.value));
+            }
+            expect(Buffer.concat([firstBytes, ...restChunks]).toString(), path).toBe(
+              firstPayload + secondPayload
+            );
           }
         }
       );
     });
   }
 );
+
+async function nextChunk<T>(chunks: AsyncIterator<T>, path: string): Promise<IteratorResult<T>> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      chunks.next(),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`${path} stream was delayed`)), 1000);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
 
 function rawRequest(
   url: string,

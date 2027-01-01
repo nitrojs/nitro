@@ -2,7 +2,11 @@ import { createServer, request as httpRequest } from "node:http";
 import { gunzipSync, inflateSync } from "node:zlib";
 import { FastResponse, serve } from "srvx";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { canCompressResponse, hasNoTransform } from "../../src/runtime/internal/_compression.ts";
+import {
+  canCompressResponse,
+  hasNoTransform,
+  supportedCompressionFormats,
+} from "../../src/runtime/internal/_compression.ts";
 import {
   compressResponse,
   negotiateEncoding,
@@ -52,6 +56,7 @@ describe("response compression behavior", () => {
           "content-md5": "md5",
           digest: "sha-256=original",
           "content-digest": "sha-256=original",
+          "repr-digest": "sha-256=original",
           vary: "Origin",
         },
       })
@@ -63,6 +68,7 @@ describe("response compression behavior", () => {
     expect(response.headers.get("content-md5")).toBeNull();
     expect(response.headers.get("digest")).toBeNull();
     expect(response.headers.get("content-digest")).toBeNull();
+    expect(response.headers.get("repr-digest")).toBeNull();
     expect(response.headers.get("etag")).toBe('W/"original"');
     expect(response.headers.get("vary")).toBe("Origin, Accept-Encoding");
     expect(gunzipSync(Buffer.from(await response.arrayBuffer())).toString()).toBe(body);
@@ -75,6 +81,97 @@ describe("response compression behavior", () => {
     );
     expect(response.headers.get("content-encoding")).toBe("gzip");
     expect(gunzipSync(Buffer.from(await response.arrayBuffer())).toString()).toBe(body);
+  });
+
+  it("preserves digest metadata on identity responses", async () => {
+    const original = new Response(body, {
+      status: 202,
+      statusText: "Accepted",
+      headers: {
+        ...text,
+        "repr-digest": "sha-256=original",
+        "x-custom": "yes",
+      },
+    });
+    const response = await compressResponse(accepts("gzip;q=0"), original);
+    expect(response).toBe(original);
+    expect(response.status).toBe(202);
+    expect(response.statusText).toBe("Accepted");
+    expect(response.headers.get("repr-digest")).toBe("sha-256=original");
+    expect(response.headers.get("x-custom")).toBe("yes");
+    expect(await response.text()).toBe(body);
+  });
+
+  it("honors custom minLength and deflate while preserving status and headers", async () => {
+    const known = new Response("x".repeat(20), {
+      status: 202,
+      statusText: "Accepted",
+      headers: {
+        "content-type": "text/plain",
+        "content-length": "20",
+        "repr-digest": "sha-256=small",
+        "x-custom": "yes",
+      },
+    });
+    const belowThreshold = await compressResponse(accepts("deflate"), known, {
+      minLength: 32,
+    });
+    expect(belowThreshold).toBe(known);
+    expect(belowThreshold.status).toBe(202);
+    expect(belowThreshold.statusText).toBe("Accepted");
+    expect(belowThreshold.headers.get("content-encoding")).toBeNull();
+    expect(belowThreshold.headers.get("repr-digest")).toBe("sha-256=small");
+    expect(belowThreshold.headers.get("x-custom")).toBe("yes");
+    expect(await belowThreshold.text()).toBe("x".repeat(20));
+
+    const stream = new Response(
+      new ReadableStream({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode("x".repeat(20)));
+          controller.close();
+        },
+      }),
+      {
+        status: 202,
+        statusText: "Accepted",
+        headers: {
+          "content-type": "text/plain",
+          "repr-digest": "sha-256=small",
+          "x-custom": "yes",
+        },
+      }
+    );
+    const replayed = await compressResponse(accepts("deflate"), stream, { minLength: 32 });
+    expect(replayed.status).toBe(202);
+    expect(replayed.statusText).toBe("Accepted");
+    expect(replayed.headers.get("content-encoding")).toBeNull();
+    expect(replayed.headers.get("repr-digest")).toBe("sha-256=small");
+    expect(replayed.headers.get("x-custom")).toBe("yes");
+    expect(await replayed.text()).toBe("x".repeat(20));
+    expect(stream.body!.locked).toBe(false);
+
+    const encoded = new Response("x".repeat(20), {
+      status: 202,
+      statusText: "Accepted",
+      headers: {
+        "content-type": "text/plain",
+        "content-length": "20",
+        "repr-digest": "sha-256=small",
+        "x-custom": "yes",
+      },
+    });
+    const compressed = await compressResponse(accepts("deflate"), encoded, {
+      minLength: 16,
+    });
+    expect(compressed.status).toBe(202);
+    expect(compressed.statusText).toBe("Accepted");
+    expect(compressed.headers.get("content-encoding")).toBe("deflate");
+    expect(compressed.headers.get("content-length")).toBeNull();
+    expect(compressed.headers.get("repr-digest")).toBeNull();
+    expect(compressed.headers.get("x-custom")).toBe("yes");
+    expect(inflateSync(Buffer.from(await compressed.arrayBuffer())).toString()).toBe(
+      "x".repeat(20)
+    );
   });
 
   it("returns identity responses directly without reading", () => {
@@ -350,8 +447,80 @@ describe("response compression behavior", () => {
     expect(gunzipSync(Buffer.from(await response.arrayBuffer())).toString()).toBe(body);
   });
 
+  it("removes the abort listener when an abort cancels the pending first read", async () => {
+    let added = 0;
+    let removed = 0;
+    let isAborted = false;
+    let abortReason: unknown;
+    const listeners = new Set<() => void>();
+    const signal = {
+      get aborted() {
+        return isAborted;
+      },
+      get reason() {
+        return abortReason;
+      },
+      addEventListener(_type: string, listener: () => void) {
+        added++;
+        listeners.add(listener);
+      },
+      removeEventListener(_type: string, listener: () => void) {
+        removed++;
+        listeners.delete(listener);
+      },
+    } as unknown as AbortSignal;
+    let cancelCount = 0;
+    const original = new Response(
+      new ReadableStream(
+        {
+          pull() {
+            return new Promise<void>(() => {});
+          },
+          cancel() {
+            cancelCount++;
+            return new Promise<void>(() => {});
+          },
+        },
+        { highWaterMark: 0 }
+      ),
+      { headers: { "content-type": "text/plain" } }
+    );
+    const request = {
+      method: "GET",
+      headers: new Headers({ "accept-encoding": "gzip" }),
+      signal,
+    } as unknown as Request;
+    const pending = compressResponse(request, original);
+    await vi.waitFor(() => expect(listeners.size).toBe(1));
+    isAborted = true;
+    abortReason = new Error("client gone");
+    for (const listener of [...listeners]) listener();
+    const response = await within(pending, "aborted read waited for source cancellation");
+    expect(response).toBe(original);
+    expect(cancelCount).toBe(1);
+    expect(original.body!.locked).toBe(false);
+    expect(added).toBe(1);
+    expect(removed).toBe(1);
+    expect(listeners.size).toBe(0);
+  });
+
   it("releases the source lock and returns the original response when the first read fails", async () => {
     let canceled = false;
+    let added = 0;
+    let removed = 0;
+    const listeners = new Set<() => void>();
+    const signal = {
+      aborted: false,
+      reason: undefined,
+      addEventListener(_type: string, listener: () => void) {
+        added++;
+        listeners.add(listener);
+      },
+      removeEventListener(_type: string, listener: () => void) {
+        removed++;
+        listeners.delete(listener);
+      },
+    } as unknown as AbortSignal;
     const original = new Response(
       new ReadableStream(
         {
@@ -366,11 +535,142 @@ describe("response compression behavior", () => {
       ),
       { headers: { "content-type": "text/plain" } }
     );
-    const response = await compressResponse(accepts("gzip"), original);
+    const request = {
+      method: "GET",
+      headers: new Headers({ "accept-encoding": "gzip" }),
+      signal,
+    } as unknown as Request;
+    const response = await compressResponse(request, original);
     expect(response).toBe(original);
     expect(response.headers.get("content-encoding")).toBeNull();
     expect(canceled).toBe(false);
     expect(original.body!.locked).toBe(false);
+    expect(added).toBe(1);
+    expect(removed).toBe(1);
+    expect(listeners.size).toBe(0);
+  });
+
+  it("does not wait for source cancellation after an aborted first read", async () => {
+    let cancelCount = 0;
+    let canceledReason: unknown;
+    let pulled = false;
+    const original = new Response(
+      new ReadableStream(
+        {
+          pull() {
+            pulled = true;
+            return new Promise<void>(() => {});
+          },
+          cancel(reason) {
+            cancelCount++;
+            canceledReason = reason;
+            return new Promise<void>(() => {});
+          },
+        },
+        { highWaterMark: 0 }
+      ),
+      {
+        status: 201,
+        statusText: "Upstream Status",
+        headers: { "content-type": "text/plain" },
+      }
+    );
+    const controller = new AbortController();
+    const pending = compressResponse(
+      new Request("http://localhost", {
+        headers: { "accept-encoding": "gzip" },
+        signal: controller.signal,
+      }),
+      original
+    );
+    await vi.waitFor(() => expect(pulled).toBe(true));
+    controller.abort("client gone");
+    const response = await within(pending, "aborted read waited for source cancellation");
+    expect(response).toBe(original);
+    expect(response.status).toBe(201);
+    expect(response.statusText).toBe("Upstream Status");
+    expect(response.headers.get("content-encoding")).toBeNull();
+    expect(cancelCount).toBe(1);
+    expect(canceledReason).toBe("client gone");
+    expect(original.body!.locked).toBe(false);
+    const reader = response.body!.getReader();
+    expect(await reader.read()).toEqual({ done: true, value: undefined });
+    reader.releaseLock();
+  });
+
+  it("does not wait for source cancellation when already aborted", async () => {
+    let cancelCount = 0;
+    let canceledReason: unknown;
+    let pulled = false;
+    const original = new Response(
+      new ReadableStream(
+        {
+          pull() {
+            pulled = true;
+            return new Promise<void>(() => {});
+          },
+          cancel(reason) {
+            cancelCount++;
+            canceledReason = reason;
+            return new Promise<void>(() => {});
+          },
+        },
+        { highWaterMark: 0 }
+      ),
+      { headers: { "content-type": "text/plain" } }
+    );
+    const controller = new AbortController();
+    controller.abort("already gone");
+    const response = await within(
+      compressResponse(
+        new Request("http://localhost", {
+          headers: { "accept-encoding": "gzip" },
+          signal: controller.signal,
+        }),
+        original
+      ),
+      "already-aborted response waited for source cancellation"
+    );
+    expect(response).toBe(original);
+    expect(response.headers.get("content-encoding")).toBeNull();
+    expect(response.headers.get("content-type")).toBe("text/plain");
+    expect(cancelCount).toBe(1);
+    expect(canceledReason).toBe("already gone");
+    expect(pulled).toBe(false);
+    expect(original.body!.locked).toBe(false);
+  });
+
+  it("releases an aborted tee branch while a sibling is retained", async () => {
+    let pulled = false;
+    const source = new ReadableStream(
+      {
+        pull() {
+          pulled = true;
+          return new Promise<void>(() => {});
+        },
+      },
+      { highWaterMark: 0 }
+    );
+    const [branch, sibling] = source.tee();
+    const original = new Response(branch, { headers: { "content-type": "text/plain" } });
+    const controller = new AbortController();
+    const pending = compressResponse(
+      new Request("http://localhost", {
+        headers: { "accept-encoding": "gzip" },
+        signal: controller.signal,
+      }),
+      original
+    );
+    try {
+      await vi.waitFor(() => expect(pulled).toBe(true));
+      controller.abort("tee stop");
+      const response = await within(pending, "aborted tee branch waited for source cancellation");
+      expect(response).toBe(original);
+      expect(response.headers.get("content-encoding")).toBeNull();
+      expect(original.body!.locked).toBe(false);
+    } finally {
+      await sibling.cancel();
+    }
   });
 
   it("forwards cancellation after the first chunk of an unknown-length compressed stream", async () => {
@@ -531,12 +831,29 @@ describe("response compression behavior", () => {
       }
     }
     vi.stubGlobal("CompressionStream", GzipOnlyCompressionStream);
+    expect(supportedCompressionFormats()).toEqual(["gzip"]);
     const original = new Response(body, { headers: text });
     expect(compressResponse(accepts("br, zstd"), original)).toBe(original);
     const response = await compressResponse(accepts("br, gzip;q=0.8"), original);
     expect(response.headers.get("content-encoding")).toBe("gzip");
+
     vi.stubGlobal("CompressionStream", undefined);
-    expect(compressResponse(accepts("gzip"), original)).toBe(original);
+    expect(supportedCompressionFormats()).toEqual([]);
+    const missing = new Response(body, { headers: text });
+    expect(compressResponse(accepts("gzip"), missing)).toBe(missing);
+    expect(missing.body!.locked).toBe(false);
+    expect(missing.headers.get("content-encoding")).toBeNull();
+
+    class UnavailableCompressionStream {
+      constructor() {
+        throw new TypeError("unsupported codec");
+      }
+    }
+    vi.stubGlobal("CompressionStream", UnavailableCompressionStream);
+    expect(supportedCompressionFormats()).toEqual([]);
+    const unavailable = new Response(body, { headers: text });
+    expect(compressResponse(accepts("gzip"), unavailable)).toBe(unavailable);
+    expect(unavailable.body!.locked).toBe(false);
   });
 
   it("skips missing content types before reading the body", () => {
@@ -546,47 +863,64 @@ describe("response compression behavior", () => {
     expect(compressResponse(accepts("gzip"), original)).toBe(original);
   });
 
-  it("compresses an immutable upstream fetch response without mutating its headers", async () => {
-    const server = createServer((_request, response) => {
-      response.statusCode = 201;
-      response.statusMessage = "Upstream Status";
-      response.setHeader("content-type", "text/plain");
-      response.setHeader("content-length", String(body.length));
-      response.setHeader("etag", '"upstream"');
-      response.setHeader("vary", "Origin");
-      response.end(body);
-    });
-    await new Promise<void>((resolve, reject) => {
-      server.once("error", reject);
-      server.listen(0, "127.0.0.1", resolve);
-    });
+  it("compresses an upstream fetch response through read-only headers without mutating them", async () => {
+    const upstream = await startUpstreamServer();
     try {
-      const address = server.address();
-      if (!address || typeof address === "string") {
-        throw new Error("Expected a TCP upstream address");
-      }
-      const original = await fetch(`http://127.0.0.1:${address.port}/`, {
+      const original = await fetch(upstream.url, {
         headers: { "accept-encoding": "identity" },
       });
-      expect(() => original.headers.set("x-check", "1")).toThrow(TypeError);
+      const snapshot = [...original.headers];
+      const guarded = withReadOnlyHeaders(original);
+      expect(() => guarded.headers.set("x-check", "1")).toThrow(TypeError);
+      expect(() => guarded.headers.append("x-check", "1")).toThrow(TypeError);
+      expect(() => guarded.headers.delete("etag")).toThrow(TypeError);
+      expect([...guarded.headers]).toEqual(snapshot);
+      const iterated = new Map<string, string>();
+      guarded.headers.forEach((value, key) => iterated.set(key, value));
+      expect(iterated.get("etag")).toBe('"upstream"');
 
+      const response = await compressResponse(accepts("gzip"), guarded);
+      expect(response).not.toBe(guarded);
+      expect(response.status).toBe(201);
+      expect(response.statusText).toBe("Upstream Status");
+      expect(response.headers.get("content-encoding")).toBe("gzip");
+      expect(response.headers.get("content-length")).toBeNull();
+      expect(response.headers.get("repr-digest")).toBeNull();
+      expect(response.headers.get("etag")).toBe('W/"upstream"');
+      expect(response.headers.get("vary")).toBe("Origin, Accept-Encoding");
+      expect(gunzipSync(Buffer.from(await response.arrayBuffer())).toString()).toBe(body);
+      expect([...original.headers]).toEqual(snapshot);
+      expect(original.headers.get("content-encoding")).toBeNull();
+      expect(original.headers.get("content-length")).toBe(String(body.length));
+      expect(original.headers.get("etag")).toBe('"upstream"');
+      expect(original.headers.get("repr-digest")).toBe("sha-256=:upstream:");
+      expect(original.headers.get("vary")).toBe("Origin");
+    } finally {
+      await upstream.close();
+    }
+  });
+
+  it("leaves a native upstream fetch response's original headers untouched", async () => {
+    const upstream = await startUpstreamServer();
+    try {
+      const original = await fetch(upstream.url, {
+        headers: { "accept-encoding": "identity" },
+      });
+      const snapshot = [...original.headers];
       const response = await compressResponse(accepts("gzip"), original);
       expect(response).not.toBe(original);
       expect(response.status).toBe(201);
       expect(response.statusText).toBe("Upstream Status");
       expect(response.headers.get("content-encoding")).toBe("gzip");
-      expect(response.headers.get("content-length")).toBeNull();
+      expect(response.headers.get("repr-digest")).toBeNull();
       expect(response.headers.get("etag")).toBe('W/"upstream"');
-      expect(response.headers.get("vary")).toBe("Origin, Accept-Encoding");
-      expect(original.headers.get("content-encoding")).toBeNull();
-      expect(original.headers.get("content-length")).toBe(String(body.length));
-      expect(original.headers.get("etag")).toBe('"upstream"');
-      expect(original.headers.get("vary")).toBe("Origin");
       expect(gunzipSync(Buffer.from(await response.arrayBuffer())).toString()).toBe(body);
+      expect([...original.headers]).toEqual(snapshot);
+      expect(original.headers.get("content-encoding")).toBeNull();
+      expect(original.headers.get("etag")).toBe('"upstream"');
+      expect(original.headers.get("repr-digest")).toBe("sha-256=:upstream:");
     } finally {
-      await new Promise<void>((resolve, reject) => {
-        server.close((error) => (error ? reject(error) : resolve()));
-      });
+      await upstream.close();
     }
   });
 
@@ -600,3 +934,68 @@ describe("response compression behavior", () => {
     expect(gunzipSync(Buffer.from(await response.arrayBuffer())).toString()).toBe(body);
   });
 });
+
+async function within<T>(promise: T | Promise<T>, message: string, ms = 1000): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      Promise.resolve(promise),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error(message)), ms);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+function readOnlyHeaders(source: Headers): Headers {
+  const headers = new Headers(source);
+  for (const method of ["append", "delete", "set"] as const) {
+    Object.defineProperty(headers, method, {
+      value() {
+        throw new TypeError("immutable");
+      },
+    });
+  }
+  return headers;
+}
+
+function withReadOnlyHeaders(response: Response): Response {
+  const headers = readOnlyHeaders(response.headers);
+  return new Proxy(response, {
+    get(target, property) {
+      if (property === "headers") return headers;
+      const value = Reflect.get(target, property, target);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+}
+
+async function startUpstreamServer() {
+  const server = createServer((_request, response) => {
+    response.statusCode = 201;
+    response.statusMessage = "Upstream Status";
+    response.setHeader("content-type", "text/plain");
+    response.setHeader("content-length", String(body.length));
+    response.setHeader("etag", '"upstream"');
+    response.setHeader("repr-digest", "sha-256=:upstream:");
+    response.setHeader("vary", "Origin");
+    response.end(body);
+  });
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", resolve);
+  });
+  const address = server.address();
+  if (!address || typeof address === "string") {
+    throw new Error("Expected a TCP upstream address");
+  }
+  return {
+    url: `http://127.0.0.1:${address.port}/`,
+    close: () =>
+      new Promise<void>((resolve, reject) => {
+        server.close((error) => (error ? reject(error) : resolve()));
+      }),
+  };
+}

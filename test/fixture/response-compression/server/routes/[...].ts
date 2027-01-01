@@ -1,17 +1,28 @@
 import { defineHandler } from "h3";
 
 const body = "compressible response. ".repeat(100);
+const encoder = new TextEncoder();
+const streamGates = new Map<string, () => void>();
 const textHeaders = {
   "content-type": "text/plain; charset=utf-8",
   etag: '"payload"',
   "content-md5": "original",
   digest: "sha-256=original",
   "content-digest": "sha-256=original",
+  "repr-digest": "sha-256=original",
   vary: "Origin",
 };
 
 export default defineHandler((event) => {
   const path = event.url.pathname;
+  if (path.startsWith("/release/")) {
+    const id = path.slice("/release/".length);
+    const release = streamGates.get(id);
+    if (!release) return new Response(null, { status: 404 });
+    streamGates.delete(id);
+    release();
+    return new Response(null, { status: 204 });
+  }
   if (path === "/small") {
     return new Response("sentinel", { headers: { "content-type": "text/plain" } });
   }
@@ -29,34 +40,39 @@ export default defineHandler((event) => {
       headers: { "content-range": "bytes 0-7/8", "content-type": "text/plain" },
     });
   }
-  if (path === "/type/binary" || path === "/type/missing") {
+  if (path === "/type/missing") {
+    return new Response(new Uint8Array(1500).fill(7), { headers: {} });
+  }
+  if (path === "/type/binary") {
     return new Response("sentinel", {
-      headers: {
-        ...(path === "/type/missing" ? {} : { "content-type": "application/octet-stream" }),
-      },
+      headers: { "content-type": "application/octet-stream" },
     });
   }
   if (path === "/type/jpeg") {
     return new Response("sentinel", { headers: { "content-type": "image/jpeg" } });
   }
   if (path === "/sse" || path === "/stream") {
-    let timer: ReturnType<typeof setTimeout>;
+    const id = event.url.searchParams.get("id");
+    if (!id) return new Response("missing stream id", { status: 400 });
+    const isSse = path === "/sse";
+    const firstPayload = isSse ? `data: ${"sse".repeat(350)}\n\n` : "first marker; ";
+    const secondPayload = isSse ? "data: done\n\n" : "second marker";
     return new Response(
       new ReadableStream({
         start(controller) {
-          controller.enqueue(new TextEncoder().encode("first marker; "));
-          timer = setTimeout(() => {
-            controller.enqueue(new TextEncoder().encode("second marker"));
+          controller.enqueue(encoder.encode(firstPayload));
+          streamGates.set(id, () => {
+            controller.enqueue(encoder.encode(secondPayload));
             controller.close();
-          }, 100);
+          });
         },
         cancel() {
-          clearTimeout(timer);
+          streamGates.delete(id);
         },
       }),
       {
         headers: {
-          "content-type": path === "/sse" ? "text/event-stream" : "text/plain",
+          "content-type": isSse ? "text/event-stream" : "text/plain",
         },
       }
     );
