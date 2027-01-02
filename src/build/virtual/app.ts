@@ -1,9 +1,11 @@
 import type { Nitro } from "nitro/types";
+import { syncStaticMiddleware } from "../../routing.ts";
 
 export default function app(nitro: Nitro) {
   return {
     id: "#nitro/virtual/app",
     template: () => {
+      syncStaticMiddleware(nitro);
       const hasRoutes = nitro.routing.routes.hasRoutes();
       const hasRouteRules = nitro.routing.routeRules.hasRoutes();
       const hasRoutedMiddleware = nitro.routing.routedMiddleware.hasRoutes();

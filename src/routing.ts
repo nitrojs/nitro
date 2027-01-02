@@ -1,3 +1,4 @@
+import { readdirSync, statSync } from "node:fs";
 import type { Nitro, NitroEventHandler, NormalizedRouteRules } from "nitro/types";
 import type { RouterContext } from "rou3";
 import type { CompileRouterToStringOptions } from "rou3/compiler";
@@ -117,11 +118,13 @@ export function initNitroRouting(nitro: Nitro) {
       (h) => h && h.middleware && matchesEnv(h)
     );
     if (nitro.options.serveStatic) {
-      _middleware.unshift({
-        route: "/**",
-        middleware: true,
-        handler: join(runtimeDir, "internal/static"),
-      });
+      if (shouldServeStatic(nitro)) {
+        _middleware.unshift({
+          route: "/**",
+          middleware: true,
+          handler: join(runtimeDir, "internal/static"),
+        });
+      }
     } else {
       for (const asset of nitro.options.publicAssets) {
         if (!isPrefixedPublicAssetDir(asset)) {
@@ -188,6 +191,27 @@ export function matchNitroRoute(
   // catch-all (`routes/[...].ts` -> `/**`, `routes/[...slug].ts` -> `/:slug(.*)`) is as
   // authoritative, so both forms are not explicit; prefixed splat routes (`/api/photos/**`) are.
   return { handlers, explicit: handlers.some((h) => h?.route && !isCatchAllRoute(h.route)) };
+}
+
+export function syncStaticMiddleware(nitro: Nitro) {
+  if (!nitro.options?.serveStatic || !nitro.routing?.globalMiddleware) {
+    return;
+  }
+  const staticHandler = join(runtimeDir, "internal/static").replace(/\\/g, "/");
+  const index = nitro.routing.globalMiddleware.findIndex((h) => h.handler === staticHandler);
+  if (shouldServeStatic(nitro)) {
+    if (index === -1) {
+      nitro.routing.globalMiddleware.unshift(
+        handlerWithImportHash({
+          route: "/**",
+          middleware: true,
+          handler: staticHandler,
+        })
+      );
+    }
+  } else if (index !== -1) {
+    nitro.routing.globalMiddleware.splice(index, 1);
+  }
 }
 
 function isCatchAllRoute(route: string) {
@@ -408,4 +432,43 @@ function encodePattern(pattern: string) {
   return pattern.replace(/[\0- "#<>^`\x7F-\uFFFC]+/g, (run) =>
     encodeURIComponent(run.replace(/[\uD800-\uDFFF]/gu, "\uFFFD"))
   );
+}
+
+function shouldServeStatic(nitro: Nitro): boolean {
+  if (nitro.options.dev || nitro.options.publicAssets.some(isPrefixedPublicAssetDir)) {
+    return true;
+  }
+  const publicDir = nitro.options.output?.publicDir;
+  return !!publicDir && hasFiles(publicDir);
+}
+
+function hasFiles(dir: string): boolean {
+  let entries;
+  try {
+    entries = readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return false;
+  }
+  for (const entry of entries) {
+    if (entry.isDirectory()) {
+      if (hasFiles(join(dir, entry.name))) {
+        return true;
+      }
+      continue;
+    }
+    if (entry.isSymbolicLink()) {
+      try {
+        if (statSync(join(dir, entry.name)).isDirectory()) {
+          if (hasFiles(join(dir, entry.name))) {
+            return true;
+          }
+          continue;
+        }
+      } catch {
+        continue;
+      }
+    }
+    return true;
+  }
+  return false;
 }

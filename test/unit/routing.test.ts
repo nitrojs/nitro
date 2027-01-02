@@ -1,5 +1,8 @@
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "pathe";
 import { describe, expect, it } from "vitest";
-import type { Nitro, NitroEventHandler } from "nitro/types";
+import type { Nitro, NitroEventHandler, PublicAssetDir } from "nitro/types";
 
 import { initNitroRouting, Router } from "../../src/routing.ts";
 
@@ -148,6 +151,9 @@ describe("initNitroRouting", () => {
       routes?: Record<string, string | Omit<NitroEventHandler, "route">>;
       scannedHandlers?: NitroEventHandler[];
       dev?: boolean;
+      serveStatic?: Nitro["options"]["serveStatic"];
+      publicAssets?: PublicAssetDir[];
+      publicDir?: string;
       warnings?: string[];
     }
   ) {
@@ -159,8 +165,11 @@ describe("initNitroRouting", () => {
         routeRules: {},
         routes: options?.routes ?? {},
         handlers,
-        serveStatic: false,
-        publicAssets: [],
+        serveStatic: options?.serveStatic ?? false,
+        publicAssets: options?.publicAssets ?? [],
+        output: {
+          publicDir: options?.publicDir ?? "/non-existent-public-dir",
+        },
       },
       scannedHandlers: options?.scannedHandlers ?? [],
       logger: {
@@ -274,5 +283,49 @@ describe("initNitroRouting", () => {
     nitro._devHasRoute = (_method, url) => url === "/_dev";
     expect(nitro.routing.hasRoute("GET", "/_dev")).toBe(true);
     expect(nitro.routing.hasRoute("GET", "/api/items")).toBe(false);
+  });
+
+  it("skips the static middleware in production when there are no public assets", async () => {
+    const publicDir = await mkdtemp(join(tmpdir(), "nitro-empty-public-"));
+    try {
+      await mkdir(join(publicDir, "nested"), { recursive: true });
+      const missingDir = createNitro([], { serveStatic: true });
+      expect(missingDir.routing.globalMiddleware).toEqual([]);
+
+      const emptyDir = createNitro([], { serveStatic: true, publicDir });
+      expect(emptyDir.routing.globalMiddleware).toEqual([]);
+    } finally {
+      await rm(publicDir, { recursive: true, force: true });
+    }
+  });
+
+  it("registers the static middleware when public files, prefixed asset dirs, or dev mode exist", async () => {
+    const publicDir = await mkdtemp(join(tmpdir(), "nitro-public-"));
+    try {
+      const nitro = createNitro([], { serveStatic: true, publicDir });
+      expect(nitro.routing.globalMiddleware).toEqual([]);
+
+      await mkdir(join(publicDir, "prerendered"), { recursive: true });
+      await writeFile(join(publicDir, "prerendered/index.html"), "<h1>hi</h1>");
+      nitro.routing.sync();
+      expect(nitro.routing.globalMiddleware).toMatchObject([
+        { route: "/**", handler: expect.stringContaining("internal/static") },
+      ]);
+    } finally {
+      await rm(publicDir, { recursive: true, force: true });
+    }
+
+    const withPrefixed = createNitro([], {
+      serveStatic: true,
+      publicAssets: [{ dir: "/assets", baseURL: "/_build", maxAge: 31536000, fallthrough: false }],
+    });
+    expect(withPrefixed.routing.globalMiddleware).toMatchObject([
+      { route: "/**", handler: expect.stringContaining("internal/static") },
+    ]);
+
+    const inDev = createNitro([], { dev: true, serveStatic: true });
+    expect(inDev.routing.globalMiddleware).toMatchObject([
+      { route: "/**", handler: expect.stringContaining("internal/static") },
+    ]);
   });
 });

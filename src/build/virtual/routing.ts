@@ -1,11 +1,13 @@
 import type { Nitro, NitroEventHandler } from "nitro/types";
 import { compileRouteRules } from "h3/rules/compiler";
+import { syncStaticMiddleware } from "../../routing.ts";
 import { hasServerEntryDefaultExport } from "./server-entry.ts";
 
 export default function routing(nitro: Nitro) {
   return {
     id: "#nitro/virtual/routing",
     template: async () => {
+      syncStaticMiddleware(nitro);
       const handlers = [
         ...Object.values(nitro.routing.routes.routes).flatMap((h) => h.data),
         ...Object.values(nitro.routing.webSocketRoutes.routes).map((h) => h.data),

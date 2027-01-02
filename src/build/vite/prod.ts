@@ -104,6 +104,7 @@ export async function buildEnvironments(ctx: NitroPluginContext, builder: ViteBu
 
   // Call vite:compile:before hook
   await nitro.hooks.callHook("vite:compile:before", nitro);
+  ctx.nitro!.routing.sync();
 
   if (nitro.options.compressPublicAssets) {
     await compressPublicAssets(nitro);
