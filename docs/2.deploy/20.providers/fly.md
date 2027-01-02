@@ -51,7 +51,7 @@
 
    This creates a `fly.toml` file and deploys your app. The port is read from `EXPOSE` in the `Dockerfile`.
 
-   If you use [scheduled tasks](#scheduled-tasks), run `fly launch --ha=false` instead. It starts one machine instead of two, so each task runs once.
+   If you use [scheduled tasks](#scheduled-tasks), follow those steps instead.
 
 To deploy changes, run `fly deploy`.
 
@@ -65,11 +65,25 @@ fly secrets set MY_SECRET=value
 
 ## Scheduled tasks
 
-By default, `fly launch` configures machines to stop when there is no traffic, and scheduled tasks do not run while they are stopped. If you use [scheduled tasks](/docs/tasks#scheduled-tasks), set `min_machines_running` to `1` in `fly.toml`:
+By default, `fly launch` starts two machines and stops them when there is no traffic. [Scheduled tasks](/docs/tasks#scheduled-tasks) need exactly one machine that stays on, or they can be missed or run twice.
 
-```toml [fly.toml]
-[http_service]
-  min_machines_running = 1
-```
+1. Create the app without deploying it:
 
-Then run `fly deploy`. If you launched without `--ha=false`, run `fly scale count 1` first, so each task runs once.
+   ```bash
+   fly launch --no-deploy
+   ```
+
+1. Set `min_machines_running` to `1` in `fly.toml`:
+
+   ```toml [fly.toml]
+   [http_service]
+     min_machines_running = 1
+   ```
+
+1. Deploy one machine:
+
+   ```bash
+   fly deploy --ha=false
+   ```
+
+If your app is already deployed, set `min_machines_running`, then run `fly scale count 1` and `fly deploy`.
