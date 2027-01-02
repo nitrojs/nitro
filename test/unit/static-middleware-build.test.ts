@@ -1,4 +1,4 @@
-import { readFile, rm } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { build, copyPublicAssets, createNitro, prepare, prerender } from "nitro/builder";
@@ -79,4 +79,41 @@ describe("production static middleware registration", () => {
     },
     60_000
   );
+
+  it("registers the static middleware when a buildStart hook emits the first public asset", async () => {
+    const outDir = join(outBase, "build-start-rolldown");
+    const nitro = await createNitro({
+      rootDir: fixtureDir,
+      preset: "standard",
+      serveStatic: true,
+      builder: "rolldown",
+      output: { dir: outDir },
+      buildPlugins: [
+        {
+          name: "emit-public-file",
+          async buildStart() {
+            await mkdir(nitro.options.output.publicDir, { recursive: true });
+            await writeFile(
+              join(nitro.options.output.publicDir, "from-build-start.txt"),
+              "from-plugin"
+            );
+          },
+        },
+      ],
+    });
+    try {
+      await prepare(nitro);
+      await copyPublicAssets(nitro);
+      await build(nitro);
+    } finally {
+      await nitro.close();
+    }
+
+    const entryPath = join(outDir, "server/index.mjs");
+    const mod = await import(pathToFileURL(entryPath).href);
+    const res = await mod.default.fetch(new Request("http://localhost/from-build-start.txt"));
+    expect(res.status).toBe(200);
+    expect(res.headers.get("etag")).toBeTruthy();
+    expect(await res.text()).toBe("from-plugin");
+  }, 30_000);
 });

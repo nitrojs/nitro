@@ -1,9 +1,11 @@
 import type { Nitro } from "nitro/types";
+import { syncStaticMiddleware } from "../../routing.ts";
 
 export default function featureFlags(nitro: Nitro) {
   return {
     id: "#nitro/virtual/feature-flags",
     template: () => {
+      syncStaticMiddleware(nitro);
       const featureFlags: Record<string, boolean> = {
         // Routing
         hasRoutes: nitro.routing.routes.hasRoutes(),

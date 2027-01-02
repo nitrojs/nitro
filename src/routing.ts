@@ -193,6 +193,27 @@ export function matchNitroRoute(
   return { handlers, explicit: handlers.some((h) => h?.route && !isCatchAllRoute(h.route)) };
 }
 
+export function syncStaticMiddleware(nitro: Nitro) {
+  if (!nitro.options?.serveStatic || !nitro.routing?.globalMiddleware) {
+    return;
+  }
+  const staticHandler = join(runtimeDir, "internal/static").replace(/\\/g, "/");
+  const index = nitro.routing.globalMiddleware.findIndex((h) => h.handler === staticHandler);
+  if (shouldServeStatic(nitro)) {
+    if (index === -1) {
+      nitro.routing.globalMiddleware.unshift(
+        handlerWithImportHash({
+          route: "/**",
+          middleware: true,
+          handler: staticHandler,
+        })
+      );
+    }
+  } else if (index !== -1) {
+    nitro.routing.globalMiddleware.splice(index, 1);
+  }
+}
+
 function isCatchAllRoute(route: string) {
   return route === "/**" || route.startsWith("/**:") || /^\/:\w+\(\.\*\)$/.test(route);
 }
